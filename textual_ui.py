@@ -12,13 +12,15 @@ import observability
 
 
 class CheckerApp(App):
-    TITLE='DNS Checker 6 · Центр диагностики'
+    TITLE='DNS Checker 6.1 · Центр диагностики (Textual, экспериментальный)'
     CSS='''
     Screen { background: #101923; }
     #settings { width: 36; border: round #437b90; padding: 0 1; }
     #workspace { width: 1fr; }
     #settings Input, #settings Select { margin-bottom: 1; }
     #settings Label { color: #92d5e5; }
+    #settings:focus-within { border: round #56e2ed; }
+    #workspace:focus-within { border: round #56e2ed; }
     #settings Switch { height: 3; }
     .toggle { height: 3; }
     .toggle Label { width: 1fr; }
@@ -31,7 +33,7 @@ class CheckerApp(App):
     TabbedContent { height: 1fr; }
     '''
     BINDINGS=[('f5','start','Проверка'),('f6','watch','Мониторинг'),('f2','save','Сохранить'),('f8','stop','Остановить'),('ctrl+q','quit_safe','Выход'),('ctrl+c','quit_safe','Выход')]
-    TOGGLES={'NoPing':'Без ICMP','Authoritative':'Авторитетные NS','Interception':'Аномалии DNS','PublicIP':'Внешний IP','Trace':'DNS Trace','Route':'Маршруты','HTTP':'HTTP и TLS','ASN':'ASN и оператор','SQLite':'SQLite','Telegram':'Telegram','Dnssec':'DNSSEC (флаг AD)','History':'История JSON','Html':'HTML-отчёт','NoSave':'Без сохранения'}
+    TOGGLES={'NoPing':'Без ICMP','Authoritative':'Авторитетные NS','Interception':'Аномалии DNS','PublicIP':'Внешний IP','Trace':'DNS Trace','Route':'Маршруты','HTTP':'HTTP и TLS','PinnedHTTPS':'HTTPS к каждому IP','ASN':'ASN и оператор','SQLite':'SQLite','Telegram':'Telegram','Dnssec':'DNSSEC (флаг AD)','History':'История JSON','Html':'HTML-отчёт','NoSave':'Без сохранения'}
     INPUTS=[('Domain','Домен'),('NetworkProfile','Сетевой профиль'),('WANIPv4','WAN IPv4 роутера'),('AgentName','Агент'),('Server','Свои DNS через запятую'),('Ports','TCP-порты'),('ExpectedIPs','Ожидаемые IP'),('Workers','Потоки'),('Count','Количество ICMP'),('TimeoutMs','ICMP, мс'),('DnsTimeoutSeconds','DNS, сек.'),('DnsTries','Попытки DNS'),('ConnectTimeoutMs','TCP, мс'),('NetworkTimeout','Сеть, сек.'),('WatchIntervalSeconds','Интервал, сек.'),('WatchRounds','Циклы (0 — бесконечно)'),('OutputDir','Папка отчётов'),('HTTPURLs','HTTP URL через запятую'),('CollectorURL','Адрес коллектора')]
     NUMBERS={'Workers','Count','TimeoutMs','DnsTimeoutSeconds','DnsTries','ConnectTimeoutMs','NetworkTimeout','WatchIntervalSeconds','WatchRounds'}
     LISTS={'Server','Ports','ExpectedIPs','HTTPURLs'}
@@ -146,7 +148,7 @@ class CheckerApp(App):
         self.positive+=status=='OK'; self.query_one('#results',DataTable).add_row(Text(q['Provider']),q['Type'],q['Transport'],Text(status,style=color),str(q['DNS_ms']),', '.join(q['Records']))
         self.query_one('#progress',ProgressBar).update(total=n,progress=i); self.query_one('#stats',Static).update(f"Запросов: {i}/{n} · положительных: {self.positive}")
     def show_report(self,r):
-        self.report=r; s=r['Summary']; self.query_one('#stats',Static).update(f"Ответов: {s['Successful']}/{s['Queries']} · IP: {s['UniqueIPs']} · время: {s['ElapsedSeconds']} с")
+        self.report=r; s=r['Summary']; self.query_one('#stats',Static).update(f"Ответов: {s['Successful']}/{s['Queries']} · IP: {s['UniqueIPs']} · группы ответов: {s.get('AnswerGroups','—')} · время: {s['ElapsedSeconds']} с")
         pane=self.query_one('#details',RichLog); pane.clear()
         for a in r.get('Assessment',[]): pane.write(Text(f"{a['Level']} | {a['Check']}: {a['Finding']} {a['Action']}"))
         pane.write(Text(json.dumps(r.get('Network',{}),ensure_ascii=False,indent=2))); self.refresh_history()

@@ -290,5 +290,7 @@
   "AgentName": "local",
   "NetworkProfile": "default",
   "CollectorURL": "",
-  "LegacyTUI": false
+  "LegacyTUI": false,
+  "Textual": false,
+  "PinnedHTTPS": false
 }

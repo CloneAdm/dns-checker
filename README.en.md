@@ -1,4 +1,4 @@
-# DNS Checker 6.0
+# DNS Checker 6.1
 
 [Russian README (primary)](README.md) · [Changelog (Russian)](CHANGELOG.md)
 
@@ -13,7 +13,19 @@ The launchers locate uv or download Astral's official HTTPS installer to install
 
 ## Controls
 
-The Textual dashboard includes settings, DNS results, live logs, network details, and SQLite history. Use Tab/Shift+Tab, arrow keys and mouse. F5 runs diagnostics, F6 starts monitoring, F2 saves settings, F8 stops after the active cycle, Ctrl+Q exits. Select a baseline and another history row to compare. The prompt_toolkit fallback can be selected with `--tui --legacy-tui`. A UTF-8 terminal of at least 120×32 is recommended. The UI is Russian-first.
+The default full-screen prompt_toolkit UI includes colored values, highlighted focus, grouped settings, logs, summaries, response groups, a filterable DNS table, and contextual help. Tab/Shift+Tab, arrows, mouse, and exit confirmation are supported. A UTF-8 terminal of at least 120×32 is recommended. Experimental Textual: `--tui --textual` (Windows: `-Tui -Textual`). `--legacy-tui` explicitly chooses the main UI. Without a TTY, the CLI runs. SQLite history and profile comparison remain available via CLI and web dashboard.
+
+[Keyboard and DNS discrepancy guide](docs/en/interface.md).
+
+## Version 6.1
+
+- Answer groups by record type, status, and IP set (TTL/order ignored), with unknown answers counted separately. Cross-resolver comparison and transport comparison are distinct. Shares are calculated among definitive answers for each record type.
+- Unperformed checks and missing history baselines are explicit. DNS timing uses `perf_counter` and millisecond values with three decimals; actual accuracy is platform-dependent.
+- `--pinned-https` / `-PinnedHttps` checks HEAD `/` on each resolved IP, port 443, with the original hostname as Host/SNI and mandatory certificate validation. Limited by `NetworkMaxIPs` (default 4). HTTP errors do not imply TCP/TLS failure. No automatic redirect or page-body download.
+
+```bash
+./check-dns.sh --domain example.com --full --ports 443 --pinned-https
+```
 
 ## Version 6.0
 

@@ -28,7 +28,7 @@ def test_keyboard_and_tab():
 def test_mouse_handler():
     ui=b.Dashboard(cfg(),d); ui.app=type('App',(),{'invalidate':lambda self:None})()
     idx=next(i for i,(key,_) in enumerate(b.MENU) if key=='NoPing')
-    handler=ui.menu_text()[idx][2]; before=ui.cfg['NoPing']
+    handler=next(f[2] for f in ui.menu_text() if f[1].strip().endswith('ICMP') and not f[1].startswith(' ·')); before=ui.cfg['NoPing']
     handler(MouseEvent(Point(x=1,y=idx),MouseEventType.MOUSE_UP,MouseButton.LEFT,frozenset()))
     assert ui.index==idx and ui.cfg['NoPing'] is not before
 
@@ -59,7 +59,7 @@ def test_local_save_and_summary():
         assert (Path(temp)/'config.local.json').is_file()
         assert not (Path(temp)/'config.json').exists()
     ui.report={'Summary':{'Queries':1,'StatusCounts':{'OK':1}},'Ranking':[{'Provider':'DNS','Transport':'UDP','DNS_ms':2}]}
-    assert ui.edit('results') and any('█' in line for line in ui.lines)
+    assert ui.edit('results') and any('█' in line for line in ui.view_lines)
 
 
 @pytest.mark.skipif(os.name=='nt',reason='Тест оболочки Bash')

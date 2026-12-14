@@ -17,4 +17,4 @@ uv, Python, .venv and dependencies are prepared automatically. Use a TTY over SS
 
 ## Version 6.0
 
-[Network diagnostics, history and agents](monitoring.md). Install native route tools when needed (tracert on Windows, traceroute/MTR on Unix). Textual is the default UI; the fallback is `--tui --legacy-tui`. Additional checks are opt-in.
+[Network diagnostics, history and agents](monitoring.md). Install native route tools when needed (tracert on Windows, traceroute/MTR on Unix). prompt_toolkit is the default UI; experimental Textual is selected by `--tui --textual`. Additional checks are opt-in.

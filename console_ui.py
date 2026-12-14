@@ -2,6 +2,7 @@
 import os
 import sys
 from collections import defaultdict
+import answer_groups
 from contextlib import contextmanager
 
 
@@ -41,11 +42,11 @@ def assessment(summary, queries, unique, ports, interception, cfg):
     counts=summary['StatusCounts']; total=summary['Queries']; ok=summary['Successful']
     definitive=sum(counts.get(k,0) for k in ('OK','NXDOMAIN','NO_RECORDS'))
     add('GOOD' if ok==total and total else 'WARN' if ok else 'FAIL' if definitive else 'INCONCLUSIVE','DNS availability',f'{ok}/{total} положительных ответов; {definitive} определённых ответов', 'Проверьте ошибки и типы записей: NXDOMAIN/NO_RECORDS могут быть ожидаемыми.' if ok<total else '')
-    sets=defaultdict(set)
-    for q in queries:
-        if q['Status'] in ('OK','NXDOMAIN','NO_RECORDS'): sets[q['Type']].add((q['Status'],tuple(sorted(q['Records']))))
-    divergent=[k for k,v in sets.items() if len(v)>1]
-    add('WARN' if divergent else 'GOOD' if sets else 'INCONCLUSIVE','DNS agreement', 'Разные наборы ответов: '+', '.join(divergent) if divergent else 'Расхождений определённых ответов не обнаружено' if sets else 'Нет определённых ответов', 'Сравните TTL, NS и защищённые транспорты. CDN и кеш могут отличаться.' if divergent else '')
+    agreement=answer_groups.analyze(queries)
+    divergent=agreement['DivergentTypes']
+    add('WARN' if divergent else 'GOOD' if agreement['ComparedTypes'] else 'INCONCLUSIVE','DNS agreement', 'Разные наборы ответов: '+', '.join(divergent) if divergent else 'Расхождений определённых ответов не обнаружено' if agreement['ComparedTypes'] else 'Недостаточно независимых резолверов для сравнения', 'Сравните TTL, NS и защищённые транспорты. CDN и кеш могут отличаться.' if divergent else '')
+    if not cfg['Interception']: add('INFO','Interception signals','Не проверялось')
+    if not cfg['Authoritative']: add('INFO','Authoritative DNS','Не проверялось')
     if cfg['NoPing']: add('INFO','ICMP','Отключено')
     else:
         checked=[r for r in unique if r['Ping'] in ('OK','PARTIAL','FAIL')]; reachable=sum(r['Ping'] in ('OK','PARTIAL') for r in checked)
@@ -53,7 +54,7 @@ def assessment(summary, queries, unique, ports, interception, cfg):
     if cfg['Ports']:
         opened=sum(r['Status']=='OPEN' for r in ports)
         add('GOOD' if ports and opened==len(ports) else 'WARN' if ports else 'INCONCLUSIVE','TCP services',f'{opened}/{len(ports)} TCP-соединений установлено','Установка TCP не подтверждает исправность приложения.')
-    if cfg['Authoritative']: add('WARN' if summary['AuthorityDifferences'] else 'GOOD' if summary['AuthorityStatus']=='OK' else 'INCONCLUSIVE','Authoritative DNS',f"{summary['AuthorityStatus']}; {summary['AuthorityDifferences']} расхождений",'Authority discovery depends on bootstrap; расхождений alone are not proof of tampering.')
+    if cfg['Authoritative']: add('WARN' if summary['AuthorityDifferences'] else 'GOOD' if summary['AuthorityStatus']=='OK' else 'INCONCLUSIVE','Authoritative DNS',f"{summary['AuthorityStatus']}; {summary['AuthorityDifferences']} расхождений",'Поиск NS зависит от начального резолвера; расхождение не доказывает подмену.')
     if cfg['Interception']: add('WARN' if interception.get('Signals') else 'INFO' if interception.get('Conclusion')=='NO_POSITIVE_SIGNAL' else 'INCONCLUSIVE','Interception signals',interception.get('Conclusion','INCONCLUSIVE'),'Аномалии не доказывают перехват. Сравните с другой сетью.')
     if cfg['ExpectedIPs']: add('WARN' if summary['ExpectedMismatches'] else 'GOOD' if any(q.get('Expected')=='MATCH' for q in queries) and all(q.get('Expected') in ('MATCH','SKIP') for q in queries) else 'INCONCLUSIVE','Expected IP',f"{summary['ExpectedMismatches']} несовпадений")
     if cfg['History'] or cfg['Watch']: add('WARN' if summary['HistoryChanges'] or summary['MonitorEvents'] else 'INFO','DDNS history',f"{summary['HistoryCompared']} предыдущих запросов сопоставлено; {summary['HistoryChanges']} расхождений; {summary['MonitorEvents']} событий мониторинга")

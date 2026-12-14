@@ -4,7 +4,7 @@
 
 ## Start and configure
 
-The normal launchers bootstrap uv, Python, the project environment and dependencies. Linux/macOS: `./check-dns.sh`; Windows: `.\check-dns.ps1`. Textual is the default UI; `--tui --legacy-tui` selects the old prompt_toolkit UI. If dependency installation fails, consult the platform guide. Generate the genuine lockfile with `uv lock` when PyPI is accessible.
+The normal launchers bootstrap uv, Python, the project environment and dependencies. Linux/macOS: `./check-dns.sh`; Windows: `.\check-dns.ps1`. prompt_toolkit is the default UI; `--tui --textual` selects experimental Textual. If dependency installation fails, consult the platform guide. Generate the genuine lockfile with `uv lock` when PyPI is accessible.
 
 ```bash
 ./check-dns.sh --full --network-full --type Both --ports 80,443

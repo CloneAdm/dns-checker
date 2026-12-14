@@ -21,12 +21,13 @@ import sys
 import time
 from urllib.parse import urlsplit
 import advanced
+import answer_groups
 import console_ui
 import suite
 import network_tools
 
 ROOT = Path(__file__).resolve().parent
-VERSION = '6.0.0'
+VERSION = '6.1.0'
 GROUPS = ('All', 'RU', 'Global', 'ISP', 'System', 'Custom')
 TRANSPORTS = ('Auto', 'UDP', 'TCP', 'DoH', 'DoT', 'All')
 TYPES = ('A', 'AAAA', 'Both')
@@ -195,7 +196,7 @@ def exchange(dns,q,r,transport,timeout,cfg):
     raise TimeoutError('DNS deadline exceeded')
 
 def query(cfg,r,kind,transport):
-    dns=load_dns(); start=time.monotonic(); records={}; aliases=[]; actual=transport; endpoint=r['DNS']; error=''; ad=None; attempts=0
+    dns=load_dns(); start=time.perf_counter(); records={}; aliases=[]; actual=transport; endpoint=r['DNS']; error=''; ad=None; attempts=0
     if transport in ('DoH','DoT') and (not r.get(transport) or r['DNS']=='SYSTEM'):
         status='UNSUPPORTED'
     else:
@@ -208,7 +209,7 @@ def query(cfg,r,kind,transport):
             except (dns.exception.Timeout,TimeoutError,socket.timeout) as e: status='TIMEOUT'; error=str(e)
             except Exception as e:
                 status='ERROR'; error=f'{type(e).__name__}: {e}'[:500]
-    return dict(Group=r['Group'],Provider=r['Name'],DNS=r['DNS'],ResolverPort=r.get('Port',cfg['Port']),Endpoint=endpoint,Type=kind,Transport=transport,ActualTransport=actual,Status=status,DNS_ms=round((time.monotonic()-start)*1000,1),Records=records,CNAME=aliases,AD=ad,Attempts=attempts,Error=error)
+    return dict(Group=r['Group'],Provider=r['Name'],DNS=r['DNS'],ResolverPort=r.get('Port',cfg['Port']),Endpoint=endpoint,Type=kind,Transport=transport,ActualTransport=actual,Status=status,DNS_ms=round((time.perf_counter()-start)*1000,3),Records=records,CNAME=aliases,AD=ad,Attempts=attempts,Error=error)
 
 def ping_ip(cfg,address):
     if cfg.get('Interface'): return dict(Ping='UNSUPPORTED',Received=0,Sent=0,RTT_ms=None,Loss_pct=None,PingDetail='ICMP с привязкой не поддерживается')
@@ -313,6 +314,7 @@ def write_reports(directory,report):
     base=directory/('dns-results-'+dt.datetime.now(dt.timezone.utc).strftime('%Y%m%d-%H%M%S-%f'))
     fields=('Group','Provider','DNS','Endpoint','Type','Transport','ActualTransport','IP','TTL','Status','DNS_ms','Ping','RTT_ms','Loss_pct','AD','Expected','Error')
     sections=[('Результаты DNS',report['Results'],fields),('Уникальные IP',report['UniqueIPs'],('IP','Resolvers','Ping','RTT_ms','Loss_pct')),('Доступность TCP',report['Ports'],('IP','Port','Status','Connect_ms','Error')),('Сравнение транспортов',report['TransportComparison'],('DNS','Type','Pair','Status','Left','Right')),('Изменения истории',report['Changes'],('DNS','Type','Transport','Previous','Current','Report')),('Быстрые ответы',report['Ranking'],('Provider','DNS','Type','Transport','DNS_ms')),('Авторитетные ответы',report.get('Authority',{}).get('Results',[]),('NS','IP','Type','Status','AA','Records','CNAME','DNS_ms','Error')),('Сравнение с NS',report.get('AuthorityComparison',[]),('DNS','Type','Transport','Status','AuthorityAnswers')),('Контрольный домен',report.get('Interception',{}).get('Probes',[]),('DNS','Transport','Status','DNSStatus','Records','Error')),('Сравнение транспортов контрольной проверки',report.get('Interception',{}).get('TargetComparisons',[]),('DNS','Type','Pair','Status','Left','Right')),('Признаки аномалий',report.get('Interception',{}).get('Signals',[]),('DNS','Type','Pair','Status','Reason')),('События мониторинга',report.get('MonitorEvents',[]),('DNS','Type','Transport','Event','Previous','Current')),('Оценка диагностики',report.get('Assessment',[]),('Level','Check','Finding','Action'))]
+    sections.append(('Группы DNS-ответов',report.get('AnswerAgreement',{}).get('Groups',[]),('Type','Status','IPs','Count','Resolvers','Share','Members')))
     # Публикуем JSON атомарно после остальных отчётов, чтобы история не читала неполный файл.
     json_path=base.with_suffix('.json')
     with base.with_suffix('.csv').open('w',encoding='utf-8-sig',newline='') as f:
@@ -351,7 +353,7 @@ def main(argv=None):
     if cfg['TUI']:
         if not advanced.sys_tty():
             print('Для меню нужен интерактивный терминал. Используйте --run.'); return 2
-        if not cfg['LegacyTUI']:
+        if cfg['Textual'] and not cfg['LegacyTUI']:
             try:
                 from textual_ui import CheckerApp
             except ImportError: print('Textual недоступен, используется резервный интерфейс.',file=sys.stderr)
@@ -384,7 +386,7 @@ def _scan(cfg,servers,previous,emit,on_query,on_report):
     def section(title): print('\n'+'='*60+'\n'+title+'\n'+'='*60)
     def show_query(i,n,q):
         if on_query: on_query(i,n,q)
-        print(f"{progress(i,n)} {q['Provider']:<20} {q['Type']:4} {q['Transport']:4} {paint(q['Status'].ljust(12),q['Status'])} {q['DNS_ms']:7.1f} мс  {', '.join(q['Records']) or '-'}",flush=True)
+        print(f"{progress(i,n)} {q['Provider']:<20} {q['Type']:4} {q['Transport']:4} {paint(q['Status'].ljust(12),q['Status'])} {q['DNS_ms']:9.3f} мс  {', '.join(q['Records']) or '-'}",flush=True)
     start=time.monotonic(); jobs=list(jobs_for(cfg,servers)); print(f"Domain: {cfg['Domain']} | Resolvers: {len(servers)} | Queries: {len(jobs)} | Workers: {cfg['Workers']} | Mode: {cfg['Transport']}")
     if any(r['Group']=='ISP' for r in servers): print('DNS операторов могут быть доступны только их абонентам.')
     section('01 / РАЗРЕШЕНИЕ DNS')
@@ -419,7 +421,9 @@ def _scan(cfg,servers,previous,emit,on_query,on_report):
         section('05 / ПРИЗНАКИ АНОМАЛИЙ DNS'); intercept=advanced.interception(cfg,servers,queries,sys.modules[__name__]); print(f"Canary: {intercept['Canary']} | {intercept['Conclusion']}"); print(table(intercept['Signals'],('DNS','Pair','Reason'))); print(table(intercept['Probes'],('DNS','Transport','Status','DNSStatus'))); print(table(intercept['TargetComparisons'],('DNS','Type','Pair','Status')))
     events=advanced.monitor_changes(previous or [],queries,sys.modules[__name__]) if cfg['Watch'] else []
     summary=dict(Version=VERSION,Domain=cfg['Domain'],Timestamp=dt.datetime.now(dt.timezone.utc).isoformat(),Queries=len(queries),Successful=sum(q['Status']=='OK' for q in queries),UniqueIPs=len(addresses),ICMPReachable=sum(r['Ping'] in ('OK','PARTIAL') for r in unique),ExpectedMismatches=mismatches,TransportDifferences=sum(r['Status']=='DIFFERENT' for r in comparison),HistoryCompared=matched,HistoryChanges=len(changes),ElapsedSeconds=round(time.monotonic()-start,2),StatusCounts=dict(collections.Counter(q['Status'] for q in queries)),AuthorityZone=auth.get('Zone'),AuthorityStatus=auth.get('Status','SKIP'),AuthorityDifferences=sum(r['Status']=='DIFFERENT' for r in auth_cmp),InterceptionSignals=len(intercept.get('Signals',[])),MonitorEvents=len(events))
-    summary.update(Agent=cfg['AgentName'],Profile=cfg['NetworkProfile'],Interface=cfg['Interface'])
+    agreement=answer_groups.analyze(queries)
+    summary.update(AnswerGroups=len(agreement['Groups']), DivergentRecordTypes=len(agreement['DivergentTypes']), ResolverComparisonStatus='DIFFERENT' if agreement['CrossResolverDivergentTypes'] else 'SAME' if agreement['ComparedTypes'] else 'INCONCLUSIVE', TransportComparisonStatus='DIFFERENT' if any(r['Status']=='DIFFERENT' for r in comparison) else 'PARTIAL_COVERAGE' if any(r['Status']=='SAME' for r in comparison) and any(r['Status']=='INCONCLUSIVE' for r in comparison) else 'SAME' if any(r['Status']=='SAME' for r in comparison) else 'INCONCLUSIVE' if comparison else 'SKIP', InterceptionStatus=intercept.get('Conclusion','SKIP') if cfg['Interception'] else 'SKIP', HistoryStatus='COMPARED' if matched else 'NO_BASELINE' if cfg['History'] else 'SKIP')
+    summary.update(Group=cfg['Group'],Transport=cfg['Transport'],RecordType=cfg['Type'],ICMPEnabled=not cfg['NoPing'],Workers=cfg['Workers'],Agent=cfg['AgentName'],Profile=cfg['NetworkProfile'],Interface=cfg['Interface'])
     findings=console_ui.assessment(summary,queries,unique,ports,intercept,cfg)
     section('06 / СВОДКА'); print('\n'.join(f'  {k}: {v}' for k,v in summary.items())); print('\n'+table(unique,('IP','Resolvers','Ping','RTT_ms','Loss_pct')))
     print('\nРЕЗУЛЬТАТЫ DNS\n'+table(rows,('Provider','DNS','Type','Transport','IP','TTL','Status','DNS_ms','Ping','Expected')))
@@ -427,6 +431,7 @@ def _scan(cfg,servers,previous,emit,on_query,on_report):
     if failures: print('\nОШИБКИ DNS\n'+table(failures,('Provider','Transport','Status','Error')))
     if ports: print('\nПОРТЫ TCP\n'+table(ports,('IP','Port','Status','Connect_ms')))
     if ranking: print('\nБЫСТРЫЕ ОТВЕТЫ\n'+table(ranking,('Provider','Type','Transport','DNS_ms')))
+    print('\nГРУППЫ DNS-ОТВЕТОВ (доля среди определённых ответов каждого типа)\n'+table(agreement['Groups'],('Type','Status','IPs','Count','Resolvers','Share')))
     if comparison: print('\nСРАВНЕНИЕ ТРАНСПОРТОВ\n'+table(comparison,('DNS','Type','Pair','Status')))
     if events: print('\nСОБЫТИЯ МОНИТОРИНГА\n'+table(events,('DNS','Type','Transport','Event','Previous','Current')))
     if auth_cmp: print('\nСРАВНЕНИЕ С NS\n'+table(auth_cmp,('DNS','Type','Transport','Status','AuthorityAnswers')))
@@ -434,7 +439,7 @@ def _scan(cfg,servers,previous,emit,on_query,on_report):
     if emit is None: console_ui.show_assessment(findings,cfg['Color'])
     else: print('\nОЦЕНКА\n'+'\n'.join(f"{r['Level']} | {r['Check']}: {r['Finding']} {r['Action']}" for r in findings))
     print('\nПричины расхождений: кеш, CDN, политика DNS или фильтрация. AD — утверждение резолвера, а не локальная проверка DNSSEC. Отсутствие ICMP не доказывает недоступность узла.')
-    report=dict(Summary=summary,Queries=queries,Results=rows,UniqueIPs=unique,Ranking=ranking,Ports=ports,TransportComparison=comparison,Changes=changes,Html=cfg['Html'],Authority=auth,AuthorityComparison=auth_cmp,Interception=intercept,MonitorEvents=events,Assessment=findings)
+    report=dict(Summary=summary,Queries=queries,Results=rows,UniqueIPs=unique,Ranking=ranking,Ports=ports,TransportComparison=comparison,Changes=changes,Html=cfg['Html'],Authority=auth,AuthorityComparison=auth_cmp,Interception=intercept,MonitorEvents=events,Assessment=findings,AnswerAgreement=agreement)
     try: suite.enrich(cfg,report,print)
     except (OSError,ValueError,RuntimeError) as e:
         print('Дополнительная диагностика: '+str(e)); report['NetworkError']=str(e)

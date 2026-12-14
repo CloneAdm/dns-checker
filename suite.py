@@ -10,13 +10,13 @@ import network_tools as net
 import observability as obs
 import dns_trace
 
-DEFAULTS=dict(PublicIP=False, PublicIPv4URL='https://api.ipify.org', PublicIPv6URL='https://api6.ipify.org', WANIPv4='', Trace=False, TraceBudget=45, Route=False, RouteMode='Traceroute', RouteHops=20, RouteCycles=3, RouteBudget=45, HTTP=False, HTTPURLs=[], TLSWarnDays=30, Interface='', InterfaceFamily=4, NetworkTimeout=5, NetworkMaxIPs=4, ASN=False, SQLite=False, Database='data/history.sqlite3', RetentionDays=90, Telegram=False, AgentName='local', NetworkProfile='default', CollectorURL='', LegacyTUI=False)
-FLAGS={'public-ip':'PublicIP','trace':'Trace','route':'Route','http':'HTTP','asn':'ASN','sqlite':'SQLite','telegram':'Telegram','legacy-tui':'LegacyTUI'}
+DEFAULTS=dict(PublicIP=False, PublicIPv4URL='https://api.ipify.org', PublicIPv6URL='https://api6.ipify.org', WANIPv4='', Trace=False, TraceBudget=45, Route=False, RouteMode='Traceroute', RouteHops=20, RouteCycles=3, RouteBudget=45, HTTP=False, PinnedHTTPS=False, HTTPURLs=[], TLSWarnDays=30, Interface='', InterfaceFamily=4, NetworkTimeout=5, NetworkMaxIPs=4, ASN=False, SQLite=False, Database='data/history.sqlite3', RetentionDays=90, Telegram=False, AgentName='local', NetworkProfile='default', CollectorURL='', LegacyTUI=False, Textual=False)
+FLAGS={'public-ip':'PublicIP','trace':'Trace','route':'Route','http':'HTTP','asn':'ASN','sqlite':'SQLite','telegram':'Telegram','legacy-tui':'LegacyTUI','textual':'Textual','pinned-https':'PinnedHTTPS'}
 VALUES={'wan-ip':'WANIPv4','interface':'Interface','interface-family':'InterfaceFamily','network-timeout':'NetworkTimeout','network-profile':'NetworkProfile','agent-name':'AgentName','collector':'CollectorURL','database':'Database','route-mode':'RouteMode','http-url':'HTTPURLs'}
 
 
 def add_args(p):
-    for flag,key in FLAGS.items(): p.add_argument('--'+flag,action='store_true',default=None,help={'public-ip':'Внешние IPv4/IPv6','trace':'Итеративный DNS Trace','route':'Traceroute / MTR','http':'HTTP, HTTPS и TLS','asn':'ASN через RIPEstat','sqlite':'История SQLite','telegram':'Telegram при изменениях','legacy-tui':'Старый полноэкранный интерфейс'}.get(flag))
+    for flag,key in FLAGS.items(): p.add_argument('--'+flag,action='store_true',default=None,help={'public-ip':'Внешние IPv4/IPv6','trace':'Итеративный DNS Trace','route':'Traceroute / MTR','http':'HTTP, HTTPS и TLS','asn':'ASN через RIPEstat','sqlite':'История SQLite','telegram':'Telegram при изменениях','legacy-tui':'Основной полноэкранный интерфейс prompt_toolkit','textual':'Экспериментальный интерфейс Textual','pinned-https':'HTTPS к каждому IP с исходным Host и SNI'}.get(flag))
     for flag,key in VALUES.items(): p.add_argument('--'+flag,**({'type':int} if key in ('InterfaceFamily','NetworkTimeout') else {'action':'append'} if key=='HTTPURLs' else {}))
     p.add_argument('--network-full',action='store_true',help='Все дополнительные сетевые проверки (внешние сервисы)')
     p.add_argument('--interfaces',action='store_true',help='Список сетевых интерфейсов')
@@ -46,7 +46,7 @@ def apply(cfg,a):
 
 
 def enrich(cfg,report,emit):
-    if not any(cfg.get(k) for k in ('PublicIP','Trace','Route','HTTP','ASN','Interface','SQLite','Telegram','CollectorURL')): return
+    if not any(cfg.get(k) for k in ('PublicIP','Trace','Route','HTTP','PinnedHTTPS','ASN','Interface','SQLite','Telegram','CollectorURL')): return
     started=time.monotonic()
     net_result=dict(Interface=cfg['Interface'],Profile=cfg['NetworkProfile'],Agent=cfg['AgentName']); report['Network']=net_result
     if cfg['PublicIP']:
@@ -63,6 +63,9 @@ def enrich(cfg,report,emit):
         emit('Проверка маршрутов…'); net_result['Routes']=[net.route_check(cfg,ip) for ip in ips]
     if cfg['HTTP']:
         emit('Проверка HTTP / HTTPS и TLS…'); net_result['HTTP']=[net.web_check(cfg,u) for u in (cfg['HTTPURLs'] or ['http://'+cfg['Domain'],'https://'+cfg['Domain']])]
+    if cfg['PinnedHTTPS']:
+        emit('Прямой HTTPS к полученным IP с проверкой Host/SNI…')
+        net_result['PinnedHTTPS']=[net.pinned_https(cfg,ip,cfg['Domain']) for ip in ips]
     if cfg['ASN']:
         emit('Запрос ASN через RIPEstat…'); net_result['ASN']=[net.asn_lookup(cfg,ip) for ip in list(dict.fromkeys(ips+[r['IP'] for r in net_result.get('PublicIPs',[]) if r['Status']=='OK']))[:cfg['NetworkMaxIPs']]]
     if cfg['Interface']: net_result['BindingNote']='Привязка к исходному IP; системный выбор маршрута и разрешение имён ОС сохраняются. ICMP с привязкой не выполняется.'
@@ -78,6 +81,8 @@ def enrich(cfg,report,emit):
         finding('GOOD' if row['Status']=='OK' else 'WARN','HTTP '+row['URL'],str(row.get('HTTPStatus',row['Status'])))
         if 'TLS' in row:
             tls=row['TLS']; finding('GOOD' if tls['Status']=='OK' else 'WARN','TLS '+row['URL'],str(tls.get('Days',tls['Status']))+' — '+tls['Status'],'Проверьте сертификат и доверенную цепочку при отклонениях.')
+    for row in net_result.get('PinnedHTTPS',[]):
+        finding('GOOD' if row['Status']=='OK' else 'WARN','HTTPS '+row['IP'],str(row.get('HTTPStatus',row['Status'])), 'HEAD проверяет доступность HTTP-заголовков, а не загрузку всей страницы.')
     emit(json.dumps(net_result,ensure_ascii=False,indent=2))
     if cfg['NoSave']: return
     if cfg['SQLite']:

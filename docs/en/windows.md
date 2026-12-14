@@ -19,4 +19,4 @@ Use arrows, Enter, Tab, mouse, F5, F2 and Esc. For PyPI access problems use a tr
 
 ## Version 6.0
 
-[Network diagnostics, history and agents](monitoring.md). Install native route tools when needed (tracert on Windows, traceroute/MTR on Unix). Textual is the default UI; the fallback is `--tui --legacy-tui`. Additional checks are opt-in.
+[Network diagnostics, history and agents](monitoring.md). Install native route tools when needed (tracert on Windows, traceroute/MTR on Unix). prompt_toolkit is the default UI; experimental Textual is selected by `--tui --textual`. Additional checks are opt-in.

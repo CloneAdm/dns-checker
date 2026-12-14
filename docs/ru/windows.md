@@ -19,4 +19,4 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\check-dns.ps1
 
 ## Возможности 6.0
 
-[Диагностика сети, история и агенты](monitoring.md). Для трассировки установите штатные утилиты (tracert в Windows, traceroute/MTR в Unix). По умолчанию запускается Textual, резервный режим `--tui --legacy-tui`. Дополнительные проверки включаются явно.
+[Диагностика сети, история и агенты](monitoring.md). Для трассировки установите штатные утилиты (tracert в Windows, traceroute/MTR в Unix). Основной TUI — prompt_toolkit, экспериментальный Textual — `--tui --textual`. Дополнительные проверки включаются явно.

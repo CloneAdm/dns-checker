@@ -1,6 +1,6 @@
 ﻿<#
 .SYNOPSIS
-  DNS Checker 6.0. Общий движок для Windows и Linux.
+  DNS Checker 6.1. Общий движок для Windows и Linux.
 .DESCRIPTION
   Параметры: -Help. Автоматически подготавливает uv и окружение.
   Автономная версия Windows: check-dns-native.ps1.
@@ -16,7 +16,7 @@ param(
     [switch]$NoHtml, [switch]$NoColor, [switch]$Dnssec, [switch]$ExitOnMismatch,
     [switch]$Authoritative, [switch]$Interception, [string]$AuthorityResolver, [string]$AuthorityTransport, [int]$AuthorityBudget,
     [switch]$Watch, [int]$WatchInterval, [int]$WatchRounds, [switch]$ExitOnChange, [switch]$Tui, [switch]$Run, [switch]$Full, [string]$TlsCaFile,
-    [switch]$PublicIP, [switch]$Trace, [switch]$Route, [switch]$Http, [switch]$Asn, [switch]$SQLite, [switch]$Telegram, [switch]$LegacyTui,
+    [switch]$PublicIP, [switch]$Trace, [switch]$Route, [switch]$Http, [switch]$Asn, [switch]$SQLite, [switch]$Telegram, [switch]$LegacyTui, [switch]$Textual, [switch]$PinnedHttps,
     [string]$WanIP, [string]$Interface, [int]$InterfaceFamily, [int]$NetworkTimeout, [string]$NetworkProfile, [string]$AgentName, [string]$Collector, [string]$Database, [string]$RouteMode, [string[]]$HttpUrl, [switch]$NetworkFull, [switch]$Interfaces,
     [ValidateSet('web','history','compare','metrics','import-report')][string]$Action,
     [string]$Left, [string]$Right, [string]$ReportPath, [string]$ListenHost, [int]$ListenPort, [string]$Cert, [string]$Key,
@@ -54,7 +54,7 @@ else {
     $prefix += 'python'
 }
 $map = @{Domain='domain';Config='config';Group='group';Type='type';Transport='transport';Server='server';Count='count';TimeoutMs='timeout-ms';DnsTimeout='dns-timeout';DnsTries='dns-tries';Workers='workers';Ports='ports';ConnectTimeoutMs='connect-timeout-ms';ExpectedIP='expected-ip';OutputDir='output-dir';TcpOnly='tcp-only';NoPing='no-ping';NoSave='no-save';NoHistory='no-history';NoHtml='no-html';NoColor='no-color';Dnssec='dnssec';ExitOnMismatch='exit-on-mismatch';Authoritative='authoritative';Interception='interception';AuthorityResolver='authority-resolver';AuthorityTransport='authority-transport';AuthorityBudget='authority-budget';Watch='watch';WatchInterval='watch-interval';WatchRounds='watch-rounds';ExitOnChange='exit-on-change';Tui='tui';Run='run';Full='full';TlsCaFile='tls-ca-file';List='list';Help='help';Version='version'}
-$map += @{PublicIP='public-ip';Trace='trace';Route='route';Http='http';Asn='asn';SQLite='sqlite';Telegram='telegram';LegacyTui='legacy-tui';WanIP='wan-ip';Interface='interface';InterfaceFamily='interface-family';NetworkTimeout='network-timeout';NetworkProfile='network-profile';AgentName='agent-name';Collector='collector';Database='database';RouteMode='route-mode';HttpUrl='http-url';NetworkFull='network-full';Interfaces='interfaces'}
+$map += @{PublicIP='public-ip';Trace='trace';Route='route';Http='http';Asn='asn';SQLite='sqlite';Telegram='telegram';LegacyTui='legacy-tui';Textual='textual';PinnedHttps='pinned-https';WanIP='wan-ip';Interface='interface';InterfaceFamily='interface-family';NetworkTimeout='network-timeout';NetworkProfile='network-profile';AgentName='agent-name';Collector='collector';Database='database';RouteMode='route-mode';HttpUrl='http-url';NetworkFull='network-full';Interfaces='interfaces'}
 $cli = @()
 if ($Action) {
     $cli += $Action

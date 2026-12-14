@@ -135,3 +135,33 @@ def route_check(cfg,address):
         p=subprocess.run(args+[address],capture_output=True,text=True,errors='replace',timeout=cfg['RouteBudget'],env={**os.environ,'LC_ALL':'C'})
         return dict(IP=address,Status='OK' if p.returncode==0 else 'ERROR',Tool=args[0],ExitCode=p.returncode,Output=(p.stdout+'\n'+p.stderr)[-20000:])
     except (OSError,subprocess.SubprocessError,ValueError) as e: return dict(IP=address,Status='ERROR',Error=str(e)[:400])
+
+
+def pinned_https(cfg, address, hostname, port=443):
+    """Проверяет именно полученный IP, сохраняя SNI и Host исходного домена."""
+    import http.client
+    address = str(ipaddress.ip_address(address))
+    result = dict(IP=address, Host=hostname, Port=port)
+    start = time.perf_counter()
+    try:
+        source = source_for(cfg['Interface'], ipaddress.ip_address(address).version) if cfg.get('Interface') else None
+        ctx = ssl.create_default_context(cafile=cfg.get('TLSCAFile'))
+        with socket.create_connection((address, port), timeout=cfg['NetworkTimeout'], source_address=(source, 0) if source else None) as raw:
+            result['TCP_ms'] = round((time.perf_counter()-start)*1000, 3)
+            with ctx.wrap_socket(raw, server_hostname=hostname) as tls:
+                cert = tls.getpeercert()
+                result['TLS'] = 'OK'
+                result['TLSVersion'] = tls.version()
+                result['Expires'] = cert.get('notAfter')
+                result['TLS_ms'] = round((time.perf_counter()-start)*1000, 3)
+                host_header = hostname if port == 443 else f'{hostname}:{port}'
+                tls.sendall(f'HEAD / HTTP/1.1\r\nHost: {host_header}\r\nUser-Agent: DNS-Checker\r\nConnection: close\r\n\r\n'.encode('ascii'))
+                with http.client.HTTPResponse(tls, method='HEAD') as response:
+                    response.begin()
+                    result.update(HTTPStatus=response.status, Status='OK' if 200<=response.status<400 else 'HTTP_ERROR')
+    except ssl.SSLCertVerificationError as e:
+        result.update(Status='CERT_ERROR', TLS='CERT_ERROR', Error=str(e)[:400])
+    except (OSError, ValueError, http.client.HTTPException) as e:
+        result.update(Status='ERROR', Error=str(e)[:400])
+    result['Elapsed_ms'] = round((time.perf_counter()-start)*1000, 3)
+    return result

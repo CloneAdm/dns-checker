@@ -4,7 +4,7 @@
 
 ## Запуск и конфигурация
 
-Полная версия использует существующий автоматический загрузчик uv. Linux/macOS: `./check-dns.sh`. Windows: `.\check-dns.ps1`. При недоступности Textual в заранее подготовленном Python-окружении работает резервный интерфейс. Если установка зависимостей через uv не завершилась, см. инструкцию платформы. Для воспроизводимости `uv lock`, `uv sync --locked`, `uv run --locked pytest -v`. `uv.lock` нужно сформировать при доступе к PyPI.
+Полная версия использует существующий автоматический загрузчик uv. Linux/macOS: `./check-dns.sh`. Windows: `.\check-dns.ps1`. Основной интерфейс — prompt_toolkit; Textual запускается явно через `--tui --textual`. Если установка зависимостей через uv не завершилась, см. инструкцию платформы. Для воспроизводимости `uv lock`, `uv sync --locked`, `uv run --locked pytest -v`. `uv.lock` нужно сформировать при доступе к PyPI.
 
 ```bash
 ./check-dns.sh --full --network-full --type Both --ports 80,443
@@ -26,7 +26,7 @@ PowerShell: `-Full -NetworkFull -Type Both -Ports '80,443'`, `-PublicIP -WanIP '
 | SQLite, Database, RetentionDays | SQLite (по умолчанию data/history.sqlite3), хранение 90 дней |
 | AgentName, NetworkProfile, CollectorURL | Имя точки наблюдения, профиль и HTTPS URL коллектора |
 | Telegram | Уведомления о подтверждённых изменениях DNS |
-| LegacyTUI | Резервный интерфейс (prompt_toolkit) |
+| LegacyTUI | Явный выбор основного интерфейса (prompt_toolkit) |
 
 `--no-save` запрещает запись отчёта, SQLite и внешнюю отправку отчёта/Telegram. Сетевые измерения при явно включённых флагах продолжают выполняться. Все секреты передаются только переменными окружения, не через Git и JSON. Внешние IP-сервисы получают адрес клиента; RIPEstat получает исследуемый IP; Telegram получает домен, профиль и изменения. Не включайте эти функции для конфиденциальных целей без понимания раскрытия данных.
 
