@@ -14,3 +14,7 @@ bash ./check-dns.sh
 ```
 
 uv, Python, .venv and dependencies are prepared automatically. Use a TTY over SSH (`ssh -t`). For automation pass `--run` or CLI options, or `--watch --watch-interval 60`. `DNS_CHECKER_OFFLINE=1 ./check-dns.sh` prevents network bootstrap (requires cached dependencies). Reports are in reports/. If ping lacks privileges, configure the system utility appropriately or use `--no-ping`.
+
+## Version 6.0
+
+[Network diagnostics, history and agents](monitoring.md). Install native route tools when needed (tracert on Windows, traceroute/MTR on Unix). Textual is the default UI; the fallback is `--tui --legacy-tui`. Additional checks are opt-in.

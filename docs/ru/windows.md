@@ -16,3 +16,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\check-dns.ps1
 ```
 
 В меню: стрелки, Enter, Tab, мышь, F5, F2, Esc. При проблемах с доступом к PyPI настройте доверенный индекс uv; не отключайте TLS. При наличии готового окружения `$env:DNS_CHECKER_PYTHON='C:\path\python.exe'`. При необходимости автономной диагностики используйте `check-dns-native.ps1` (старый функционал, без TUI и DoH/DoT). Личный домен храните в `config.local.json`. Отчёты — `reports/`.
+
+## Возможности 6.0
+
+[Диагностика сети, история и агенты](monitoring.md). Для трассировки установите штатные утилиты (tracert в Windows, traceroute/MTR в Unix). По умолчанию запускается Textual, резервный режим `--tui --legacy-tui`. Дополнительные проверки включаются явно.

@@ -1,4 +1,4 @@
-# DNS Checker 5.0
+# DNS Checker 6.0
 
 [Russian README (primary)](README.md) · [Changelog (Russian)](CHANGELOG.md)
 
@@ -13,7 +13,20 @@ The launchers locate uv or download Astral's official HTTPS installer to install
 
 ## Controls
 
-Up/Down and Enter navigate and activate menu items. Tab/Shift+Tab switch focus to/from the scrollable log. Mouse clicks and scrolling are supported. F5 starts diagnostics; F2 saves local settings. Escape/Ctrl+C requests a stop after the current scan or exits when idle. The dashboard shows live DNS progress, counts, status bars, latency bars, unique IPs and evidence-based findings. Use a UTF-8 terminal of approximately 100×28 or larger. The UI remains Russian; these instructions are available in English.
+The Textual dashboard includes settings, DNS results, live logs, network details, and SQLite history. Use Tab/Shift+Tab, arrow keys and mouse. F5 runs diagnostics, F6 starts monitoring, F2 saves settings, F8 stops after the active cycle, Ctrl+Q exits. Select a baseline and another history row to compare. The prompt_toolkit fallback can be selected with `--tui --legacy-tui`. A UTF-8 terminal of at least 120×32 is recommended. The UI is Russian-first.
+
+## Version 6.0
+
+Public IPv4/IPv6, CGNAT assessment, iterative root DNS trace, traceroute/MTR, HTTP/TLS checks, source-address binding, ASN lookup, SQLite history, profile comparison, Telegram, Prometheus, a browser dashboard and authenticated distributed reporting agents.
+
+```bash
+./check-dns.sh --full --network-full --type Both --ports 443,80
+./check-dns.sh --interfaces
+./check-dns.sh web
+```
+
+Windows: `.\check-dns.ps1 -Full -NetworkFull -Type Both -Ports '443,80'`; `.\check-dns.ps1 -Action web`.
+See the [monitoring and agents guide](docs/en/monitoring.md) ([Russian](docs/ru/monitoring.md)). Additional network services are opt-in; `--full` is the DNS preset, `--network-full` enables the extra network checks.
 
 ## CLI
 
@@ -27,7 +40,7 @@ Up/Down and Enter navigate and activate menu items. Tab/Shift+Tab switch focus t
 Windows: ` .\check-dns.ps1 -Domain example.com -Full -Type Both -Ports '443,80'`.
 Without arguments, an interactive terminal opens the dashboard; a noninteractive terminal runs a scan. `--run` skips the UI; `--tui` requires a TTY.
 
-`config.json` contains the resolver catalog and defaults. Ignored `config.local.json` overrides individual keys; CLI wins. Copy `config.local.example.json` to `config.local.json` and set your domain. The JSON schema and status codes remain compatible. See the [Russian configuration reference](README.md#cli-и-конфигурация) and platform guides. Reports include TXT/CSV/JSON/offline HTML; history compares corresponding DNS queries. DoH/DoT require catalog endpoints and validate TLS. The .invalid canary and transport discrepancies are signals, not proof of interception. Authoritative checks use a configurable recursive bootstrap, not a full root trace. AD does not mean local DNSSEC validation. ICMP failure is not proof of service failure. TCP connections are opt-in. Codes: 0 positive DNS response, 1 none, 2 error, 3 expected mismatch if enabled, 4 change if enabled, 130 interrupted CLI.
+`config.json` contains the resolver catalog and defaults. Ignored `config.local.json` overrides individual keys; CLI wins. Copy `config.local.example.json` to `config.local.json` and set your domain. The JSON schema and status codes remain compatible. See the [Russian configuration reference](README.md#cli-и-конфигурация) and platform guides. Reports include TXT/CSV/JSON/offline HTML; history compares corresponding DNS queries. DoH/DoT require catalog endpoints and validate TLS. The .invalid canary and transport discrepancies are signals, not proof of interception. Authoritative checks use a configurable recursive bootstrap; `--trace` is a separate iterative root trace. AD does not mean local DNSSEC validation. ICMP failure is not proof of service failure. TCP connections are opt-in. Codes: 0 positive DNS response, 1 none, 2 error, 3 expected mismatch if enabled, 4 change if enabled, 130 interrupted CLI.
 
 | Platform | English | Russian |
 |---|---|---|

@@ -20,6 +20,8 @@ jobs:
       - run: uv run pytest -v
       - run: uv run python check_dns.py --help
       - run: uv run python check_dns.py --list --group RU
+      - run: uv run python check_dns.py --interfaces
+      - run: uv run python check_dns.py web --help
       - if: runner.os == 'Linux'
         shell: bash
         run: |

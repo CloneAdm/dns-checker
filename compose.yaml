@@ -1,12 +1,15 @@
 services:
   dns-checker:
     build: .
-    image: dns-checker:5.0.0
+    image: dns-checker:6.0.0
     init: true
-    command: ["--domain", "example.com", "--full", "--no-ping", "--watch", "--watch-interval", "60"]
+    command: ["--domain", "example.com", "--full", "--sqlite", "--no-ping", "--watch", "--watch-interval", "60"]
     volumes:
       - reports:/app/reports
+      - history:/app/data
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
+
 volumes:
   reports:
+  history:

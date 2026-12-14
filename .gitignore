@@ -16,3 +16,13 @@ openwrt-*.tsv
 *.zip
 
 .tools/
+
+# Локальная история и секреты
+/data/
+*.sqlite3
+*.sqlite3-wal
+*.sqlite3-shm
+.env
+.env.*
+*.pem
+*.key

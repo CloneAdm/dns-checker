@@ -10,3 +10,8 @@ config.local.json
 **/openwrt-*.tsv
 
 .tools/
+data
+*.sqlite3*
+.env*
+*.pem
+*.key

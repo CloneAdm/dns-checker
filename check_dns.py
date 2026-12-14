@@ -22,9 +22,11 @@ import time
 from urllib.parse import urlsplit
 import advanced
 import console_ui
+import suite
+import network_tools
 
 ROOT = Path(__file__).resolve().parent
-VERSION = '5.0.0'
+VERSION = '6.0.0'
 GROUPS = ('All', 'RU', 'Global', 'ISP', 'System', 'Custom')
 TRANSPORTS = ('Auto', 'UDP', 'TCP', 'DoH', 'DoT', 'All')
 TYPES = ('A', 'AAAA', 'Both')
@@ -64,10 +66,11 @@ def parse_args(argv=None):
     p.add_argument('--tls-ca-file',help='Файл доверенных CA; проверка сертификатов остаётся включённой'); p.add_argument('--full',action='store_true',help='Все транспорты, авторитетные NS и аномалии DNS'); p.add_argument('--watch-interval',type=int,help='Интервал мониторинга, секунды'); p.add_argument('--watch-rounds',type=int,help='0 = до остановки'); p.add_argument('--tui',action='store_true',help='Интерактивное меню'); p.add_argument('--run',action='store_true',help='Запуск без меню')
     for flag in ('tcp-only','no-ping','no-save','no-history','no-html','no-color','dnssec','exit-on-mismatch','authoritative','interception','watch','exit-on-change'):
         p.add_argument('--'+flag,action='store_true',default=None,help={'authoritative':'Найти NS зоны и опросить без рекурсии','interception':'Проверить .invalid и сравнить обычный и защищённый DNS','watch':'Повторять проверки в текущем процессе','exit-on-change':'Код 4 при обнаружении изменений'}.get(flag))
+    suite.add_args(p)
     p._positionals.title='Позиционные параметры'; p._optionals.title='Параметры'
     a=p.parse_args(argv)
     try:
-        cfg={**DEFAULTS,**json.loads((ROOT/'config.json').read_text(encoding='utf-8-sig'))}
+        cfg={**DEFAULTS,**suite.DEFAULTS,**json.loads((ROOT/'config.json').read_text(encoding='utf-8-sig'))}
         overlay=a.config or ROOT/'config.local.json'
         if a.config or overlay.exists(): cfg.update(json.loads(overlay.read_text(encoding='utf-8-sig')))
         keys={'domain':'Domain','group':'Group','type':'Type','transport':'Transport','server':'Server','count':'Count','timeout_ms':'TimeoutMs','dns_timeout':'DnsTimeoutSeconds','dns_tries':'DnsTries','workers':'Workers','connect_timeout_ms':'ConnectTimeoutMs','ports':'Ports','expected_ip':'ExpectedIPs','output_dir':'OutputDir','tcp_only':'TcpOnly','no_ping':'NoPing','no_save':'NoSave','dnssec':'Dnssec','exit_on_mismatch':'ExitOnMismatch','authoritative':'Authoritative','interception':'Interception','authority_resolver':'AuthorityResolver','authority_transport':'AuthorityTransport','authority_budget':'AuthorityBudgetSeconds','watch':'Watch','watch_interval':'WatchIntervalSeconds','watch_rounds':'WatchRounds','exit_on_change':'ExitOnChange','tls_ca_file':'TLSCAFile'}
@@ -105,8 +108,10 @@ def parse_args(argv=None):
         if cfg['Authoritative'] and cfg['AuthorityTransport'] in ('DoH','DoT') and not any(r['DNS']==cfg['AuthorityResolver'] and r.get(cfg['AuthorityTransport']) for r in cfg['Resolvers']): raise ValueError('AuthorityResolver must have the chosen secure endpoint in Resolvers; or use Auto')
         cfg['TUI']=a.tui or (not a.run and not (sys.argv[1:] if argv is None else argv) and advanced.sys_tty())
         if a.tui and a.run: raise ValueError('--tui conflicts with --run')
+        suite.apply(cfg,a)
+        cfg['Database']=str(ROOT/Path(cfg['Database']))
         chosen=select_resolvers(cfg)
-        if not chosen and not cfg['TUI']: raise ValueError('no resolvers selected')
+        if not chosen and not cfg['TUI'] and not cfg['ListInterfaces']: raise ValueError('no resolvers selected')
         return cfg,chosen,a.list
     except (OSError,ValueError,TypeError,KeyError,AttributeError,UnicodeError) as e: p.error(str(e))
 
@@ -174,15 +179,16 @@ def exchange(dns,q,r,transport,timeout,cfg):
         if remaining<=0: break
         try:
             port=r.get('Port',cfg['Port'])
+            binding={'source':network_tools.source_for(cfg['Interface'],ipaddress.ip_address(address).version)} if cfg.get('Interface') else {}
             if transport=='Auto':
-                response,fallback=dns.query.udp_with_fallback(q,address,timeout=remaining,port=port)
+                response,fallback=dns.query.udp_with_fallback(q,address,timeout=remaining,port=port,**binding)
                 return response,address,'TCP' if fallback else 'UDP'
-            if transport=='UDP': response=dns.query.udp(q,address,timeout=remaining,port=port)
-            elif transport=='TCP': response=dns.query.tcp(q,address,timeout=remaining,port=port)
-            elif transport=='DoT': response=dns.query.tls(q,address,timeout=remaining,port=r.get('DoTPort',853),server_hostname=r['DoT'],verify=cfg.get('TLSCAFile') or True)
+            if transport=='UDP': response=dns.query.udp(q,address,timeout=remaining,port=port,**binding)
+            elif transport=='TCP': response=dns.query.tcp(q,address,timeout=remaining,port=port,**binding)
+            elif transport=='DoT': response=dns.query.tls(q,address,timeout=remaining,port=r.get('DoTPort',853),server_hostname=r['DoT'],verify=cfg.get('TLSCAFile') or True,**binding)
             else:
                 verify=ssl.create_default_context(cafile=cfg['TLSCAFile']) if cfg.get('TLSCAFile') else True
-                response=dns.query.https(q,r['DoH'],timeout=remaining,bootstrap_address=address,verify=verify)
+                response=dns.query.https(q,r['DoH'],timeout=remaining,bootstrap_address=address,verify=verify,**binding)
             return response,address,transport
         except Exception as e: last=e
     if last: raise last
@@ -205,6 +211,7 @@ def query(cfg,r,kind,transport):
     return dict(Group=r['Group'],Provider=r['Name'],DNS=r['DNS'],ResolverPort=r.get('Port',cfg['Port']),Endpoint=endpoint,Type=kind,Transport=transport,ActualTransport=actual,Status=status,DNS_ms=round((time.monotonic()-start)*1000,1),Records=records,CNAME=aliases,AD=ad,Attempts=attempts,Error=error)
 
 def ping_ip(cfg,address):
+    if cfg.get('Interface'): return dict(Ping='UNSUPPORTED',Received=0,Sent=0,RTT_ms=None,Loss_pct=None,PingDetail='ICMP с привязкой не поддерживается')
     n=cfg['Count']; timeout=cfg['TimeoutMs']/1000; durations=[]; details=[]
     if os.name!='nt' and not shutil.which('ping'): return dict(Ping='UNAVAILABLE',Received=0,Sent=0,RTT_ms=None,Loss_pct=None,PingDetail='ping executable not found')
     if os.name=='nt':
@@ -242,11 +249,12 @@ def ping_ip(cfg,address):
 def tcp_check(cfg,address,port):
     start=time.monotonic()
     try:
-        with socket.create_connection((address,port),timeout=cfg['ConnectTimeoutMs']/1000): pass
+        source=network_tools.source_for(cfg['Interface'],ipaddress.ip_address(address).version) if cfg.get('Interface') else None
+        with socket.create_connection((address,port),timeout=cfg['ConnectTimeoutMs']/1000,source_address=(source,0) if source else None): pass
         status='OPEN'; error=''
     except ConnectionRefusedError: status='REFUSED'; error='connection refused'
     except TimeoutError: status='TIMEOUT'; error='connection timed out'
-    except OSError as e: status='ERROR'; error=str(e)
+    except (OSError,ValueError) as e: status='ERROR'; error=str(e)
     return dict(IP=address,Port=port,Status=status,Connect_ms=round((time.monotonic()-start)*1000,1),Error=error)
 
 def parallel(jobs,worker,workers,display):
@@ -275,12 +283,13 @@ def compare_transports(queries):
             result.append(dict(DNS=address,Type=kind,Pair=left+'/'+right,Status=state,Left=str(signature(a)),Right=str(signature(b))))
     return result
 
-def compare_history(directory,domain,queries):
+def compare_history(directory,domain,queries,agent="local",profile="default",interface=""):
     remaining={key(q):q for q in queries}; changes=[]
     for path in sorted(directory.glob('dns-results-*.json'),reverse=True):
         try:
             old=json.loads(path.read_text(encoding='utf-8-sig'))
             if old.get('Summary',{}).get('Domain')!=domain: continue
+            if tuple(old.get('Summary',{}).get(k,v) for k,v in [('Agent','local'),('Profile','default'),('Interface','')])!=(agent,profile,interface): continue
             for prev in old['Queries']:
                 k=key(prev)
                 if k not in remaining or 'Records' not in prev: continue
@@ -308,7 +317,7 @@ def write_reports(directory,report):
     json_path=base.with_suffix('.json')
     with base.with_suffix('.csv').open('w',encoding='utf-8-sig',newline='') as f:
         writer=csv.DictWriter(f,fieldnames=fields,extrasaction='ignore'); writer.writeheader(); writer.writerows({k:safe_csv(v) for k,v in r.items()} for r in report['Results'])
-    base.with_suffix('.txt').write_text('\n'.join(f'{k}: {v}' for k,v in report['Summary'].items())+'\n\n'+'\n\n'.join(title+'\n'+table(rows,fs) for title,rows,fs in sections),encoding='utf-8')
+    base.with_suffix('.txt').write_text('\n'.join(f'{k}: {v}' for k,v in report['Summary'].items())+'\n\n'+'\n\n'.join(title+'\n'+table(rows,fs) for title,rows,fs in sections)+('\n\nСЕТЕВАЯ ДИАГНОСТИКА\n'+json.dumps(report['Network'],ensure_ascii=False,indent=2) if 'Network' in report else ''),encoding='utf-8')
     if report['Html']:
         esc=lambda x:html.escape(str(x),quote=True)
         parts=['<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Отчёт DNS Checker</title><style>body{font:15px system-ui;background:#101722;color:#e8edf4;margin:24px}h1,h2{color:#8edee9}section{overflow:auto;margin:24px 0}table{border-collapse:collapse;width:100%;background:#182232}th,td{text-align:left;padding:9px;border-bottom:1px solid #344255;white-space:nowrap}th{background:#25364c} .ok{color:#83e3a0} .bad{color:#ffad8e} small{color:#bac8db}.charts{display:grid;grid-template-columns:repeat(auto-fit,minmax(310px,1fr));gap:14px}.chart{background:#182232;padding:15px;border-radius:10px}.bar{display:grid;grid-template-columns:minmax(105px,1fr) 1fr 55px;gap:8px;align-items:center;margin:9px 0}.bar span{overflow-wrap:anywhere}meter{width:100%;height:20px;accent-color:#56c9dc}</style><h1>DNS Checker '+VERSION+'</h1><small>Автономный отчёт. Расхождения DNS и отсутствие ICMP не доказывают фильтрацию.</small><section><h2>Сводка</h2><table>']
@@ -318,13 +327,21 @@ def write_reports(directory,report):
             for r in rows:
                 parts.append('<tr>'+''.join('<td class="'+('ok' if r.get(f) in ('OK','OPEN','SAME','MATCH') else 'bad' if f in ('Status','Ping','Expected') else '')+'">'+esc(r.get(f,'') if r.get(f) is not None else '')+'</td>' for f in fs)+'</tr>')
             parts.append('</table></section>')
+        if 'Network' in report: parts.append('<section><h2>Сетевая диагностика</h2><pre style="white-space:pre-wrap">'+esc(json.dumps(report['Network'],ensure_ascii=False,indent=2))+'</pre></section>')
         base.with_suffix('.html').write_text(''.join(parts)+'</html>',encoding='utf-8')
     tmp=base.with_suffix('.json.tmp'); tmp.write_text(json.dumps(report,ensure_ascii=False,indent=2)+'\n',encoding='utf-8'); tmp.replace(json_path)
     return base
 
 def main(argv=None):
     global COLOR
+    args=sys.argv[1:] if argv is None else argv
+    if args and args[0] in ('web','history','compare','metrics','import-report'):
+        import service_cli
+        try: return service_cli.main(args)
+        except (ValueError,OSError) as e: print(str(e),file=sys.stderr); return 2
     cfg,servers,list_only=parse_args(argv); COLOR=cfg['Color']; section('DNS CHECKER '+VERSION+' | DNS / DDNS / CONNECTIVITY')
+    if cfg['ListInterfaces']:
+        print(json.dumps(network_tools.interfaces(),ensure_ascii=False,indent=2)); return 0
     if list_only:
         print(table(servers,('Group','Name','DNS','DoH','DoT'))); print(f'Всего: {len(servers)}'); return 0
     try:
@@ -334,6 +351,12 @@ def main(argv=None):
     if cfg['TUI']:
         if not advanced.sys_tty():
             print('Для меню нужен интерактивный терминал. Используйте --run.'); return 2
+        if not cfg['LegacyTUI']:
+            try:
+                from textual_ui import CheckerApp
+            except ImportError: print('Textual недоступен, используется резервный интерфейс.',file=sys.stderr)
+            else:
+                CheckerApp(cfg,sys.modules[__name__]).run(); return 0
         from dashboard import Dashboard
         return Dashboard(cfg,sys.modules[__name__]).run()
     return run(cfg,servers)
@@ -387,7 +410,7 @@ def _scan(cfg,servers,previous,emit,on_query,on_report):
             rows.append(dict(q,IP=a,TTL=ttl,**cache.get(a,dict(Ping='SKIP',RTT_ms=None,Loss_pct=None))))
     unique=[dict(IP=a,Resolvers=len({q['DNS'] for q in queries if a in q['Records']}),**cache.get(a,dict(Ping='SKIP',RTT_ms=None,Loss_pct=None))) for a in addresses]
     ranking=sorted((q for q in queries if q['Status']=='OK'),key=lambda q:q['DNS_ms'])[:10]
-    comparison=compare_transports(queries); directory=ROOT/Path(cfg['OutputDir']); changes,matched=compare_history(directory,cfg['Domain'],queries) if cfg['History'] else ([],0)
+    comparison=compare_transports(queries); directory=ROOT/Path(cfg['OutputDir']); changes,matched=compare_history(directory,cfg['Domain'],queries,cfg['AgentName'],cfg['NetworkProfile'],cfg['Interface']) if cfg['History'] else ([],0)
     auth={}; auth_cmp=[]; intercept={}
     if cfg['Authoritative']:
         section('04 / АВТОРИТЕТНЫЕ DNS'); auth=advanced.authority(cfg,sys.modules[__name__]); auth_cmp=advanced.authority_comparison(queries,auth)
@@ -396,6 +419,7 @@ def _scan(cfg,servers,previous,emit,on_query,on_report):
         section('05 / ПРИЗНАКИ АНОМАЛИЙ DNS'); intercept=advanced.interception(cfg,servers,queries,sys.modules[__name__]); print(f"Canary: {intercept['Canary']} | {intercept['Conclusion']}"); print(table(intercept['Signals'],('DNS','Pair','Reason'))); print(table(intercept['Probes'],('DNS','Transport','Status','DNSStatus'))); print(table(intercept['TargetComparisons'],('DNS','Type','Pair','Status')))
     events=advanced.monitor_changes(previous or [],queries,sys.modules[__name__]) if cfg['Watch'] else []
     summary=dict(Version=VERSION,Domain=cfg['Domain'],Timestamp=dt.datetime.now(dt.timezone.utc).isoformat(),Queries=len(queries),Successful=sum(q['Status']=='OK' for q in queries),UniqueIPs=len(addresses),ICMPReachable=sum(r['Ping'] in ('OK','PARTIAL') for r in unique),ExpectedMismatches=mismatches,TransportDifferences=sum(r['Status']=='DIFFERENT' for r in comparison),HistoryCompared=matched,HistoryChanges=len(changes),ElapsedSeconds=round(time.monotonic()-start,2),StatusCounts=dict(collections.Counter(q['Status'] for q in queries)),AuthorityZone=auth.get('Zone'),AuthorityStatus=auth.get('Status','SKIP'),AuthorityDifferences=sum(r['Status']=='DIFFERENT' for r in auth_cmp),InterceptionSignals=len(intercept.get('Signals',[])),MonitorEvents=len(events))
+    summary.update(Agent=cfg['AgentName'],Profile=cfg['NetworkProfile'],Interface=cfg['Interface'])
     findings=console_ui.assessment(summary,queries,unique,ports,intercept,cfg)
     section('06 / СВОДКА'); print('\n'.join(f'  {k}: {v}' for k,v in summary.items())); print('\n'+table(unique,('IP','Resolvers','Ping','RTT_ms','Loss_pct')))
     print('\nРЕЗУЛЬТАТЫ DNS\n'+table(rows,('Provider','DNS','Type','Transport','IP','TTL','Status','DNS_ms','Ping','Expected')))
@@ -411,6 +435,9 @@ def _scan(cfg,servers,previous,emit,on_query,on_report):
     else: print('\nОЦЕНКА\n'+'\n'.join(f"{r['Level']} | {r['Check']}: {r['Finding']} {r['Action']}" for r in findings))
     print('\nПричины расхождений: кеш, CDN, политика DNS или фильтрация. AD — утверждение резолвера, а не локальная проверка DNSSEC. Отсутствие ICMP не доказывает недоступность узла.')
     report=dict(Summary=summary,Queries=queries,Results=rows,UniqueIPs=unique,Ranking=ranking,Ports=ports,TransportComparison=comparison,Changes=changes,Html=cfg['Html'],Authority=auth,AuthorityComparison=auth_cmp,Interception=intercept,MonitorEvents=events,Assessment=findings)
+    try: suite.enrich(cfg,report,print)
+    except (OSError,ValueError,RuntimeError) as e:
+        print('Дополнительная диагностика: '+str(e)); report['NetworkError']=str(e)
     if on_report: on_report(report)
     if not cfg['NoSave']:
         try: base=write_reports(directory,report); print(f'Reports: {base}.[json,csv,txt'+(',html]' if cfg['Html'] else ']'))

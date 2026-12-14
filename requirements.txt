@@ -2,3 +2,8 @@ dnspython[doh]>=2.8,<3
 rich>=13.9,<16
 
 prompt-toolkit>=3.0.48,<4
+textual>=1,<9
+psutil>=6,<8
+httpx>=0.28,<1
+fastapi>=0.115,<1
+uvicorn>=0.30,<1

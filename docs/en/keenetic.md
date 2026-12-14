@@ -14,3 +14,7 @@ sh check-dns-keenetic.sh --group RU --type Both --output-dir /opt/dns-checker/re
 ```
 
 The wrapper adjusts PATH only for the current process, checks tools, and installs jq only with the explicit flag if neither JSON tool exists. It does not modify firmware, DNS or firewall. This is experimental Entware/Lite compatibility, not a native KeeneticOS web UI application. No physical Keenetic device was tested. Winetic and other third-party firmware require their own compatibility checks. If Entware is unavailable, use the full tool on a computer behind the router.
+
+## Version 6.0
+
+[Network diagnostics, history and agents](monitoring.md). Lite keeps its existing feature set; SQLite, Textual, DoH/DoT and the full agent require a compatible Python environment. Do not automatically install uv on a router.
