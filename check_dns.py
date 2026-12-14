@@ -15,19 +15,21 @@ from pathlib import Path
 import re
 import shutil
 import socket
+import sqlite3
 import ssl
 import subprocess
 import sys
 import time
 from urllib.parse import urlsplit
 import advanced
+import cancellation
 import answer_groups
 import console_ui
 import suite
 import network_tools
 
-ROOT = Path(__file__).resolve().parent
-VERSION = '6.1.0'
+ROOT = Path(sys.executable if getattr(sys, "frozen", False) else __file__).resolve().parent
+VERSION = '32.0.4'
 GROUPS = ('All', 'RU', 'Global', 'ISP', 'System', 'Custom')
 TRANSPORTS = ('Auto', 'UDP', 'TCP', 'DoH', 'DoT', 'All')
 TYPES = ('A', 'AAAA', 'Both')
@@ -63,17 +65,29 @@ def parse_args(argv=None):
     p.add_argument('--ports',action='append',help='TCP-порты для проверки полученных IP, например 443,80; только по запросу')
     p.add_argument('--expected-ip',action='append',help='Ожидаемые IP через запятую, отдельно для каждого семейства')
     p.add_argument('--output-dir'); p.add_argument('--list',action='store_true')
+    p.add_argument('--dns64',action='store_true',help='Отдельный тест DNS64 по ipv4only.arpa')
+    p.add_argument('--system-dns-audit',action='store_true',help='Список системных DNS и сравнение с ожидаемыми')
+    p.add_argument('--expected-system-dns',action='append',help='Ожидаемые системные DNS, IP через запятую')
     p.add_argument('--authority-resolver',help='IP начального резолвера или SYSTEM'); p.add_argument('--authority-transport',choices=TRANSPORTS[:-1],help='Транспорт поиска NS'); p.add_argument('--authority-budget',type=int,help='Общий лимит поиска и опроса NS, секунды')
     p.add_argument('--tls-ca-file',help='Файл доверенных CA; проверка сертификатов остаётся включённой'); p.add_argument('--full',action='store_true',help='Все транспорты, авторитетные NS и аномалии DNS'); p.add_argument('--watch-interval',type=int,help='Интервал мониторинга, секунды'); p.add_argument('--watch-rounds',type=int,help='0 = до остановки'); p.add_argument('--tui',action='store_true',help='Интерактивное меню'); p.add_argument('--run',action='store_true',help='Запуск без меню')
     for flag in ('tcp-only','no-ping','no-save','no-history','no-html','no-color','dnssec','exit-on-mismatch','authoritative','interception','watch','exit-on-change'):
         p.add_argument('--'+flag,action='store_true',default=None,help={'authoritative':'Найти NS зоны и опросить без рекурсии','interception':'Проверить .invalid и сравнить обычный и защищённый DNS','watch':'Повторять проверки в текущем процессе','exit-on-change':'Код 4 при обнаружении изменений'}.get(flag))
+    p.add_argument('--plain-tui',action='store_true',help='Построчное меню без полноэкранного режима (Windows / SSH)')
+    import lab_cli
+    lab_cli.add_args(p)
     suite.add_args(p)
     p._positionals.title='Позиционные параметры'; p._optionals.title='Параметры'
     a=p.parse_args(argv)
     try:
-        cfg={**DEFAULTS,**suite.DEFAULTS,**json.loads((ROOT/'config.json').read_text(encoding='utf-8-sig'))}
+        from strict_json import read_file
+        base=read_file(ROOT/'config.json',2_000_000)
+        if not isinstance(base,dict):raise ValueError('config.json должен содержать объект')
+        cfg={**DEFAULTS,**suite.DEFAULTS,**base}
         overlay=a.config or ROOT/'config.local.json'
-        if a.config or overlay.exists(): cfg.update(json.loads(overlay.read_text(encoding='utf-8-sig')))
+        if a.config or overlay.exists():
+            local=read_file(overlay,2_000_000)
+            if not isinstance(local,dict):raise ValueError('Локальный конфиг должен содержать объект')
+            cfg.update(local)
         keys={'domain':'Domain','group':'Group','type':'Type','transport':'Transport','server':'Server','count':'Count','timeout_ms':'TimeoutMs','dns_timeout':'DnsTimeoutSeconds','dns_tries':'DnsTries','workers':'Workers','connect_timeout_ms':'ConnectTimeoutMs','ports':'Ports','expected_ip':'ExpectedIPs','output_dir':'OutputDir','tcp_only':'TcpOnly','no_ping':'NoPing','no_save':'NoSave','dnssec':'Dnssec','exit_on_mismatch':'ExitOnMismatch','authoritative':'Authoritative','interception':'Interception','authority_resolver':'AuthorityResolver','authority_transport':'AuthorityTransport','authority_budget':'AuthorityBudgetSeconds','watch':'Watch','watch_interval':'WatchIntervalSeconds','watch_rounds':'WatchRounds','exit_on_change':'ExitOnChange','tls_ca_file':'TLSCAFile'}
         for arg,key in keys.items():
             val=getattr(a,arg)
@@ -107,12 +121,21 @@ def parse_args(argv=None):
         cfg['AuthorityResolver']=ip(cfg['AuthorityResolver']) if cfg['AuthorityResolver']!='SYSTEM' else 'SYSTEM'
         if cfg['AuthorityTransport'] not in TRANSPORTS[:-1]: raise ValueError('invalid AuthorityTransport')
         if cfg['Authoritative'] and cfg['AuthorityTransport'] in ('DoH','DoT') and not any(r['DNS']==cfg['AuthorityResolver'] and r.get(cfg['AuthorityTransport']) for r in cfg['Resolvers']): raise ValueError('AuthorityResolver must have the chosen secure endpoint in Resolvers; or use Auto')
-        cfg['TUI']=a.tui or (not a.run and not (sys.argv[1:] if argv is None else argv) and advanced.sys_tty())
-        if a.tui and a.run: raise ValueError('--tui conflicts with --run')
+        lab_cli.apply(cfg,a)
+        cfg['DNS64Only']=a.dns64; cfg['SystemDNSAuditOnly']=a.system_dns_audit
+        cfg['ExpectedSystemDNS']=list(dict.fromkeys(ip(x) for x in split(a.expected_system_dns if a.expected_system_dns is not None else cfg.get('ExpectedSystemDNS',[]))))
+        explicit_ui=a.tui or a.plain_tui or a.textual or a.legacy_tui
+        cfg['TUI']=bool(explicit_ui or (not a.run and not (sys.argv[1:] if argv is None else argv) and advanced.sys_tty()))
+        cfg['PlainTUI']=a.plain_tui
+        if explicit_ui and a.run: raise ValueError('Режим меню несовместим с --run')
+        if sum(bool(x) for x in (a.plain_tui,a.textual,a.legacy_tui))>1: raise ValueError('Выберите только один интерфейс')
         suite.apply(cfg,a)
+        # Явно выбранный CLI-интерфейс имеет приоритет над старым локальным конфигом.
+        if a.textual: cfg['LegacyTUI']=False
+        if a.legacy_tui: cfg['Textual']=False
         cfg['Database']=str(ROOT/Path(cfg['Database']))
         chosen=select_resolvers(cfg)
-        if not chosen and not cfg['TUI'] and not cfg['ListInterfaces']: raise ValueError('no resolvers selected')
+        if not chosen and not cfg['TUI'] and not cfg['ListInterfaces'] and not (a.dns64 or a.system_dns_audit or cfg.get('LabAction')): raise ValueError('no resolvers selected')
         return cfg,chosen,a.list
     except (OSError,ValueError,TypeError,KeyError,AttributeError,UnicodeError) as e: p.error(str(e))
 
@@ -129,7 +152,8 @@ def select_resolvers(cfg):
                 if u.scheme!='https' or not u.hostname or u.username or u.password or u.fragment: raise ValueError('DoH requires an HTTPS URL without credentials or fragment')
             if r.get('DoT') and (not isinstance(r['DoT'],str) or '/' in r['DoT']): raise ValueError('invalid DoT hostname')
             ident=(r['DNS'],r.get('Port',cfg['Port']),r.get('DoH'),r.get('DoT'),r.get('DoTPort',853))
-            if (cfg['Group']=='All' or cfg['Group']==r['Group']) and ident not in seen: chosen.append(r); seen.add(ident)
+            if type(r.get('Enabled',True)) is not bool: raise ValueError('Enabled: true или false')
+            if r.get('Enabled',True) and (cfg['Group']=='All' or cfg['Group']==r['Group']) and ident not in seen: chosen.append(r); seen.add(ident)
         for raw in split(cfg['Server']):
             address=ip(raw)
             if not any(r['DNS']==address for r in chosen):
@@ -153,20 +177,26 @@ def jobs_for(cfg,servers):
 
 def extract_response(dns, response, kind, domain):
     code=dns.rcode.to_text(response.rcode()); records={}; aliases=[]
-    # Учитываем только запрошенное имя и цепочку CNAME, а не посторонние записи.
-    name=dns.name.from_text(domain+'.'); visited=set()
-    while name not in visited:
+    if response.flags & dns.flags.TC: return 'TRUNCATED',{},[]
+    if code!='NOERROR': return code,{},[]
+    # Только IN, запрошенное имя и однозначная цепочка CNAME.
+    name=dns.name.from_text(domain.rstrip('.')+'.'); visited=set()
+    wanted=dns.rdatatype.from_text(kind)
+    while True:
+        if name in visited or len(visited)>=32: return 'ERROR',{},aliases
         visited.add(name)
-        for rr in response.answer:
-            if rr.name==name and rr.rdtype==dns.rdatatype.from_text(kind):
-                for item in rr: records[ip(item.address)]=rr.ttl
-        alias=next((rr for rr in response.answer if rr.name==name and rr.rdtype==dns.rdatatype.CNAME),None)
-        if not alias or not len(alias): break
-        name=alias[0].target; aliases.append(name.to_text())
-    if code!='NOERROR': records={}
-    status=('OK' if records else 'NO_RECORDS') if code=='NOERROR' else code
-    if response.flags & dns.flags.TC: status='TRUNCATED'; records={}
-    return status,records,aliases
+        rows=[rr for rr in response.answer if rr.name==name and rr.rdclass==dns.rdataclass.IN]
+        matches=[rr for rr in rows if rr.rdtype==wanted]
+        cnames=[rr for rr in rows if rr.rdtype==dns.rdatatype.CNAME]
+        if len(matches)>1 or len(cnames)>1 or any(len(rr)!=1 for rr in cnames): return 'ERROR',{},aliases
+        if kind!='CNAME' and matches and cnames: return 'ERROR',{},aliases
+        if matches:
+            rr=matches[0]
+            for item in rr: records[ip(item.address) if kind in ('A','AAAA') else item.to_text()]=rr.ttl
+            break
+        if kind=='CNAME' or not cnames: break
+        name=cnames[0][0].target; aliases.append(name.to_text())
+    return ('OK' if records else 'NO_RECORDS'),records,aliases
 
 def exchange(dns,q,r,transport,timeout,cfg):
     addresses=[r['DNS']]
@@ -187,9 +217,11 @@ def exchange(dns,q,r,transport,timeout,cfg):
             if transport=='UDP': response=dns.query.udp(q,address,timeout=remaining,port=port,**binding)
             elif transport=='TCP': response=dns.query.tcp(q,address,timeout=remaining,port=port,**binding)
             elif transport=='DoT': response=dns.query.tls(q,address,timeout=remaining,port=r.get('DoTPort',853),server_hostname=r['DoT'],verify=cfg.get('TLSCAFile') or True,**binding)
-            else:
+            elif transport=='DoH':
+                if not dns.query.have_doh:raise ValueError('DoH HTTP/1.1/2 недоступен; автоматический переход на HTTP/3 запрещён')
                 verify=ssl.create_default_context(cafile=cfg['TLSCAFile']) if cfg.get('TLSCAFile') else True
-                response=dns.query.https(q,r['DoH'],timeout=remaining,bootstrap_address=address,verify=verify,**binding)
+                response=dns.query.https(q,r['DoH'],timeout=remaining,port=urlsplit(r['DoH']).port or 443,bootstrap_address=address,verify=verify,**binding)
+            else:raise ValueError('Неизвестный DNS-транспорт')
             return response,address,transport
         except Exception as e: last=e
     if last: raise last
@@ -202,6 +234,7 @@ def query(cfg,r,kind,transport):
     else:
         q=dns.message.make_query(cfg['Domain']+'.',kind,want_dnssec=cfg['Dnssec']); status='ERROR'
         for attempts in range(1,cfg['DnsTries']+1):
+            cancellation.checkpoint()
             try:
                 response,endpoint,actual=exchange(dns,q,r,transport,cfg['DnsTimeoutSeconds'],cfg)
                 if not q.is_response(response): raise ValueError('DNS response does not match query')
@@ -230,6 +263,7 @@ def ping_ip(cfg,address):
             return dict(Ping='ERROR',Received=0,Sent=0,RTT_ms=None,Loss_pct=None,PingDetail=str(e))
     # Различия iputils и BSD ping: в macOS IPv6 использует отдельную команду.
     for _ in range(n):
+        cancellation.checkpoint()
         if sys.platform=='darwin':
             args=['ping6','-n','-c','1',address] if ':' in address else ['ping','-n','-c','1','-W',str(cfg['TimeoutMs']),address]
         else: args=['ping','-n','-c','1','-W',str(timeout),'-6' if ':' in address else '-4',address]
@@ -260,10 +294,28 @@ def tcp_check(cfg,address,port):
 
 def parallel(jobs,worker,workers,display):
     results=[None]*len(jobs)
+    cancellation.checkpoint()
+    stop=cancellation.current.get()
+    # Не создаём очередь на тысячи запросов: одновременно выполняется не больше Workers.
     with console_ui.live(len(jobs),COLOR and not _QUIET.get()) as advance, futures.ThreadPoolExecutor(max_workers=workers) as pool:
-        pending={pool.submit(worker,*job):i for i,job in enumerate(jobs)}
-        for count,f in enumerate(futures.as_completed(pending),1):
-            idx=pending[f]; results[idx]=f.result(); display(count,len(jobs),results[idx]); advance()
+        remaining=iter(enumerate(jobs)); pending={}; count=0
+        def submit_one():
+            cancellation.checkpoint()
+            item=next(remaining,None)
+            if item is not None:
+                i,job=item; pending[pool.submit(contextvars.copy_context().run,worker,*job)]=i
+        try:
+            for _ in range(min(workers,len(jobs))):submit_one()
+            while pending:
+                cancellation.checkpoint()
+                done,_=futures.wait(pending,timeout=.1 if stop is not None else None,return_when=futures.FIRST_COMPLETED)
+                for f in done:
+                    idx=pending.pop(f); results[idx]=f.result(); count+=1
+                    display(count,len(jobs),results[idx]); advance()
+                    submit_one()
+            cancellation.checkpoint()
+        finally:
+            for f in pending:f.cancel()
     return results
 
 def key(q): return (q['DNS'],q['Type'],q.get('Transport','Auto'),q.get('ResolverPort',53))
@@ -337,11 +389,25 @@ def write_reports(directory,report):
 def main(argv=None):
     global COLOR
     args=sys.argv[1:] if argv is None else argv
+    if args and args[0]=='tools':
+        import tools_cli
+        return tools_cli.main(args[1:],sys.modules[__name__])
     if args and args[0] in ('web','history','compare','metrics','import-report'):
         import service_cli
         try: return service_cli.main(args)
         except (ValueError,OSError) as e: print(str(e),file=sys.stderr); return 2
     cfg,servers,list_only=parse_args(argv); COLOR=cfg['Color']; section('DNS CHECKER '+VERSION+' | DNS / DDNS / CONNECTIVITY')
+    if cfg.get('LabAction'):
+        import lab_cli
+        return lab_cli.run(cfg,sys.modules[__name__])
+    if cfg['DNS64Only'] or cfg['SystemDNSAuditOnly']:
+        import diagnostics_lab as lab
+        try:
+            data={}
+            if cfg['DNS64Only']: data['DNS64']=lab.dns64_check(cfg,sys.modules[__name__])
+            if cfg['SystemDNSAuditOnly']: data['SystemDNS']=lab.system_dns_audit(cfg['ExpectedSystemDNS'],sys.modules[__name__])
+            print(json.dumps(data,ensure_ascii=False,indent=2)); return 0
+        except Exception as exc: print(f'Ошибка проверки: {exc}',file=sys.stderr); return 2
     if cfg['ListInterfaces']:
         print(json.dumps(network_tools.interfaces(),ensure_ascii=False,indent=2)); return 0
     if list_only:
@@ -351,17 +417,45 @@ def main(argv=None):
         import rich
     except ImportError: print('Установите зависимости: uv sync (или python -m pip install -r requirements.txt)',file=sys.stderr); return 2
     if cfg['TUI']:
-        if not advanced.sys_tty():
-            print('Для меню нужен интерактивный терминал. Используйте --run.'); return 2
-        if cfg['Textual'] and not cfg['LegacyTUI']:
-            try:
-                from textual_ui import CheckerApp
-            except ImportError: print('Textual недоступен, используется резервный интерфейс.',file=sys.stderr)
-            else:
-                CheckerApp(cfg,sys.modules[__name__]).run(); return 0
-        from dashboard import Dashboard
-        return Dashboard(cfg,sys.modules[__name__]).run()
+        return launch_ui(cfg,servers)
     return run(cfg,servers)
+
+def launch_ui(cfg,servers):
+    """Явный запуск, сообщения об ошибках и доступный построчный режим."""
+    if not advanced.sys_tty():
+        print('Для меню нужен интерактивный терминал (Windows Terminal / PowerShell / cmd). Используйте --run для автоматизации.',file=sys.stderr,flush=True)
+        return 2
+    engine=sys.modules[__name__]
+    if cfg.get('PlainTUI'):
+        return advanced.tui(cfg,servers,run,engine)
+    if cfg['Textual'] and not cfg['LegacyTUI']:
+        try:
+            from textual_ui import CheckerApp
+        except ImportError as exc:
+            print(f'Textual недоступен: {exc}. Используется основной интерфейс.',file=sys.stderr,flush=True)
+        else:
+            print('Запуск Textual (Ctrl+Q — выход). Если экран не виден: Ctrl+C, затем --plain-tui.',flush=True)
+            try:
+                app=CheckerApp(cfg,engine); app.run()
+                code=app.return_code
+                if code:
+                    print(f'Textual завершился с кодом {code}. Для резервного меню: --plain-tui.',file=sys.stderr,flush=True)
+                return code or 0
+            except (OSError,EOFError,RuntimeError) as exc:
+                print(f'Ошибка Textual: {type(exc).__name__}: {exc}. Для резервного меню: --plain-tui.',file=sys.stderr,flush=True)
+                return 2
+    from dashboard import Dashboard
+    print('Запуск полноэкранного меню (F10 — выход). Если экран не виден: Ctrl+C, затем --plain-tui.',flush=True)
+    try:
+        return Dashboard(cfg,engine).run()
+    except (OSError,EOFError,RuntimeError) as exc:
+        print(f'Ошибка терминала: {type(exc).__name__}: {exc}. Для резервного меню: --plain-tui.',file=sys.stderr,flush=True)
+        return 2
+    except Exception as exc:
+        # NoConsoleScreenBufferError не является OSError во всех версиях prompt_toolkit.
+        if type(exc).__name__!='NoConsoleScreenBufferError': raise
+        print('Windows-консоль недоступна. Для резервного меню: --plain-tui.',file=sys.stderr,flush=True)
+        return 2
 
 def run(cfg,servers):
     previous=[]; round_number=0; code=0
@@ -373,10 +467,15 @@ def run(cfg,servers):
         print(f"Следующая проверка через {cfg['WatchIntervalSeconds']} с. Ctrl+C для остановки.",flush=True)
         time.sleep(cfg['WatchIntervalSeconds'])
 
-def scan(cfg,servers,previous=None,emit=None,on_query=None,on_report=None):
+def scan(cfg,servers,previous=None,emit=None,on_query=None,on_report=None,stop=None):
     """Один цикл с необязательными обработчиками для оконного интерфейса."""
     token=_QUIET.set(emit is not None)
-    try: return _scan(cfg,servers,previous,emit,on_query,on_report)
+    try:
+        with cancellation.scope(stop):
+            return _scan(cfg,servers,previous,emit,on_query,on_report)
+    except cancellation.Cancelled:
+        if emit: emit("Проверка остановлена; незавершённый цикл не сохранён.")
+        return 130,previous or []
     finally: _QUIET.reset(token)
 
 def _scan(cfg,servers,previous,emit,on_query,on_report):
@@ -414,11 +513,14 @@ def _scan(cfg,servers,previous,emit,on_query,on_report):
     ranking=sorted((q for q in queries if q['Status']=='OK'),key=lambda q:q['DNS_ms'])[:10]
     comparison=compare_transports(queries); directory=ROOT/Path(cfg['OutputDir']); changes,matched=compare_history(directory,cfg['Domain'],queries,cfg['AgentName'],cfg['NetworkProfile'],cfg['Interface']) if cfg['History'] else ([],0)
     auth={}; auth_cmp=[]; intercept={}
+    cancellation.checkpoint()
     if cfg['Authoritative']:
         section('04 / АВТОРИТЕТНЫЕ DNS'); auth=advanced.authority(cfg,sys.modules[__name__]); auth_cmp=advanced.authority_comparison(queries,auth)
         print(f"Zone: {auth['Zone']} | Status: {auth['Status']} | Bootstrap: {auth['Bootstrap']} ({auth['Transport']})"); print(table(auth['Results'],('NS','IP','Type','Status','AA','Records'))); print('\n'.join(auth['Notes']))
+    cancellation.checkpoint()
     if cfg['Interception']:
         section('05 / ПРИЗНАКИ АНОМАЛИЙ DNS'); intercept=advanced.interception(cfg,servers,queries,sys.modules[__name__]); print(f"Canary: {intercept['Canary']} | {intercept['Conclusion']}"); print(table(intercept['Signals'],('DNS','Pair','Reason'))); print(table(intercept['Probes'],('DNS','Transport','Status','DNSStatus'))); print(table(intercept['TargetComparisons'],('DNS','Type','Pair','Status')))
+    cancellation.checkpoint()
     events=advanced.monitor_changes(previous or [],queries,sys.modules[__name__]) if cfg['Watch'] else []
     summary=dict(Version=VERSION,Domain=cfg['Domain'],Timestamp=dt.datetime.now(dt.timezone.utc).isoformat(),Queries=len(queries),Successful=sum(q['Status']=='OK' for q in queries),UniqueIPs=len(addresses),ICMPReachable=sum(r['Ping'] in ('OK','PARTIAL') for r in unique),ExpectedMismatches=mismatches,TransportDifferences=sum(r['Status']=='DIFFERENT' for r in comparison),HistoryCompared=matched,HistoryChanges=len(changes),ElapsedSeconds=round(time.monotonic()-start,2),StatusCounts=dict(collections.Counter(q['Status'] for q in queries)),AuthorityZone=auth.get('Zone'),AuthorityStatus=auth.get('Status','SKIP'),AuthorityDifferences=sum(r['Status']=='DIFFERENT' for r in auth_cmp),InterceptionSignals=len(intercept.get('Signals',[])),MonitorEvents=len(events))
     agreement=answer_groups.analyze(queries)
@@ -440,8 +542,9 @@ def _scan(cfg,servers,previous,emit,on_query,on_report):
     else: print('\nОЦЕНКА\n'+'\n'.join(f"{r['Level']} | {r['Check']}: {r['Finding']} {r['Action']}" for r in findings))
     print('\nПричины расхождений: кеш, CDN, политика DNS или фильтрация. AD — утверждение резолвера, а не локальная проверка DNSSEC. Отсутствие ICMP не доказывает недоступность узла.')
     report=dict(Summary=summary,Queries=queries,Results=rows,UniqueIPs=unique,Ranking=ranking,Ports=ports,TransportComparison=comparison,Changes=changes,Html=cfg['Html'],Authority=auth,AuthorityComparison=auth_cmp,Interception=intercept,MonitorEvents=events,Assessment=findings,AnswerAgreement=agreement)
+    cancellation.checkpoint()
     try: suite.enrich(cfg,report,print)
-    except (OSError,ValueError,RuntimeError) as e:
+    except (OSError,ValueError,RuntimeError,sqlite3.Error) as e:
         print('Дополнительная диагностика: '+str(e)); report['NetworkError']=str(e)
     if on_report: on_report(report)
     if not cfg['NoSave']:

@@ -1,33 +1,89 @@
 name: Кроссплатформенные тесты
-on: [push, pull_request]
+on: [push, pull_request, workflow_dispatch]
 permissions:
   contents: read
 jobs:
   tests:
+    timeout-minutes: 40
+    env:
+      UV_PROJECT_ENVIRONMENT: .venv-test
+      DNS_CHECKER_REQUIRE_BROWSER: "1"
+      PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.tools/test-browsers
     strategy:
+      fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest, macos-latest]
         python: ['3.10', '3.13']
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: astral-sh/setup-uv@v5
         with:
+          enable-cache: false
           python-version: ${{ matrix.python }}
       - if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y busybox jq openssl iputils-ping
-      - run: uv sync
-      - run: uv run pytest -v
-      - run: uv run python check_dns.py --help
-      - run: uv run python check_dns.py --list --group RU
-      - run: uv run python check_dns.py --interfaces
-      - run: uv run python check_dns.py web --help
+        run: sudo apt-get update && sudo apt-get install -y busybox jq openssl iputils-ping libatomic1
+      - if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          brew install openssl@3 jq
+          echo "$(brew --prefix openssl@3)/bin" >> "$GITHUB_PATH"
+      - if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $candidates = @("$env:ProgramFiles\OpenSSL-Win64\bin", "$env:ProgramFiles\Git\usr\bin", "$env:ProgramFiles\Git\mingw64\bin")
+          $found = $false
+          foreach ($dir in $candidates) {
+            $exe = Join-Path $dir 'openssl.exe'
+            if ((Test-Path $exe) -and ((& $exe version) -match '^OpenSSL 3\.')) {
+              $dir | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+              $found = $true; break
+            }
+          }
+          if (-not $found) {
+            choco install openssl -y --no-progress
+            if ($LASTEXITCODE -ne 0) { throw 'OpenSSL setup failed' }
+            "$env:ProgramFiles\OpenSSL-Win64\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          }
+      - name: Проверить зафиксированные зависимости
+        run: uv lock --check
+      - run: uv sync --locked --all-extras --group browser
+      - name: Playwright driver preflight
+        run: uv run --locked --all-extras --group browser python -m playwright --version
+      - if: runner.os == 'Linux'
+        run: uv run --locked --all-extras --group browser python -m playwright install --with-deps chromium
+      - if: runner.os != 'Linux'
+        run: uv run --locked --all-extras --group browser python -m playwright install chromium
+      - run: openssl version
+      - run: uv run --locked --all-extras --group browser pytest -q -rs --junitxml=results.xml
+      - run: uv run --locked --all-extras --group browser python ci_skip_policy.py results.xml
+      - name: Обязательные регрессии Windows и интерфейсов на каждой ОС
+        run: uv run --locked --all-extras --group browser python ci_require_tests.py results.xml test_support_pack_privacy test_database_backup test_backup_rotation test_atomic_backup_and_db_audit test_backup_rotation_ignores_corrupt_future_file test_support_pack_atomic_failure test_database_readonly_snapshot test_anchor_stage_no_overwrite test_anchor_hash_and_length test_backup_cancel_during_copy test_rotate_cancel test_support_pack_numeric_and_cancel test_textual_pilot test_confirm_exit_cancel_and_accept test_favorites_and_recent_local_only test_profiles_roundtrip_and_validation test_history_compare_in_tui test_catalog_local_save_reset test_catalog_cancel_does_not_change test_scenario_prepares_without_running_and_disables_delivery test_theme_preserves_existing_default test_benchmark_live_terminal_focus_and_stop test_writable_fsync_for_artifacts test_real_dialog_with_pipe test_plain_tui_dispatch test_ui_backend_selection test_ui_error_visible test_tui_noninteractive_no_scan
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: junit-${{ matrix.os }}-${{ matrix.python }}
+          path: results.xml
+      - if: runner.os == 'Linux'
+        run: uv run --locked --all-extras --group browser python ci_require_tests.py results.xml test_textual_pilot 'test_quic_live[DoQ]' 'test_quic_live[H3]' test_ddr_doq_live test_exact_insecure_delegation test_optout_possible_delegation test_signed_anchor_stage 'test_ddr_dot_transaction' 'test_nsec_positive_wildcard' 'test_nsec3_positive_wildcard' 'test_wildcard_nsec_nodata' 'test_nsec3_wildcard_nodata' 'test_exact_nsec3_optout' 'test_negative_alias_chain[False]' 'test_negative_alias_chain[True]' 'test_ddr_h2_transaction' 'test_root_cms_local' --minimum-passed 379
+      - run: uv run --locked --all-extras --group browser python check_dns.py --help
+      - run: uv run --locked --all-extras --group browser python check_dns.py --list --group RU
+      - run: uv run --locked --all-extras --group browser python check_dns.py --interfaces
+      - run: uv run --locked --all-extras --group browser python check_dns.py web --help
+      - run: uv run --locked --all-extras --group browser python check_dns.py tools --help
+      - run: uv run --locked --all-extras --group browser python check_dns.py tools catalog-audit --config config.json
+      - run: uv run --locked --all-extras --group browser python check_dns.py tools local-network
       - if: runner.os == 'Linux'
         shell: bash
         run: |
           bash -n check-dns.sh
           bash check-dns.sh --version
           busybox ash -n check-dns-openwrt.sh
+          busybox ash -n router-agent.sh
+          busybox ash router-agent.sh --help
           busybox ash check-dns-openwrt.sh --list --group RU
       - if: runner.os == 'Windows'
         shell: powershell
@@ -35,11 +91,15 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $tokens = $null
           $errors = $null
-          foreach ($f in @('check-dns.ps1','check-dns-native.ps1')) {
+          foreach ($f in @('check-dns.ps1','check-dns-native.ps1','services/register-monitor.ps1')) {
             $null = [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path $f).Path,[ref]$tokens,[ref]$errors)
             if ($errors.Count) { throw ($errors | Out-String) }
           }
           .\check-dns-native.ps1 -List -Group RU
+          $expected = (uv run --locked --all-extras --group browser python check_dns.py --version | Out-String).Trim()
+          if ($LASTEXITCODE -ne 0) { throw 'Python version check failed' }
+          $actual = (& .\check-dns.ps1 -Version | Out-String).Trim()
+          if ($LASTEXITCODE -ne 0 -or $actual -ne $expected) { throw "Wrapper version mismatch: $actual / $expected" }
           .\check-dns.ps1 -List -Group Custom -Server '8.8.8.8,1.1.1.1'
       - if: runner.os == 'Windows'
         shell: pwsh
@@ -51,3 +111,9 @@ jobs:
           docker run --rm dns-checker:ci --version
           docker run --rm dns-checker:ci --list --group RU
           docker compose config -q
+          docker build -f Dockerfile.test -t dns-checker-test:ci .
+          docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges --cpus 4 --memory 4g --pids-limit 512 --shm-size 512m dns-checker-test:ci
+  portable:
+    needs: tests
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/portable.yml

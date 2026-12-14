@@ -1,0 +1,4 @@
+[
+  {"name":"example-a","domain":"example.com","interval":300,"group":"Global","type":"A","transport":"Auto"},
+  {"name":"example-aaaa","domain":"example.net","interval":600,"group":"Global","type":"AAAA","transport":"Auto","http":true,"ports":[443],"icmp":false}
+]

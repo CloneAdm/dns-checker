@@ -1,0 +1,38 @@
+name: Автономные сборки после CI
+on:
+  workflow_call:
+permissions:
+  contents: read
+jobs:
+  portable:
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: '3.13'
+      - run: uv lock --check
+      - run: uv sync --locked --all-extras --group build
+      - run: uv run --locked --all-extras --group build pyinstaller --noconfirm --onedir --name dns-checker --collect-all dns --collect-all textual --collect-all prompt_toolkit --collect-all aioquic --collect-submodules uvicorn --collect-submodules cryptography --collect-data certifi check_dns.py
+      - name: Подготовка и smoke-тест
+        shell: bash
+        run: |
+          cp config.json README.md README.en.md CHANGELOG.md uv.lock dist/dns-checker/
+          cp -R docs dist/dns-checker/
+          uv export --locked --all-extras --no-dev --no-group build --no-group browser --format requirements-txt --output-file dist/dns-checker/requirements-resolved.txt
+          if [ "$RUNNER_OS" = Windows ]; then exe=dist/dns-checker/dns-checker.exe; else exe=dist/dns-checker/dns-checker; fi
+          "$exe" --version
+          "$exe" --list --group RU
+          "$exe" tools --help
+          "$exe" tools doctor --config dist/dns-checker/config.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dns-checker-${{ runner.os }}-${{ runner.arch }}
+          path: dist/dns-checker/

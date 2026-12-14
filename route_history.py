@@ -1,0 +1,53 @@
+"""Структурирование наблюдаемых маршрутов без вывода о причинах потерь."""
+import ipaddress
+import json
+import math
+import re
+
+
+def ip(value):
+    try:return str(ipaddress.ip_address(value.strip('()[]')))
+    except (ValueError,AttributeError,TypeError):return None
+
+
+def hops(route):
+    output=route.get('Output',''); tool=route.get('Tool',''); rows=[]
+    if not isinstance(output,str):return []
+    output=output[-20000:]
+    if tool=='mtr':
+        from strict_json import loads
+        try: items=loads(output)['report']['hubs']
+        except (ValueError,KeyError,TypeError):return []
+        if not isinstance(items,list):return []
+        for h in items[:64]:
+            if not isinstance(h,dict):continue
+            n=h.get('count'); a=ip(h.get('host',''))
+            if type(n) is not int or not 1<=n<=64:continue
+            def num(k):
+                v=h.get(k);return v if type(v) in (int,float) and 0<=v<=1e12 and math.isfinite(v) else None
+            loss=num('Loss%'); avg=num('Avg')
+            rows.append({'Hop':n,'IPs':[a] if a else [],'RTT_ms':[avg] if avg is not None and a else [],'Loss_pct':loss if loss is not None and loss<=100 else None})
+    elif tool in ('traceroute','traceroute6','tracert'):
+        for line in output.splitlines():
+            m=re.match(r'^\s*(\d{1,2})\s+(.+)$',line)
+            if not m or not 1<=int(m[1])<=64:continue
+            ips=list(dict.fromkeys(a for token in m[2].split() if (a:=ip(token)) and ('.' in token or ':' in token)))
+            # Windows может выводить <1 ms; это верхняя граница, не точный RTT.
+            # Исключаем также верхние границы и знаки с пробелом: < 1 ms, - 3 ms.
+            text=re.sub(r'[<+\-]\s*\d+(?:[.,]\d+)?\s*(?:ms|мс)\b',' ',m[2])
+            times=[float(x.replace(',','.')) for x in re.findall(r'(?<![\d<.,+\-])\b(\d+(?:[.,]\d+)?)\s*(?:ms|мс)\b',text)]
+            times=[x for x in times if math.isfinite(x) and 0<=x<=1e12]
+            rows.append({'Hop':int(m[1]),'IPs':ips,'RTT_ms':times,'Loss_pct':None})
+    from collections import Counter
+    counts=Counter(r['Hop'] for r in rows)
+    return [r for r in rows if counts[r['Hop']]==1][:64]
+
+
+def compare(left,right):
+    target=ip(left.get('IP'))
+    if target is None or target!=ip(right.get('IP')) or left.get('Tool')!=right.get('Tool'):
+        return {'Status':'INCOMPARABLE','Changes':[]}
+    a={r['Hop']:r['IPs'] for r in hops(left)}; b={r['Hop']:r['IPs'] for r in hops(right)}
+    common=[n for n in a.keys()&b.keys() if a[n] and b[n]]
+    changes=[{'Hop':n,'Before':a[n],'After':b[n]} for n in sorted(common) if set(a[n])!=set(b[n])]
+    return {'Status':'DIFFERENT' if changes else 'SAME_OBSERVED' if common else 'INCONCLUSIVE','Changes':changes,'ComparableHops':len(common),'UnobservedHops':sorted((a.keys()|b.keys())-set(common)),'Note':'Сравниваются только видимые IP переходов; балансировка и отсутствие ответа не доказывают сбой.'}

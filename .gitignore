@@ -26,3 +26,16 @@ openwrt-*.tsv
 .env.*
 *.pem
 *.key
+
+# Автономные сборки
+/dist/
+/build/
+/*.spec
+
+*.schedule.lock
+
+# Isolated test environment and test reports
+.venv-test/
+.test-results/
+results.xml
+browser.xml

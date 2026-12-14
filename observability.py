@@ -6,6 +6,7 @@ from pathlib import Path
 import re
 import sqlite3
 import uuid
+import time
 from urllib.parse import urlsplit
 import httpx
 
@@ -25,8 +26,20 @@ def validate_report(report):
         if not isinstance(q,dict) or not isinstance(q.get('Records'),dict) or not all(isinstance(q.get(k),str) for k in ('DNS','Type','Transport','Status')): raise ValueError('Некорректная запись DNS')
         if type(q.get('ResolverPort',53)) is not int or not 1<=q.get('ResolverPort',53)<=65535: raise ValueError('Некорректный порт DNS')
     if 'Network' in report and not isinstance(report['Network'],dict): raise ValueError('Некорректный сетевой блок')
+    # Не допускаем скрытого преобразования ключей в строки.
+    stack=[(report,0)]
+    while stack:
+        obj,depth=stack.pop()
+        if depth>24:raise ValueError('Слишком сложный JSON')
+        if isinstance(obj,dict):
+            if any(not isinstance(k,str) for k in obj):raise ValueError('Ключи отчёта должны быть строками: недопустимый ключ JSON')
+            stack.extend((v,depth+1) for v in obj.values())
+        elif isinstance(obj,(list,tuple)):stack.extend((v,depth+1) for v in obj)
     raw=json.dumps(report,ensure_ascii=False,allow_nan=False)
     if len(raw.encode())>MAX_REPORT: raise ValueError('Отчёт слишком большой')
+    # Записанный локально JSON должен читаться тем же строгим декодером истории.
+    from strict_json import loads
+    loads(raw)
     return raw
 
 
@@ -37,21 +50,61 @@ class Store:
             c.execute('PRAGMA journal_mode=WAL')
             c.execute('CREATE TABLE IF NOT EXISTS runs (id TEXT PRIMARY KEY, received TEXT NOT NULL, agent TEXT NOT NULL, profile TEXT NOT NULL, domain TEXT NOT NULL, queries INTEGER NOT NULL, successful INTEGER NOT NULL, ips INTEGER NOT NULL, payload TEXT NOT NULL)')
             c.execute('CREATE INDEX IF NOT EXISTS runs_lookup ON runs(agent,profile,domain,received DESC)')
+            c.execute('CREATE TABLE IF NOT EXISTS incidents (run_id TEXT NOT NULL REFERENCES runs(id) ON DELETE CASCADE, kind TEXT NOT NULL, received TEXT NOT NULL, agent TEXT NOT NULL, profile TEXT NOT NULL, domain TEXT NOT NULL, detail TEXT NOT NULL, PRIMARY KEY(run_id,kind))')
+            c.execute('CREATE INDEX IF NOT EXISTS incidents_time ON incidents(received DESC)')
+            # Очередь хранит только идентификатор, адрес назначения и служебные поля.
+            # Отчёт лежит в runs, токен берётся из окружения во время доставки.
+            c.execute('CREATE TABLE IF NOT EXISTS outbox (id TEXT PRIMARY KEY REFERENCES runs(id), collector TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, next_try REAL NOT NULL DEFAULT 0, last_error TEXT NOT NULL DEFAULT \"\")')
+            c.execute("CREATE TABLE IF NOT EXISTS notifications (id TEXT PRIMARY KEY REFERENCES runs(id) ON DELETE CASCADE, target TEXT NOT NULL, body TEXT NOT NULL, created REAL NOT NULL, next_try REAL NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, state TEXT NOT NULL DEFAULT 'PENDING', last_error TEXT NOT NULL DEFAULT '')")
+            c.execute("CREATE TABLE IF NOT EXISTS telegram_outbox (id TEXT PRIMARY KEY REFERENCES runs(id) ON DELETE CASCADE, target TEXT NOT NULL, body TEXT NOT NULL, created REAL NOT NULL, next_try REAL NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, state TEXT NOT NULL DEFAULT 'PENDING', last_error TEXT NOT NULL DEFAULT '')")
+            from incident_center import schema
+            schema(c)
+            from agent_health import schema as heartbeat_schema
+            heartbeat_schema(c)
     def connect(self):
         from contextlib import closing, contextmanager
         @contextmanager
         def session():
             with closing(sqlite3.connect(self.path,timeout=10)) as c:
-                c.row_factory=sqlite3.Row
+                c.row_factory=sqlite3.Row; c.execute('PRAGMA foreign_keys=ON')
                 with c: yield c
         return session()
-    def put(self, report, agent='local', profile='default', run_id=None):
+    def put(self, report, agent='local', profile='default', run_id=None, collector=None, notification=None, telegram_notice=None):
         if not all(isinstance(x,str) and NAME.fullmatch(x) for x in (agent,profile)): raise ValueError('Недопустимое имя агента или профиля')
+        if collector: collector=collector_address(collector)
         raw=validate_report(report); s=report['Summary']; run_id=str(uuid.UUID(run_id)) if run_id else str(uuid.uuid4())
         with self.connect() as c:
-            old=c.execute('SELECT agent,profile,payload FROM runs WHERE id=?',(run_id,)).fetchone()
-            if old and (old['agent'],old['profile'],old['payload'])!=(agent,profile,raw): raise ValueError('Идентификатор уже занят другим отчётом')
-            c.execute('INSERT OR IGNORE INTO runs VALUES (?,?,?,?,?,?,?,?,?)',(run_id,dt.datetime.now(dt.timezone.utc).isoformat(),agent,profile,s['Domain'],s['Queries'],s['Successful'],s['UniqueIPs'],raw))
+            c.execute('BEGIN IMMEDIATE')
+            old=c.execute('SELECT agent,profile,CASE WHEN length(CAST(payload AS BLOB))<=? THEN payload ELSE NULL END AS payload FROM runs WHERE id=?',(MAX_REPORT,run_id)).fetchone()
+            # Объекты JSON не зависят от порядка ключей. Списки и числовые типы сохраняются.
+            if old:
+                from strict_json import loads
+                try:previous_payload=loads(old['payload'])
+                except (ValueError,TypeError,OverflowError,RecursionError) as exc:raise ValueError('UUID занят повреждённым отчётом; требуется аудит') from exc
+                if (old['agent'],old['profile'])!=(agent,profile) or json.dumps(previous_payload,sort_keys=True,ensure_ascii=False)!=json.dumps(report,sort_keys=True,ensure_ascii=False):
+                    raise ValueError('Идентификатор уже занят другим отчётом')
+            if not old:
+                received=dt.datetime.now(dt.timezone.utc).isoformat()
+                prior=c.execute('SELECT CASE WHEN length(CAST(payload AS BLOB))<=? THEN payload ELSE NULL END FROM runs WHERE agent=? AND profile=? AND domain=? ORDER BY received DESC,id DESC LIMIT 1',(MAX_REPORT,agent,profile,s['Domain'])).fetchone()
+                c.execute('INSERT INTO runs VALUES (?,?,?,?,?,?,?,?,?)',(run_id,received,agent,profile,s['Domain'],s['Queries'],s['Successful'],s['UniqueIPs'],raw))
+                from incidents import insert
+                previous=None
+                if prior:
+                    from strict_json import loads
+                    try:
+                        previous=loads(prior[0]);validate_report(previous)
+                    except (ValueError,TypeError,KeyError,OverflowError,RecursionError):previous=None
+                insert(c,run_id,received,agent,profile,s['Domain'],previous,report)
+            if collector:
+                queued=c.execute('SELECT collector FROM outbox WHERE id=?',(run_id,)).fetchone()
+                if queued and queued[0]!=collector:raise ValueError('UUID уже связан с другим коллектором')
+                c.execute('INSERT OR IGNORE INTO outbox(id,collector) VALUES (?,?)',(run_id,collector))
+            if notification and not old:
+                from notification_queue import insert
+                insert(c,run_id,notification)
+            if telegram_notice and not old:
+                from telegram_queue import insert as insert_telegram
+                insert_telegram(c,run_id,telegram_notice)
         return run_id
     def list(self,limit=100,agent=None,profile=None,domain=None):
         where=[]; vals=[]
@@ -59,54 +112,154 @@ class Store:
             if val is not None: where.append(key+'=?'); vals.append(val)
         sql='SELECT id,received,agent,profile,domain,queries,successful,ips FROM runs'+(' WHERE '+' AND '.join(where) if where else '')+' ORDER BY received DESC LIMIT ?'
         with self.connect() as c: return [dict(r) for r in c.execute(sql,(*vals,max(1,min(1000,int(limit)))))]
+    def incidents(self,limit=100,agent=None,profile=None,domain=None):
+        where=[]; vals=[]
+        for key,val in [('agent',agent),('profile',profile),('domain',domain)]:
+            if val is not None:where.append(key+'=?');vals.append(val)
+        sql="SELECT incidents.*, COALESCE((SELECT state FROM incident_actions a WHERE a.run_id=incidents.run_id AND a.kind=incidents.kind ORDER BY seq DESC LIMIT 1),'OPEN') AS state FROM incidents"+(' WHERE '+' AND '.join(where) if where else '')+' ORDER BY received DESC,kind LIMIT ?'
+        with self.connect() as c:
+            return [{**dict(r),'detail':json.loads(r['detail'])} for r in c.execute(sql,(*vals,max(1,min(1000,int(limit)))))]
+
     def get(self,id):
-        with self.connect() as c: row=c.execute('SELECT payload FROM runs WHERE id=?',(id,)).fetchone()
-        return json.loads(row[0]) if row else None
+        with self.connect() as c: row=c.execute('SELECT CASE WHEN length(CAST(payload AS BLOB))<=? THEN payload ELSE NULL END FROM runs WHERE id=?',(MAX_REPORT,id)).fetchone()
+        if row is None:return None
+        from strict_json import loads
+        if row[0] is None:raise ValueError('Повреждённый или слишком большой отчёт')
+        result=loads(row[0]);validate_report(result);return result
     def latest(self,agent,profile,domain):
-        rows=self.list(1,agent,profile,domain); return self.get(rows[0]['id']) if rows else None
+        # Один снимок: prune между list и get не может потерять выбранный отчёт.
+        with self.connect() as c:
+            row=c.execute('SELECT CASE WHEN length(CAST(payload AS BLOB))<=? THEN payload ELSE NULL END FROM runs WHERE agent=? AND profile=? AND domain=? ORDER BY received DESC,id DESC LIMIT 1',(MAX_REPORT,agent,profile,domain)).fetchone()
+        if row is None:return None
+        from strict_json import loads
+        if row[0] is None:raise ValueError('Повреждённый или слишком большой отчёт')
+        result=loads(row[0]);validate_report(result);return result
     def prune(self,days):
         cutoff=(dt.datetime.now(dt.timezone.utc)-dt.timedelta(days=days)).isoformat()
-        with self.connect() as c: return c.execute('DELETE FROM runs WHERE received<?',(cutoff,)).rowcount
+        with self.connect() as c: return c.execute("DELETE FROM runs WHERE received<? AND id NOT IN (SELECT id FROM outbox) AND id NOT IN (SELECT id FROM notifications WHERE state='PENDING') AND id NOT IN (SELECT id FROM telegram_outbox WHERE state='PENDING')",(cutoff,)).rowcount
+    def pending(self):
+        """Метаданные очереди без содержимого отчётов и токенов."""
+        with self.connect() as c:
+            count=c.execute('SELECT count(*) FROM outbox').fetchone()[0]
+            rows=c.execute('SELECT o.id,r.agent,r.profile,r.domain,o.collector,o.attempts,o.next_try,o.last_error FROM outbox o JOIN runs r USING(id) ORDER BY r.received LIMIT 100').fetchall()
+        return {'Pending':count,'Entries':[dict(r) for r in rows]}
+
+    def deliver(self,cfg,force=False,stop=None):
+        """Повторы только для исходного адреса и агента. UUID сохраняется.
+
+        Сбой после принятия сервером безопасен: повтор того же UUID идемпотентен.
+        В параллельных процессах lease предотвращает обычное дублирование попыток.
+        """
+        url=collector_address(cfg.get('CollectorURL',''))
+        if not os.environ.get('DNS_CHECKER_AGENT_TOKEN'):raise ValueError('Задайте DNS_CHECKER_AGENT_TOKEN для текущего коллектора')
+        now=time.time(); limit=10 if force else 3; results=[]
+        with self.connect() as c:
+            ids=[r[0] for r in c.execute('SELECT o.id FROM outbox o JOIN runs r USING(id) WHERE o.collector=? AND r.agent=? AND o.next_try<=? AND NOT (o.last_error=\'IN_FLIGHT\' AND o.next_try>?) ORDER BY r.received, o.id LIMIT ?', (url,cfg['AgentName'],now if not force else now+3600,now,limit))]
+        for id in ids:
+            if stop is not None and stop.is_set():break
+            with self.connect() as c:
+                c.execute('BEGIN IMMEDIATE')
+                row=c.execute('SELECT o.*,r.profile,r.payload FROM outbox o JOIN runs r USING(id) WHERE o.id=? AND o.collector=? AND r.agent=?',(id,url,cfg['AgentName'])).fetchone()
+                if not row or row['next_try']>time.time()+(3600 if force else 0):continue
+                # Активная аренда предотвращает повтор другим процессом до её истечения.
+                if row['last_error']=='IN_FLIGHT' and row['next_try']>time.time():continue
+                c.execute('UPDATE outbox SET attempts=attempts+1,next_try=?,last_error=? WHERE id=?',(time.time()+120,'IN_FLIGHT',id))
+            try:
+                from strict_json import loads
+                payload=loads(row['payload']);validate_report(payload)
+                agent_send({**cfg,'CollectorURL':url,'NetworkProfile':row['profile']},payload,id,require_ack=True)
+            except Exception as exc:
+                delay=min(3600, 5*2**min(row['attempts'],10)); error=type(exc).__name__
+                with self.connect() as c:
+                    changed=c.execute('UPDATE outbox SET next_try=?,last_error=? WHERE id=? AND attempts=? AND last_error=?',(time.time()+delay,error,id,row['attempts']+1,'IN_FLIGHT')).rowcount
+                results.append({'ID':id,'Status':'PENDING' if changed else 'SUPERSEDED','Error':error})
+            else:
+                with self.connect() as c:
+                    changed=c.execute('DELETE FROM outbox WHERE id=? AND attempts=? AND last_error=?',(id,row['attempts']+1,'IN_FLIGHT')).rowcount
+                results.append({'ID':id,'Status':'DELIVERED' if changed else 'SUPERSEDED'})
+        return {'Attempts':results,'Pending':self.pending()['Pending']}
+
     def metrics(self):
         # Метки ограничены последним запуском: домены и IP не попадают в Prometheus.
+        def timestamp(value):
+            if value is None:return 0
+            try:
+                parsed=dt.datetime.fromisoformat(value)
+                if parsed.utcoffset() is None:return 'NaN'
+                return parsed.timestamp()
+            except (ValueError,TypeError,OverflowError,OSError):return 'NaN'
         with self.connect() as c:
+            c.execute('BEGIN')
             count=c.execute('SELECT count(*) FROM runs').fetchone()[0]
+            pending=c.execute('SELECT count(*) FROM outbox').fetchone()[0]
+            oldest=c.execute('SELECT min(r.received) FROM outbox o JOIN runs r USING(id)').fetchone()[0]
             row=c.execute('SELECT queries,successful,ips,received FROM runs ORDER BY received DESC LIMIT 1').fetchone()
-        values={'stored_runs':count,'last_queries':row[0] if row else 0,'last_successful':row[1] if row else 0,'last_unique_ips':row[2] if row else 0,'last_timestamp_seconds':dt.datetime.fromisoformat(row[3]).timestamp() if row else 0}
+            webhook_pending=c.execute("SELECT count(*) FROM notifications WHERE state='PENDING'").fetchone()[0]
+            telegram_pending=c.execute("SELECT count(*) FROM telegram_outbox WHERE state='PENDING'").fetchone()[0]
+            heartbeat_count=c.execute('SELECT count(*) FROM agent_heartbeat').fetchone()[0]
+            rows=c.execute('SELECT agent,profile,queries,successful,ips,received FROM (SELECT *,row_number() OVER (PARTITION BY agent,profile ORDER BY received DESC,id DESC) AS n FROM runs) WHERE n=1 ORDER BY received DESC,id DESC LIMIT 100').fetchall()
+        values={'webhook_pending':webhook_pending,'telegram_pending':telegram_pending,'agents_heartbeat_seen':heartbeat_count,'stored_runs':count,'outbox_pending':pending,'outbox_oldest_timestamp_seconds':timestamp(oldest),'last_queries':row[0] if row else 0,'last_successful':row[1] if row else 0,'last_unique_ips':row[2] if row else 0,'last_timestamp_seconds':timestamp(row[3]) if row else 0}
         out=''.join(f'# TYPE dns_checker_{k} gauge\ndns_checker_{k} {v}\n' for k,v in values.items())
-        with self.connect() as c:
-            rows=c.execute('SELECT agent,profile,queries,successful,ips,received FROM (SELECT *,row_number() OVER (PARTITION BY agent,profile ORDER BY received DESC) AS n FROM runs) WHERE n=1 ORDER BY received DESC LIMIT 100').fetchall()
         for metric,index in [('queries',2),('successful',3),('unique_ips',4),('timestamp_seconds',5)]:
             name='dns_checker_profile_'+metric; out+=f'# TYPE {name} gauge\n'
             for r in rows:
                 # Имена ограничены регулярным выражением NAME, домены не публикуются.
-                value=dt.datetime.fromisoformat(r[index]).timestamp() if index==5 else r[index]
+                value=timestamp(r[index]) if index==5 else r[index]
                 out+=f'{name}{{agent="{r[0]}",profile="{r[1]}"}} {value}\n'
         return out
 
 
 def compare_reports(left,right):
     def keyed(r):
-        return {(q['DNS'],q['Type'],q['Transport'],q.get('ResolverPort',53)):(q['Status'],sorted(q['Records'])) for q in r.get('Queries',[])}
+        rows={}
+        for q in r.get('Queries',[]):
+            key=(q['DNS'],q['Type'],q['Transport'],q.get('ResolverPort',53))
+            if key in rows:raise ValueError('Неоднозначные строки отчёта: сравнение невозможно')
+            rows[key]=(q['Status'],sorted(q['Records']))
+        return rows
     if left['Summary']['Domain']!=right['Summary']['Domain']: raise ValueError('Сравнивайте один и тот же домен')
     a,b=keyed(left),keyed(right)
-    changes=[dict(Key=list(k),Before=a[k],After=b[k],ConfirmedIPChange=a[k][0] in ('OK','NXDOMAIN','NO_RECORDS') and b[k][0] in ('OK','NXDOMAIN','NO_RECORDS') and a[k][1]!=b[k][1]) for k in sorted(a.keys()&b.keys()) if a[k]!=b[k]]
+    def contexts(r):
+        return {(q['DNS'],q['Type'],q['Transport'],q.get('ResolverPort',53)):(q.get('Endpoint',''),q.get('ActualTransport',''),r.get('Network',{}).get('Interface','')) for q in r['Queries']}
+    ca,cb=contexts(left),contexts(right)
+    comparable={k for k in a.keys()&b.keys() if ca[k]==cb[k]}
+    changes=[dict(Key=list(k),Before=a[k],After=b[k],ConfirmedIPChange=k in comparable and a[k][0] in ('OK','NXDOMAIN','NO_RECORDS') and b[k][0] in ('OK','NXDOMAIN','NO_RECORDS') and a[k][1]!=b[k][1]) for k in sorted(a.keys()&b.keys()) if a[k]!=b[k]]
     def measurements(r):
         n=r.get('Network',{}); return {k:n.get(k,[]) for k in ('PublicIPs','Routes','HTTP','ASN')}
     def latencies(r):
-        return {(q['DNS'],q['Type'],q['Transport'],q.get('ResolverPort',53)):q.get('DNS_ms') for q in r['Queries'] if q['Status']=='OK' and isinstance(q.get('DNS_ms'),(int,float))}
+        import math
+        return {(q['DNS'],q['Type'],q['Transport'],q.get('ResolverPort',53)):q.get('DNS_ms') for q in r['Queries'] if q['Status']=='OK' and type(q.get('DNS_ms')) in (int,float) and 0<=q['DNS_ms']<=1e12 and math.isfinite(q['DNS_ms'])}
     la,lb=latencies(left),latencies(right)
-    return dict(Domain=left['Summary']['Domain'],Common=len(a.keys()&b.keys()),Changes=changes,OnlyLeft=[list(k) for k in sorted(a.keys()-b.keys())],OnlyRight=[list(k) for k in sorted(b.keys()-a.keys())],LatencyChanges=[dict(Key=list(k),Before_ms=la[k],After_ms=lb[k],Delta_ms=round(lb[k]-la[k],1)) for k in sorted(la.keys()&lb.keys())],NetworkBefore=measurements(left),NetworkAfter=measurements(right),Note='Сравнение наблюдений; не доказывает причинную роль VPN.')
+    return dict(Domain=left['Summary']['Domain'],Common=len(a.keys()&b.keys()),Changes=changes,OnlyLeft=[list(k) for k in sorted(a.keys()-b.keys())],OnlyRight=[list(k) for k in sorted(b.keys()-a.keys())],LatencyChanges=[dict(Key=list(k),Before_ms=la[k],After_ms=lb[k],Delta_ms=round(lb[k]-la[k],1)) for k in sorted(la.keys()&lb.keys()&comparable)],NetworkBefore=measurements(left),NetworkAfter=measurements(right),RouteComparison=__import__('operations').routes(left,right),Note='Сравнение наблюдений; не доказывает причинную роль VPN.')
 
 
 
-def agent_send(cfg, report, run_id):
+def collector_address(url):
+    if not isinstance(url,str) or any(c.isspace() or ord(c)<32 for c in url):raise ValueError('Некорректный URL коллектора')
+    u=urlsplit(url); _=u.port
+    if not u.hostname or u.username or u.password or u.query or u.fragment or not (u.scheme=='https' or (u.scheme=='http' and u.hostname in ('localhost','127.0.0.1','::1'))):raise ValueError('Коллектор: HTTPS (HTTP только loopback), без учётных данных и параметров')
+    return url.rstrip('/')
+
+
+def agent_send(cfg, report, run_id, require_ack=False):
     url=cfg.get('CollectorURL'); token=os.environ.get('DNS_CHECKER_AGENT_TOKEN')
     if not url: return
-    u=urlsplit(url)
-    if not token or not u.hostname or u.username or u.password or u.query or u.fragment or not (u.scheme=='https' or (u.scheme=='http' and u.hostname in ('localhost','127.0.0.1','::1'))): raise ValueError('Нужен HTTPS (HTTP только loopback) и DNS_CHECKER_AGENT_TOKEN')
+    url=collector_address(url)
+    if not token:raise ValueError('Задайте DNS_CHECKER_AGENT_TOKEN')
     with httpx.Client(timeout=cfg['NetworkTimeout'],trust_env=False,follow_redirects=False) as c:
-        r=c.post(url.rstrip('/')+'/api/v1/ingest',headers={'Authorization':'Bearer '+token},json={'id':run_id,'agent':cfg['AgentName'],'profile':cfg['NetworkProfile'],'report':report}); r.raise_for_status()
+        deadline=time.monotonic()+min(90,max(1,cfg['NetworkTimeout']*3))
+        with c.stream('POST',url.rstrip('/')+'/api/v1/ingest',headers={'Authorization':'Bearer '+token,'Accept-Encoding':'identity'},json={'id':run_id,'agent':cfg['AgentName'],'profile':cfg['NetworkProfile'],'report':report}) as r:
+            r.raise_for_status()
+            if require_ack:
+                from strict_json import loads
+                if r.status_code!=200 or r.headers.get('content-encoding','identity').lower()!='identity':raise ValueError('Некорректное подтверждение коллектора')
+                raw=bytearray()
+                for chunk in r.iter_bytes(chunk_size=4096):
+                    raw.extend(chunk)
+                    if len(raw)>16384 or time.monotonic()>=deadline:raise ValueError('Превышен бюджет подтверждения коллектора')
+                if time.monotonic()>=deadline:raise ValueError('Превышен бюджет подтверждения коллектора')
+                ack=loads(bytes(raw))
+                if not isinstance(ack,dict) or ack.get('id')!=run_id or ack.get('status')!='stored':raise ValueError('Нет подтверждения UUID от коллектора')
 
 
 def telegram(cfg,report,comparison):

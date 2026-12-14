@@ -1,0 +1,16 @@
+# Build for the DNS Checker runner only. Supply the current runner image digest if available.
+# Do not use with the ZEON Compose project. All added binaries live outside /home/runner.
+ARG RUNNER_BASE=ghcr.io/actions/actions-runner:2.339.0
+FROM ghcr.io/astral-sh/uv:0.10.0 AS uv
+FROM ${RUNNER_BASE}
+USER root
+COPY --from=uv /uv /usr/local/bin/uv
+# Ubuntu 24.04 Chromium runtime libraries. Browser itself is installed by the locked CI job.
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    bash busybox jq openssl curl ca-certificates iputils-ping traceroute mtr-tiny libatomic1 \
+    libasound2t64 libatk1.0-0t64 libatk-bridge2.0-0t64 libcairo2 libcups2t64 \
+    libdbus-1-3 libdrm2 libgbm1 libglib2.0-0t64 libnspr4 libnss3 libpango-1.0-0 \
+    libx11-6 libxcb1 libxcomposite1 libxdamage1 libxext6 libxfixes3 libxkbcommon0 \
+    libxrandr2 fonts-liberation fonts-noto-color-emoji libatspi2.0-0t64 libxshmfence1 \
+    && rm -rf /var/lib/apt/lists/*
+USER 1001:123

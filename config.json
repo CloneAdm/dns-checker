@@ -287,10 +287,23 @@
   "Database": "data/history.sqlite3",
   "RetentionDays": 90,
   "Telegram": false,
+  "Webhook": false,
   "AgentName": "local",
   "NetworkProfile": "default",
   "CollectorURL": "",
   "LegacyTUI": false,
   "Textual": false,
-  "PinnedHTTPS": false
+  "PinnedHTTPS": false,
+  "ExpectedSystemDNS": [],
+  "UITheme": "classic",
+  "LabResolver": "SYSTEM",
+  "LabTransport": "Auto",
+  "LabMTUSizes": [
+    32,
+    1200,
+    1372,
+    1400,
+    1452,
+    1472
+  ]
 }

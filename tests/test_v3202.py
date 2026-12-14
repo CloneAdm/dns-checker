@@ -1,0 +1,129 @@
+import os
+import xml.etree.ElementTree as ET
+from pathlib import Path
+import pytest
+from ci_skip_policy import verify
+import test_runner as launcher
+
+
+def junit(tmp_path, classname='tests.test_v4.LiteTests', name='test_busybox_list', marker='skipped'):
+    root=ET.Element('testsuite',tests='1',skipped=str(int(marker=='skipped')),failures=str(int(marker=='failure')))
+    case=ET.SubElement(root,'testcase',classname=classname,name=name)
+    if marker:ET.SubElement(case,marker)
+    p=tmp_path/'report.xml';ET.ElementTree(root).write(p,encoding='utf-8');return p
+
+
+def test_strict_ci_allows_only_platform_skips(tmp_path):
+    p=junit(tmp_path)
+    assert verify(p,'win32',minimum=1)['passed']==0
+    assert verify(p,'darwin',minimum=1)['passed']==0
+    with pytest.raises(ValueError,match='Unexpected skipped'):verify(p,'linux',minimum=1)
+
+
+def test_strict_ci_rejects_missing_integration(tmp_path):
+    p=junit(tmp_path,'tests.test_v12_quic','test_quic_live[H3]')
+    for platform in ('win32','darwin','linux'):
+        with pytest.raises(ValueError,match='Unexpected skipped'):verify(p,platform,minimum=1)
+
+
+def test_strict_ci_failure_and_missing_count(tmp_path):
+    with pytest.raises(ValueError):verify(junit(tmp_path,marker='failure'),'linux',minimum=1)
+    p=junit(tmp_path,marker=None)
+    assert verify(p,'linux',minimum=1)['passed']==1
+    with pytest.raises(ValueError):verify(p,'linux',minimum=2)
+
+
+def source(root, names='check_dns.py\n'):
+    root.mkdir();(root/'test-source-files.txt').write_text(names,encoding='utf-8')
+    (root/'check_dns.py').write_text('print(1)',encoding='utf-8');(root/'uv.lock').write_text('lock',encoding='utf-8')
+    (root/'config.local.json').write_text('PRIVATE',encoding='utf-8');(root/'db.sqlite3').write_text('PRIVATE',encoding='utf-8')
+
+
+def test_snapshot_excludes_live_data(tmp_path):
+    root=tmp_path/'source';source(root);target=tmp_path/'target';launcher.snapshot(root,target)
+    assert {p.name for p in target.iterdir()}=={'check_dns.py','uv.lock'}
+    assert (root/'config.local.json').read_text()=='PRIVATE'
+
+
+def test_snapshot_rejects_secret_and_traversal(tmp_path):
+    root=tmp_path/'source';source(root)
+    for bad in ('config.local.json','../secret','.venv-test/bin/python','x.key','C:/secret'):
+        (root/'test-source-files.txt').write_text(bad,encoding='utf-8')
+        with pytest.raises(ValueError):launcher.snapshot(root,tmp_path/'target')
+
+
+def test_test_environment_not_production(tmp_path,monkeypatch):
+    monkeypatch.setenv('DNS_CHECKER_AGENT_TOKEN','secret');monkeypatch.setenv('VIRTUAL_ENV','production');monkeypatch.setenv('PYTHONPATH','production')
+    env=launcher.test_env(tmp_path)
+    assert 'DNS_CHECKER_AGENT_TOKEN' not in env and 'VIRTUAL_ENV' not in env and 'PYTHONPATH' not in env
+    assert Path(env['UV_PROJECT_ENVIRONMENT'])==tmp_path/'.venv-test'
+    assert Path(env['PLAYWRIGHT_BROWSERS_PATH'])==tmp_path/'.tools/test-browsers'
+
+
+def test_clean_preserves_production_and_reports(tmp_path):
+    for directory in ('.venv-test','.tools/test-browsers','.venv','data','.test-results'):
+        (tmp_path/directory).mkdir(parents=True);(tmp_path/directory/'file').write_text('x')
+    launcher.clean(tmp_path)
+    assert not (tmp_path/'.venv-test').exists() and not (tmp_path/'.tools/test-browsers').exists()
+    assert all((tmp_path/d/'file').exists() for d in ('.venv','data','.test-results'))
+
+
+def test_docker_isolated_and_cleanup_on_failure(tmp_path,monkeypatch):
+    root=tmp_path/'source';source(root);results=tmp_path/'results';results.mkdir();calls=[]
+    def fake(args,**kwargs):
+        calls.append(list(map(str,args)));return 1 if args[:2]==['docker','start'] else 0
+    monkeypatch.setattr(launcher,'run',fake)
+    class Result:stdout='1\n'
+    monkeypatch.setattr(launcher.subprocess,'run',lambda *a,**kw:Result())
+    assert launcher.docker(root,results)==1
+    create=next(a for a in calls if a[:2]==['docker','create'])
+    assert '--network' in create and create[create.index('--network')+1]=='none'
+    assert '--privileged' not in create and '-v' not in create and '--mount' not in create
+    assert calls[-1][:3]==['docker','rm','-f']
+
+
+def test_playwright_linux_bootstrap_dependency():
+    root=launcher.ROOT
+    for name in ('Dockerfile.test','Dockerfile.runner'):
+        text=(root/name).read_text(encoding='utf-8')
+        install=text.split('apt-get install -y',1)[1].split('&&',1)[0]
+        assert 'libatomic1' in install.split(), name
+    test_image=(root/'Dockerfile.test').read_text(encoding='utf-8')
+    assert test_image.index('libatomic1') < test_image.index('playwright install')
+    ci=(root/'.github/workflows/ci.yml').read_text(encoding='utf-8')
+    assert any('apt-get install' in line and 'libatomic1' in line.split() for line in ci.splitlines())
+
+
+def test_browser_driver_preflight_before_download():
+    root=launcher.ROOT
+    lines=(root/'Dockerfile.test').read_text(encoding='utf-8').splitlines()
+    sync=next(i for i,x in enumerate(lines) if x.startswith('RUN uv sync '))
+    driver=next(i for i,x in enumerate(lines) if x.startswith('RUN /opt/test-venv/bin/python -m playwright --version'))
+    browser=next(i for i,x in enumerate(lines) if x.startswith('RUN /opt/test-venv/bin/python -m playwright install '))
+    assert sync < driver < browser
+    assert not lines[sync].endswith('\\')
+    assert '--locked' in lines[sync] and '--with-deps chromium' in lines[browser]
+    for name in ('ci.yml','private-runner.yml'):
+        workflow=(root/'.github/workflows'/name).read_text(encoding='utf-8')
+        assert workflow.index('python -m playwright --version') < workflow.index('python -m playwright install')
+
+
+def test_test_images_match_release_version():
+    import re
+    root=launcher.ROOT
+    version=re.search(r'^version = "([^"\n]+)"$',(root/'pyproject.toml').read_text(encoding='utf-8'),re.M).group(1)
+    assert launcher.IMAGE=='dns-checker-test:'+version
+    assert 'image: dns-checker-runner:'+version in (root/'compose.runner.override.yaml').read_text(encoding='utf-8')
+    assert f"VERSION = '{version}'" in (root/'check_dns.py').read_text(encoding='utf-8')
+
+
+def test_container_suite_disables_cache_but_keeps_release_gate(monkeypatch):
+    calls=[]
+    monkeypatch.setattr(launcher,'run',lambda args,**kwargs:calls.append(list(map(str,args))) or 0)
+    assert launcher.container_suite()==0
+    assert calls[0][calls[0].index('-p')+1]=='no:cacheprovider'
+    assert any(x.startswith('--junitxml=') for x in calls[0])
+    assert calls[1][1]=='ci_skip_policy.py'
+    calls.clear()
+    monkeypatch.setattr(launcher,'run',lambda args,**kwargs:calls.append(list(map(str,args))) or 1)
+    assert launcher.container_suite()==1 and len(calls)==1

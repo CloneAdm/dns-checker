@@ -133,7 +133,10 @@ def route_check(cfg,address):
             if source: args+=['-s',source]
         else: return dict(IP=address,Status='UNAVAILABLE',Detail='Установите traceroute или mtr.')
         p=subprocess.run(args+[address],capture_output=True,text=True,errors='replace',timeout=cfg['RouteBudget'],env={**os.environ,'LC_ALL':'C'})
-        return dict(IP=address,Status='OK' if p.returncode==0 else 'ERROR',Tool=args[0],ExitCode=p.returncode,Output=(p.stdout+'\n'+p.stderr)[-20000:])
+        result=dict(IP=address,Status='OK' if p.returncode==0 else 'ERROR',Tool=args[0],ExitCode=p.returncode,Output=(p.stdout+'\n'+p.stderr)[-20000:])
+        from route_history import hops
+        result['Hops']=hops(result)
+        return result
     except (OSError,subprocess.SubprocessError,ValueError) as e: return dict(IP=address,Status='ERROR',Error=str(e)[:400])
 
 

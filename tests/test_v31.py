@@ -1,0 +1,108 @@
+"""Регрессии 30.1–31.0."""
+import pytest
+
+
+def test_backup_cancel_during_copy(tmp_path,monkeypatch):
+    import threading,database_tools as db
+    from observability import Store
+    from cancellation import scope,Cancelled
+    source=Store(tmp_path/'source.sqlite3').path; target=tmp_path/'backup.sqlite3'; stop=threading.Event()
+    original=db.check
+    def checked(conn):
+        result=original(conn);stop.set();return result
+    monkeypatch.setattr(db,'check',checked)
+    with scope(stop),pytest.raises(Cancelled):db.backup(source,target)
+    assert not target.exists() and not list(tmp_path.glob('*.partial'))
+
+
+def test_anchor_stage_cancel(tmp_path,monkeypatch):
+    import threading,hashlib,httpx,root_anchors
+    from anchor_update import stage
+    from cancellation import scope,Cancelled
+    stop=threading.Event();ca=tmp_path/'ca';ca.write_bytes(b'ca');calls=[]
+    def handler(request):
+        calls.append(request.url);stop.set();return httpx.Response(200,content=b'test')
+    monkeypatch.setattr(root_anchors,'load_cms',lambda *a:pytest.fail('verification after cancellation'))
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client,scope(stop),pytest.raises(Cancelled):
+        stage(tmp_path/'candidate.zip',ca,hashlib.sha256(b'ca').hexdigest(),client)
+    assert len(calls)==1 and not (tmp_path/'candidate.zip').exists()
+
+
+def test_cms_missing_output(tmp_path,monkeypatch):
+    import hashlib,shutil,subprocess
+    from types import SimpleNamespace
+    from root_anchors import load_cms
+    p=tmp_path/'input';p.write_bytes(b'test');pin=hashlib.sha256(b'test').hexdigest()
+    monkeypatch.setattr(shutil,'which',lambda _: 'openssl')
+    monkeypatch.setattr(subprocess,'run',lambda *a,**kw:SimpleNamespace(returncode=0))
+    with pytest.raises(ValueError,match='CMS'):load_cms(p,p,p,pin)
+
+
+def test_zip_local_size_mismatch(tmp_path):
+    import zipfile,struct
+    from release_verify import check_headers
+    p=tmp_path/'zip'
+    with zipfile.ZipFile(p,'w') as z:z.writestr('a','data')
+    raw=bytearray(p.read_bytes())
+    with zipfile.ZipFile(p) as z:item=z.infolist()[0]
+    check_headers(raw,item)
+    struct.pack_into('<I',raw,item.header_offset+22,1)
+    with pytest.raises(ValueError,match='размеры'):check_headers(raw,item)
+
+
+def test_report_nonstring_keys():
+    from test_v6 import report
+    from observability import validate_report
+    r=report();r['Network']={'Nested':[{1:'value'}]}
+    with pytest.raises(ValueError,match='Ключи'):validate_report(r)
+
+
+def test_webhook_cancel_before_claim(tmp_path,monkeypatch):
+    import notification_queue as n,threading
+    from cancellation import scope
+    from observability import Store
+    from test_v6 import report,config
+    monkeypatch.setenv('DNS_CHECKER_WEBHOOK_URL','https://hook.example');monkeypatch.setenv('DNS_CHECKER_WEBHOOK_SECRET','s'*32)
+    db=Store(tmp_path/'db');db.put(report(),notification=(n.destination()[2],{}));stop=threading.Event();stop.set()
+    with scope(stop):result=n.deliver(db,config(),client_factory=lambda **kw:pytest.fail('network after cancellation'))
+    assert result['Pending']==1 and not result['Attempts'] and n.status(db)['Entries'][0]['attempts']==0
+
+
+def test_telegram_cancel_and_corruption(tmp_path,monkeypatch):
+    import threading,telegram_queue as t
+    from observability import Store
+    from cancellation import scope
+    from test_v6 import config,report
+    monkeypatch.setenv('DNS_CHECKER_TELEGRAM_TOKEN','123:abc');monkeypatch.setenv('DNS_CHECKER_TELEGRAM_CHAT_ID','123')
+    db=Store(tmp_path/'db');ident=db.put(report(),telegram_notice=(t.destination()[2],'message'));stop=threading.Event();stop.set()
+    network=lambda **kw:pytest.fail('unexpected network')
+    with scope(stop):assert t.deliver(db,config(),client_factory=network)['Attempts']==[]
+    with db.connect() as c:c.execute('UPDATE telegram_outbox SET body=? WHERE id=?',('other ID',ident))
+    result=t.deliver(db,config(),client_factory=network)
+    assert result['Pending']==1 and result['Attempts'][0]['Status']=='PENDING'
+
+
+def test_heartbeat_response_utf8(monkeypatch):
+    import httpx,agent_health
+    from test_v6 import config
+    monkeypatch.setenv('DNS_CHECKER_AGENT_TOKEN','t'*32)
+    cfg={**config(),'CollectorURL':'https://collector.example'}
+    def client(**kw):return httpx.Client(transport=httpx.MockTransport(lambda r:httpx.Response(200,content='{"Agent":"local","Status":"stored"}'.encode('utf-16'))))
+    assert agent_health.send(cfg,client_factory=client)['Status']=='ERROR'
+
+
+def test_audit_oversized_payload(tmp_path):
+    from database_tools import audit
+    from observability import Store,MAX_REPORT
+    from test_v6 import report
+    db=Store(tmp_path/'db');ident=db.put(report())
+    with db.connect() as c:c.execute('UPDATE runs SET payload=? WHERE id=?',(' '*(MAX_REPORT+1),ident))
+    assert audit(db.path)['Examples']==[ident]
+
+
+def test_junit_strict_acceptance(tmp_path):
+    from ci_require_tests import check
+    p=tmp_path/'results.xml';p.write_text('<testsuite tests="2" skipped="1"><testcase name="a"/><testcase name="b"><skipped/></testcase></testsuite>')
+    assert check(p,['a'],minimum=2)==2
+    with pytest.raises(ValueError,match='пропущенные'):check(p,['a'],no_skips=True)
+    with pytest.raises(ValueError,match='Недостаточно'):check(p,['a'],minimum=3)

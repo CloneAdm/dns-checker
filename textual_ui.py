@@ -12,7 +12,7 @@ import observability
 
 
 class CheckerApp(App):
-    TITLE='DNS Checker 6.1 · Центр диагностики (Textual, экспериментальный)'
+    TITLE='DNS Checker · Центр диагностики (Textual, экспериментальный)'
     CSS='''
     Screen { background: #101923; }
     #settings { width: 36; border: round #437b90; padding: 0 1; }
@@ -29,6 +29,7 @@ class CheckerApp(App):
     #journal, #details, #history { height: 1fr; border: round #437b90; }
     #actions, #history_actions { height: 3; }
     Button { min-width: 10; margin-right: 1; }
+    #actions Button { width: 1fr; min-width: 8; margin-right: 0; }
     DataTable { height: 1fr; }
     TabbedContent { height: 1fr; }
     '''
@@ -38,7 +39,7 @@ class CheckerApp(App):
     NUMBERS={'Workers','Count','TimeoutMs','DnsTimeoutSeconds','DnsTries','ConnectTimeoutMs','NetworkTimeout','WatchIntervalSeconds','WatchRounds'}
     LISTS={'Server','Ports','ExpectedIPs','HTTPURLs'}
     def __init__(self,cfg,engine):
-        super().__init__(); self.cfg=dict(cfg); self.engine=engine; self.stop_event=threading.Event(); self.running=False; self.report={}; self.positive=0; self.selected_history=None; self.baseline=None
+        super().__init__(); self.title=f'DNS Checker {engine.VERSION} · Центр диагностики (Textual)'; self.cfg=dict(cfg); self.engine=engine; self.stop_event=threading.Event(); self.running=False; self.report={}; self.positive=0; self.selected_history=None; self.baseline=None
     def compose(self)->ComposeResult:
         yield Header()
         with Horizontal():
@@ -92,7 +93,7 @@ class CheckerApp(App):
             c[key]=int(value) if key in self.NUMBERS else self.engine.split(value) if key in self.LISTS else value
         for key in ('Group','Transport','Type','RouteMode','Interface','InterfaceFamily'): c[key]=self.query_one('#'+key,Select).value
         for key in self.TOGGLES: c[key]=self.query_one('#'+key,Switch).value
-        c['TcpOnly']=False; c['TUI']=False
+        c['TcpOnly']=False; c['TUI']=False; c.pop('PlainTUI',None)
         with tempfile.TemporaryDirectory() as temp:
             p=Path(temp)/'settings.json'; p.write_text(json.dumps(c,ensure_ascii=False),encoding='utf-8')
             try: return self.engine.parse_args(['--config',str(p),'--run'])[0]
@@ -115,13 +116,14 @@ class CheckerApp(App):
             if not servers: raise ValueError('Не выбраны DNS')
         except ValueError as e: self.notify(str(e),severity='error'); return
         c.update(Watch=watch,Color=False); self.cfg=c; self.stop_event.clear(); self.running=True; self.run_scan(c,servers)
+    def action_full(self):
+        self.query_one('#Transport',Select).value='All'
+        for k in self.TOGGLES:
+            if k not in ('NoPing','Telegram','NoSave','Dnssec'): self.query_one('#'+k,Switch).value=True
+        self.notify('Полный сценарий выбран. Нажмите Проверка.')
     def on_button_pressed(self,event:Button.Pressed):
         key=event.button.id
-        if key=='full':
-            self.query_one('#Transport',Select).value='All'
-            for k in self.TOGGLES:
-                if k not in ('NoPing','Telegram','NoSave','Dnssec'): self.query_one('#'+k,Switch).value=True
-            self.notify('Полный сценарий выбран. Нажмите Проверка.')
+        if key=='full': self.action_full()
         elif key=='refresh': self.refresh_history()
         elif key in ('baseline','compare_history','open_history'): self.history_action(key)
         else: {'run':self.action_start,'watch':self.action_watch,'stop':self.action_stop,'save':self.action_save}[key]()

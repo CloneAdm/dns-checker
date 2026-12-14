@@ -9,9 +9,10 @@ from urllib.parse import urlsplit
 import network_tools as net
 import observability as obs
 import dns_trace
+import cancellation
 
-DEFAULTS=dict(PublicIP=False, PublicIPv4URL='https://api.ipify.org', PublicIPv6URL='https://api6.ipify.org', WANIPv4='', Trace=False, TraceBudget=45, Route=False, RouteMode='Traceroute', RouteHops=20, RouteCycles=3, RouteBudget=45, HTTP=False, PinnedHTTPS=False, HTTPURLs=[], TLSWarnDays=30, Interface='', InterfaceFamily=4, NetworkTimeout=5, NetworkMaxIPs=4, ASN=False, SQLite=False, Database='data/history.sqlite3', RetentionDays=90, Telegram=False, AgentName='local', NetworkProfile='default', CollectorURL='', LegacyTUI=False, Textual=False)
-FLAGS={'public-ip':'PublicIP','trace':'Trace','route':'Route','http':'HTTP','asn':'ASN','sqlite':'SQLite','telegram':'Telegram','legacy-tui':'LegacyTUI','textual':'Textual','pinned-https':'PinnedHTTPS'}
+DEFAULTS=dict(PublicIP=False, PublicIPv4URL='https://api.ipify.org', PublicIPv6URL='https://api6.ipify.org', WANIPv4='', Trace=False, TraceBudget=45, Route=False, RouteMode='Traceroute', RouteHops=20, RouteCycles=3, RouteBudget=45, HTTP=False, PinnedHTTPS=False, HTTPURLs=[], TLSWarnDays=30, Interface='', InterfaceFamily=4, NetworkTimeout=5, NetworkMaxIPs=4, ASN=False, SQLite=False, Database='data/history.sqlite3', RetentionDays=90, Telegram=False, Webhook=False, AgentName='local', NetworkProfile='default', CollectorURL='', LegacyTUI=False, Textual=False)
+FLAGS={'public-ip':'PublicIP','trace':'Trace','route':'Route','http':'HTTP','asn':'ASN','sqlite':'SQLite','telegram':'Telegram','webhook':'Webhook','legacy-tui':'LegacyTUI','textual':'Textual','pinned-https':'PinnedHTTPS'}
 VALUES={'wan-ip':'WANIPv4','interface':'Interface','interface-family':'InterfaceFamily','network-timeout':'NetworkTimeout','network-profile':'NetworkProfile','agent-name':'AgentName','collector':'CollectorURL','database':'Database','route-mode':'RouteMode','http-url':'HTTPURLs'}
 
 
@@ -29,7 +30,8 @@ def apply(cfg,a):
     if a.network_full: cfg.update(PublicIP=True,Trace=True,Route=True,HTTP=True,ASN=True,SQLite=True)
     cfg['ListInterfaces']=a.interfaces
     if cfg['WANIPv4']: cfg['WANIPv4']=str(ipaddress.IPv4Address(cfg['WANIPv4'])); cfg['PublicIP']=True
-    if cfg['Telegram'] or cfg['CollectorURL']: cfg['SQLite']=True
+    if cfg['CollectorURL']: cfg['CollectorURL']=obs.collector_address(cfg['CollectorURL'])
+    if cfg['Telegram'] or cfg['Webhook'] or cfg['CollectorURL']: cfg['SQLite']=True
     for key in FLAGS.values():
         if type(cfg[key]) is not bool: raise ValueError(key+': требуется логическое значение')
     for key,low,high in [('NetworkTimeout',1,30),('TraceBudget',1,180),('RouteBudget',1,180),('RouteHops',1,64),('RouteCycles',1,10),('TLSWarnDays',1,365),('NetworkMaxIPs',1,16),('RetentionDays',1,3650)]:
@@ -46,12 +48,17 @@ def apply(cfg,a):
 
 
 def enrich(cfg,report,emit):
-    if not any(cfg.get(k) for k in ('PublicIP','Trace','Route','HTTP','PinnedHTTPS','ASN','Interface','SQLite','Telegram','CollectorURL')): return
+    if not any(cfg.get(k) for k in ('PublicIP','Trace','Route','HTTP','PinnedHTTPS','ASN','Interface','SQLite','Telegram','Webhook','CollectorURL')): return
     started=time.monotonic()
+    def checked(fn,*args,**kwargs):
+        cancellation.checkpoint()
+        return fn(*args,**kwargs)
     net_result=dict(Interface=cfg['Interface'],Profile=cfg['NetworkProfile'],Agent=cfg['AgentName']); report['Network']=net_result
+    cancellation.checkpoint()
     if cfg['PublicIP']:
         emit('Внешние адреса IPv4/IPv6…'); net_result['PublicIPs']=net.public_ips(cfg)
         net_result['NAT']=net.nat_assessment(cfg['WANIPv4'],next((r['IP'] for r in net_result['PublicIPs'] if r['Family']==4 and r['Status']=='OK'),None))
+    cancellation.checkpoint()
     if cfg['Trace']:
         emit('Итеративный DNS Trace…'); source=None
         if cfg['Interface']:
@@ -59,15 +66,19 @@ def enrich(cfg,report,emit):
             except ValueError: source=False
         net_result['Trace']=[dict(Type=k,**(dns_trace.trace(cfg['Domain'],k,cfg['DnsTimeoutSeconds'],cfg['TraceBudget'],source=source) if source is not False else {'Status':'UNSUPPORTED','Steps':[],'Records':[]})) for k in (('A','AAAA') if cfg['Type']=='Both' else (cfg['Type'],))]
     ips=[r['IP'] for r in report['UniqueIPs']][:cfg['NetworkMaxIPs']]
+    cancellation.checkpoint()
     if cfg['Route']:
-        emit('Проверка маршрутов…'); net_result['Routes']=[net.route_check(cfg,ip) for ip in ips]
+        emit('Проверка маршрутов…'); net_result['Routes']=[checked(net.route_check,cfg,ip) for ip in ips]
+    cancellation.checkpoint()
     if cfg['HTTP']:
-        emit('Проверка HTTP / HTTPS и TLS…'); net_result['HTTP']=[net.web_check(cfg,u) for u in (cfg['HTTPURLs'] or ['http://'+cfg['Domain'],'https://'+cfg['Domain']])]
+        emit('Проверка HTTP / HTTPS и TLS…'); net_result['HTTP']=[checked(net.web_check,cfg,u) for u in (cfg['HTTPURLs'] or ['http://'+cfg['Domain'],'https://'+cfg['Domain']])]
+    cancellation.checkpoint()
     if cfg['PinnedHTTPS']:
         emit('Прямой HTTPS к полученным IP с проверкой Host/SNI…')
-        net_result['PinnedHTTPS']=[net.pinned_https(cfg,ip,cfg['Domain']) for ip in ips]
+        net_result['PinnedHTTPS']=[checked(net.pinned_https,cfg,ip,cfg['Domain']) for ip in ips]
+    cancellation.checkpoint()
     if cfg['ASN']:
-        emit('Запрос ASN через RIPEstat…'); net_result['ASN']=[net.asn_lookup(cfg,ip) for ip in list(dict.fromkeys(ips+[r['IP'] for r in net_result.get('PublicIPs',[]) if r['Status']=='OK']))[:cfg['NetworkMaxIPs']]]
+        emit('Запрос ASN через RIPEstat…'); net_result['ASN']=[checked(net.asn_lookup,cfg,ip) for ip in list(dict.fromkeys(ips+[r['IP'] for r in net_result.get('PublicIPs',[]) if r['Status']=='OK']))[:cfg['NetworkMaxIPs']]]
     if cfg['Interface']: net_result['BindingNote']='Привязка к исходному IP; системный выбор маршрута и разрешение имён ОС сохраняются. ICMP с привязкой не выполняется.'
     net_result['ElapsedSeconds']=round(time.monotonic()-started,2)
     report['Summary']['ElapsedSeconds']=round(report['Summary'].get('ElapsedSeconds',0)+net_result['ElapsedSeconds'],2)
@@ -84,11 +95,30 @@ def enrich(cfg,report,emit):
     for row in net_result.get('PinnedHTTPS',[]):
         finding('GOOD' if row['Status']=='OK' else 'WARN','HTTPS '+row['IP'],str(row.get('HTTPStatus',row['Status'])), 'HEAD проверяет доступность HTTP-заголовков, а не загрузку всей страницы.')
     emit(json.dumps(net_result,ensure_ascii=False,indent=2))
+    cancellation.checkpoint()
     if cfg['NoSave']: return
     if cfg['SQLite']:
-        store=obs.Store(Path(cfg['Database'])); old=store.latest(cfg['AgentName'],cfg['NetworkProfile'],cfg['Domain']); comparison=obs.compare_reports(old,report) if old else None
+        store=obs.Store(Path(cfg['Database']))
+        try:
+            old=store.latest(cfg['AgentName'],cfg['NetworkProfile'],cfg['Domain'])
+            if old is not None:obs.validate_report(old)
+        except (ValueError,TypeError,KeyError,OverflowError,RecursionError):
+            old=None;emit('Повреждённая история: сравнение пропущено, новый отчёт будет сохранён.')
+        try:comparison=obs.compare_reports(old,report) if old else None
+        except ValueError:
+            comparison=None;emit('История неоднозначна: сравнение пропущено, новый отчёт будет сохранён.')
         if comparison: net_result['ProfileChanges']=comparison
-        run_id=store.put(report,cfg['AgentName'],cfg['NetworkProfile']); store.prune(cfg['RetentionDays']); emit('SQLite: '+run_id)
-        for label,fn in [('Telegram',lambda:obs.telegram(cfg,report,comparison)),('Агент',lambda:obs.agent_send(cfg,report,run_id))]:
+        import notification_queue
+        from incidents import events
+        compatible_change=any(kind=='DNS_IP_CHANGED' for kind,_ in events(old,report))
+        try: notification=notification_queue.event(cfg,report,comparison if compatible_change else None)
+        except ValueError:
+            notification=None; emit('Webhook: проверьте настройки окружения; отчёт будет сохранён.')
+        import telegram_queue
+        try: telegram_notice=telegram_queue.event(cfg,report,comparison if compatible_change else None)
+        except ValueError:
+            telegram_notice=None; emit('Telegram: проверьте настройки окружения; отчёт будет сохранён.')
+        run_id=store.put(report,cfg['AgentName'],cfg['NetworkProfile'],collector=cfg['CollectorURL'] or None,notification=notification,telegram_notice=telegram_notice); store.prune(cfg['RetentionDays']); emit('SQLite: '+run_id)
+        for label,fn in [('Telegram',lambda:emit('Telegram: '+json.dumps(telegram_queue.deliver(store,cfg),ensure_ascii=False)) if cfg['Telegram'] else None),('Webhook',lambda:emit('Webhook: '+json.dumps(notification_queue.deliver(store,cfg),ensure_ascii=False)) if cfg['Webhook'] else None),('Агент',lambda:emit('Очередь агента: '+json.dumps(store.deliver(cfg),ensure_ascii=False)) if cfg['CollectorURL'] else None)]:
             try: fn()
             except Exception as e: emit(label+': доставка не выполнена ('+type(e).__name__+'). Отчёт сохранён локально.')

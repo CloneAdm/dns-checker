@@ -1,0 +1,98 @@
+"""Heartbeat отдельно от измерений: присутствие агента не доказывает доступность сервисов."""
+import datetime as dt
+import os
+import threading
+import time
+from urllib.parse import quote
+import httpx
+
+
+def schema(c):
+    c.execute('CREATE TABLE IF NOT EXISTS agent_heartbeat (agent TEXT PRIMARY KEY, received TEXT NOT NULL)')
+
+
+def record(store,agent):
+    from observability import NAME
+    if not isinstance(agent,str) or not NAME.fullmatch(agent):raise ValueError('Недопустимое имя агента')
+    now=dt.datetime.now(dt.timezone.utc).isoformat()
+    with store.connect() as c:
+        c.execute('INSERT INTO agent_heartbeat VALUES(?,?) ON CONFLICT(agent) DO UPDATE SET received=excluded.received',(agent,now))
+    return {'Agent':agent,'Received':now,'Status':'stored'}
+
+
+def inventory(store,threshold=180,expected=(),now=None):
+    if type(threshold) is not int or not 30<=threshold<=86400:raise ValueError('Порог свежести 30–86400 секунд')
+    now=now or dt.datetime.now(dt.timezone.utc)
+    if now.tzinfo is None or now.utcoffset() is None:raise ValueError('Требуется время с часовым поясом')
+    from observability import NAME
+    configured={a for a in expected if isinstance(a,str) and NAME.fullmatch(a)}
+    with store.connect() as c:
+        c.execute('BEGIN')
+        reports=dict(c.execute('SELECT agent,max(received) FROM runs GROUP BY agent ORDER BY max(received) DESC LIMIT 200'))
+        heartbeats=dict(c.execute('SELECT agent,received FROM agent_heartbeat ORDER BY received DESC LIMIT 200'))
+        report_total=c.execute('SELECT count(DISTINCT agent) FROM runs').fetchone()[0]
+        heartbeat_total=c.execute('SELECT count(*) FROM agent_heartbeat').fetchone()[0]
+        wanted=sorted(configured)[:400]
+        if wanted:
+            marks=','.join('?' for _ in wanted)
+            reports.update(c.execute('SELECT agent,max(received) FROM runs WHERE agent IN ('+marks+') GROUP BY agent',wanted))
+            heartbeats.update(c.execute('SELECT agent,received FROM agent_heartbeat WHERE agent IN ('+marks+')',wanted))
+    def age(value):
+        if not value:return None
+        try:
+            elapsed=(now-dt.datetime.fromisoformat(value)).total_seconds()
+            return elapsed if elapsed>=0 else None
+        except (ValueError,TypeError,OverflowError):return None
+    # Сначала известные оператору агенты, затем остальные наблюдения.
+    discovered=(set(reports)|set(heartbeats))-configured
+    agents=sorted(configured)[:400]
+    agents+=sorted(discovered)[:400-len(agents)]
+    rows=[]
+    for agent in sorted(agents):
+        h,r=heartbeats.get(agent),reports.get(agent);a,b=age(h),age(r)
+        rows.append({'Agent':agent,'HeartbeatUTC':h,'LastReportUTC':r,'HeartbeatAgeSeconds':round(a,1) if a is not None else None,'ReportAgeSeconds':round(b,1) if b is not None else None,'HeartbeatStatus':'UNKNOWN' if a is None else 'FRESH' if a<=threshold else 'STALE','ReportStatus':'UNKNOWN' if b is None else 'FRESH' if b<=threshold else 'STALE'})
+    return {'ThresholdSeconds':threshold,'Agents':rows,'Truncated':len(configured|discovered)>len(agents) or report_total>len(reports) or heartbeat_total>len(heartbeats),'Note':'Свежесть по времени получения; STALE не доказывает отключение устройства.'}
+
+
+def send(cfg,client_factory=httpx.Client):
+    from cancellation import checkpoint,Cancelled
+    checkpoint()
+    from observability import collector_address,NAME
+    agent=cfg['AgentName'];token=os.environ.get('DNS_CHECKER_AGENT_TOKEN','');url=collector_address(cfg['CollectorURL'])
+    if not token or not NAME.fullmatch(agent):raise ValueError('Нужны токен и имя агента')
+    try:
+        with client_factory(timeout=cfg['NetworkTimeout'],trust_env=False,follow_redirects=False) as client:
+            from strict_json import loads
+            deadline=time.monotonic()+min(90,max(1,cfg['NetworkTimeout']*3))
+            with client.stream('POST',url+'/api/v1/heartbeat/'+quote(agent,safe=''),headers={'Authorization':'Bearer '+token,'Accept-Encoding':'identity'}) as response:
+                response.raise_for_status()
+                if response.status_code!=200:raise ValueError('Heartbeat требует HTTP 200')
+                if response.headers.get('content-encoding','identity').lower()!='identity':raise ValueError('Неожиданное сжатие heartbeat')
+                raw=bytearray()
+                for chunk in response.iter_bytes(chunk_size=4096):
+                    checkpoint()
+                    raw.extend(chunk)
+                    if len(raw)>16384 or time.monotonic()>=deadline:raise ValueError('Превышен бюджет heartbeat')
+                if time.monotonic()>=deadline:raise ValueError('Превышен бюджет heartbeat')
+                checkpoint()
+                result=loads(raw.decode('utf-8-sig'))
+        if not isinstance(result,dict) or result.get('Agent')!=agent or result.get('Status')!='stored':raise ValueError('Не подтверждён heartbeat')
+        if 'Received' in result:
+            stamp=dt.datetime.fromisoformat(result['Received'])
+            if stamp.tzinfo is None or stamp.utcoffset() is None:raise ValueError('Heartbeat без часового пояса')
+    except Cancelled:raise
+    except Exception as exc:return {'Status':'ERROR','Error':type(exc).__name__}
+    return {'Status':'OK','Agent':agent,'Received':result.get('Received')}
+
+
+def run(cfg,cycles=1,interval=60,stop=None,emit=lambda _:None):
+    if type(cycles) is not int or not 0<=cycles<=10000 or type(interval) is not int or not 30<=interval<=86400:raise ValueError('Циклы 0–10000; интервал 30–86400 секунд')
+    from cancellation import current
+    if stop is None:stop=current.get()
+    if stop is None:stop=threading.Event()
+    count=errors=0;last=None
+    while not stop.is_set() and (not cycles or count<cycles):
+        last=send(cfg);count+=1;errors+=last['Status']!='OK';emit(last)
+        if cycles and count>=cycles:break
+        stop.wait(interval)
+    return {'Completed':count,'Errors':errors,'Last':last}

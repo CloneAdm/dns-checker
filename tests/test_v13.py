@@ -1,0 +1,149 @@
+"""Регрессии стабилизации 12.1–13.0."""
+import json
+import pytest
+import check_dns as d
+from test_v6 import config, report
+
+
+def test_strict_local_json(tmp_path):
+    from strict_json import loads,read_file
+    import scheduler,report_rules
+    p=tmp_path/'local.json'
+    p.write_text('{"Domain":"a.example","Domain":"b.example"}')
+    with pytest.raises(SystemExit):d.parse_args(['--config',str(p),'--run'])
+    p.write_text('[{"name":"x","name":"y"}]')
+    for func in (lambda:scheduler.load(p,d),lambda:report_rules.load(p)):
+        with pytest.raises(ValueError):func()
+    with pytest.raises(ValueError):loads('['*3000+'0'+']'*3000)
+    with pytest.raises(ValueError):read_file(p,2)
+    p.write_bytes(b'\xef\xbb\xbf{"x":1}');assert read_file(p)=={'x':1}
+
+
+def test_external_auxiliary_shapes(tmp_path):
+    from fastapi.testclient import TestClient
+    from web_dashboard import create_app
+    import uuid
+    client=TestClient(create_app(tmp_path/'db',agent_tokens={'pc':'a'*32}))
+    for key,value in [('Ports',[None]),('UniqueIPs',[{'IP':'bad'}]),('Network',{'HTTP':[{'HTTPStatus':True}]}),('Network',{'Routes':[{'Output':123}]}),('Network',{'Interface':[]})]:
+        r=report();r[key]=value
+        resp=client.post('/api/v1/ingest',json={'id':str(uuid.uuid4()),'agent':'pc','profile':'direct','report':r},headers={'Authorization':'Bearer '+'a'*32})
+        assert resp.status_code==400,(key,resp.text)
+
+    from collector_validation import validate
+    r=report();r['UniqueIPs']=[{'IP':'192.0.2.1','Resolvers':1,'Ping':'OK'}]
+    assert validate(r)==r
+
+def test_idempotency_key_order(tmp_path):
+    from observability import Store
+    from collector_validation import validate
+    store=Store(tmp_path/'db');r=report();ident=store.put(r)
+    reordered=json.loads(json.dumps(r,sort_keys=True))
+    assert store.put(reordered,run_id=ident)==ident and len(store.list())==1
+    reordered['Queries'][0]['DNS_ms']=12.0
+    with pytest.raises(ValueError):store.put(reordered,run_id=ident)
+    r['Queries'].append(r['Queries'][0].copy());r['Summary'].update(Queries=2,Successful=2)
+    with pytest.raises(ValueError,match='Повторная'):validate(r)
+
+
+def test_stale_delivery_cannot_overwrite_new_lease(tmp_path,monkeypatch):
+    import observability as o,notification_queue as n,telegram_queue as t
+    store=o.Store(tmp_path/'db');cfg=config();cfg['CollectorURL']='https://collector.example'
+    monkeypatch.setenv('DNS_CHECKER_AGENT_TOKEN','token');monkeypatch.setenv('DNS_CHECKER_WEBHOOK_URL','https://hook.example');monkeypatch.setenv('DNS_CHECKER_WEBHOOK_SECRET','a'*32)
+    monkeypatch.setenv('DNS_CHECKER_TELEGRAM_TOKEN','123:abc');monkeypatch.setenv('DNS_CHECKER_TELEGRAM_CHAT_ID','42')
+    ident=store.put(report(),collector=cfg['CollectorURL'],notification=(n.destination()[2],{}),telegram_notice=(t.destination()[2],'test'))
+    def supersede(table):
+        with store.connect() as c:c.execute('UPDATE '+table+' SET attempts=attempts+1,next_try=9999999999,last_error="IN_FLIGHT" WHERE id=?',(ident,))
+    monkeypatch.setattr(o,'agent_send',lambda *a,**k:supersede('outbox'))
+    assert store.deliver(cfg)['Attempts'][0]['Status']=='SUPERSEDED'
+    def client(table):
+        class Client:
+            def __init__(self,**kw):pass
+            def __enter__(self):return self
+            def __exit__(self,*a):pass
+            def post(self,*a,**k):supersede(table);raise OSError('late')
+        return Client
+    assert n.deliver(store,cfg,client_factory=client('notifications'))['Attempts'][0]['Status']=='SUPERSEDED'
+    assert t.deliver(store,cfg,client_factory=client('telegram_outbox'))['Attempts'][0]['Status']=='SUPERSEDED'
+    for table in ('outbox','notifications','telegram_outbox'):
+        with store.connect() as c:
+            assert tuple(c.execute('SELECT attempts,next_try,last_error FROM '+table+' WHERE id=?',(ident,)).fetchone())==(2,9999999999,'IN_FLIGHT')
+
+
+def test_rules_missing_measurements_unknown():
+    from report_rules import evaluate,validate_rules
+    r=report();r['UniqueIPs']=[{'Ping':'OK'},{'Ping':'SKIP'}];r['Ports']=[{'Port':443,'Status':'ERROR'}];r['Network']={'HTTP':[{'HTTPStatus':200},{'HTTPStatus':None}]}
+    rules=[{'name':'icmp','kind':'icmp-positive'},{'name':'tcp','kind':'tcp-open','port':443},{'name':'http','kind':'http-status','status':200}]
+    assert [x['Status'] for x in evaluate(r,rules)['Results']]==['UNKNOWN']*3
+    r['UniqueIPs'][1]['Ping']='FAIL';r['Ports'][0]['Status']='REFUSED';r['Network']['HTTP'][1]['HTTPStatus']=503
+    assert [x['Status'] for x in evaluate(r,rules)['Results']]==['FAIL']*3
+    with pytest.raises(ValueError):validate_rules([{'name':'x','kind':'http-status','status':True}])
+
+
+def test_availability_empty_rules_validation_and_utc(tmp_path):
+    import datetime as dt
+    from observability import Store
+    from availability import summarize
+    store=Store(tmp_path/'db')
+    with pytest.raises(ValueError):summarize(store,'pc','direct','example.com',rules=[{'name':'x','kind':'shell'}])
+    with pytest.raises(ValueError):summarize(store,'pc','direct','example.com',now=dt.datetime(2025,1,1))
+    store.put(report(),'pc','direct')
+    now=dt.datetime.now(dt.timezone(dt.timedelta(hours=3)))
+    result=summarize(store,'pc','direct','example.com',now=now,interval=60)
+    assert result['Reports']==1 and result['Coverage']['ObservedSlots']==1 and result['ToUTC'].endswith('+00:00')
+
+
+def test_backup_rotation_ignores_corrupt_future_file(tmp_path):
+    from pathlib import Path
+    from observability import Store
+    from backup_policy import rotate
+    store=Store(tmp_path/'db');store.put(report());directory=tmp_path/'backups'
+    first=rotate(store.path,directory,2);old=Path(first['Path'])
+    prefix=old.name.split('-')[:3];bad=directory/('-'.join(prefix)+'-99991231T235959999999Z-'+'a'*32+'.sqlite3');bad.write_bytes(b'broken')
+    second=rotate(store.path,directory,2)
+    assert old.exists() and Path(second['Path']).exists() and bad.exists() and bad.name in second['Skipped']
+    third=rotate(store.path,directory,2)
+    assert not old.exists() and Path(second['Path']).exists() and Path(third['Path']).exists() and bad.exists()
+
+
+def test_ddr_candidate_budget_and_protocols():
+    import dns.message,dns.rrset,ddr
+    q=dns.message.make_query('_dns.resolver.arpa.','SVCB');r=dns.message.make_response(q)
+    r.answer.append(dns.rrset.from_text('_dns.resolver.arpa.',60,'IN','SVCB','1 dns.example. alpn=h2','2 dns.example. alpn=unknown','3 dns.example. alpn=dot'))
+    assert [x['Status'] for x in ddr.candidates(r)['Candidates']]==['UNSUPPORTED','UNSUPPORTED','UNVERIFIED']
+    r.answer*=40
+    assert len(ddr.candidates(r)['Candidates'])==32
+
+
+def test_dnssec_ambiguous_rrset_rejected():
+    import dns.name,dns.rrset,dns.message,dns.rdatatype as rd
+    from trust_chain import chain
+    from test_v12 import signed_fixture
+    zone,responses,sign,add,anchor=signed_fixture();name=dns.name.from_text('www.example.')
+    response=add(dns.rrset.from_text(name,60,'IN','A','192.0.2.1'),zone)
+    run=lambda:chain(lambda n,k:responses[(n,k)],str(name),'A',[anchor])
+    assert run()['Status']=='VALID'
+    response.answer.append(dns.rrset.from_text(name,60,'IN','A','192.0.2.2'))
+    assert run()['Status']!='VALID'
+    from dnssec_negative import exact_proof
+    r=dns.message.make_response(dns.message.make_query(name,'AAAA'))
+    rr=dns.rrset.from_text(name,60,'IN','NSEC','zzz.example. A NSEC RRSIG')
+    r.authority.extend([rr]*33)
+    with pytest.raises(ValueError,match='Слишком много'):exact_proof(r,name,rd.AAAA)
+
+
+def test_ambiguous_historical_comparison():
+    from observability import compare_reports
+    r=report();r['Queries'].append(r['Queries'][0].copy())
+    with pytest.raises(ValueError,match='Неоднозначные'):compare_reports(r,report())
+
+
+def test_ambiguous_history_does_not_prevent_persistence(tmp_path):
+    from observability import Store
+    from suite import enrich
+    from agent_matrix import latest_matrix
+    cfg=config('--sqlite','--database',str(tmp_path/'db.sqlite3'))
+    store=Store(cfg['Database']);r=report();r['Queries'].append(r['Queries'][0].copy());r['Summary'].update(Queries=2,Successful=2)
+    store.put(r)
+    assert latest_matrix(store,'example.com','default')['Rows'][0]['Agents']['local'][0]=='AMBIGUOUS'
+    emitted=[];enrich(cfg,report(),emitted.append)
+    assert len(store.list())==2 and any('История неоднозначна' in line for line in emitted)

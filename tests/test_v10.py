@@ -1,0 +1,133 @@
+"""Регрессии центра мониторинга 10.0."""
+import threading
+import pytest
+import check_dns as d
+from test_v6 import config, report
+
+
+def test_parallel_schedule():
+    from parallel_schedule import run
+    barrier = threading.Barrier(2)
+    events = []
+    def execute(job):
+        barrier.wait(3)
+        return job['name']
+    jobs = [{'name': n, 'interval': 30} for n in ('a', 'b')]
+    result = run(jobs, execute, emit=events.append, workers=2)
+    assert result['Errors'] == 0 and result['Cycles'] == {'a': 1, 'b': 1}
+    assert {e['Result'] for e in events} == {'a', 'b'}
+    stop = threading.Event(); stop.set()
+    assert run(jobs, lambda _: pytest.fail('запуск'), stop=stop)['Cancelled']
+
+
+def test_schedule_probes(monkeypatch):
+    import scheduler, scheduled_probes, network_tools
+    job = scheduler.validate([{'name':'a','domain':'example.com','icmp':True,'http':True,'ports':[443,443]}],d)[0]
+    assert job['ports']==[443]
+    with pytest.raises(ValueError):scheduler.validate([{**job,'ports':[0]}],d)
+    rows=[{'Status':'OK','Records':{'192.0.2.1':30}}]
+    monkeypatch.setattr(d,'ping_ip',lambda c,ip:{'Ping':'OK'})
+    monkeypatch.setattr(d,'tcp_check',lambda c,ip,p:{'IP':ip,'Port':p,'Status':'OPEN'})
+    monkeypatch.setattr(network_tools,'web_check',lambda c,url:{'URL':url,'Status':'OK'})
+    result=scheduled_probes.measure(config(),d,job,rows)
+    assert result['ICMP'][0]['Ping']=='OK' and result['TCP'][0]['Port']==443 and result['HTTP'][0]['URL']=='https://example.com'
+
+
+def test_notification_retry(tmp_path, monkeypatch):
+    import notification_queue as n
+    from observability import Store
+    monkeypatch.setenv('DNS_CHECKER_WEBHOOK_URL','https://example.com/hook')
+    monkeypatch.setenv('DNS_CHECKER_WEBHOOK_SECRET','s'*32)
+    cfg={**config(),'Webhook':True};r=report();store=Store(tmp_path/'db')
+    ident=store.put(r,notification=n.event(cfg,r,{'Changes':[{'ConfirmedIPChange':True}]}))
+    calls=[]
+    class Client:
+        def __init__(self,**kw):pass
+        def __enter__(self):return self
+        def __exit__(self,*args):pass
+        def post(self,url,**kw):
+            calls.append(kw)
+            if len(calls)==1:raise OSError('secret')
+            return type('Response',(),{'raise_for_status':lambda self:None})()
+    assert n.deliver(store,cfg,client_factory=Client)['Pending']==1
+    monkeypatch.setenv('DNS_CHECKER_WEBHOOK_URL','https://other.example/hook')
+    assert not n.deliver(store,cfg,True,Client)['Attempts']
+    monkeypatch.setenv('DNS_CHECKER_WEBHOOK_URL','https://example.com/hook')
+    assert n.deliver(store,cfg,True,Client)['Pending']==0
+    assert calls[0]['content']==calls[1]['content'] and calls[1]['headers']['Idempotency-Key']==ident
+    assert n.status(store)['Delivered']==1
+
+
+def test_live_sse(tmp_path):
+    from fastapi.testclient import TestClient
+    from web_dashboard import create_app
+    from observability import Store
+    path=tmp_path/'db';Store(path).put(report())
+    c=TestClient(create_app(path,'a'*32));auth=('checker','a'*32)
+    assert c.get('/api/v1/live?samples=1').status_code==401
+    r=c.get('/api/v1/live?samples=1',auth=auth)
+    assert r.status_code==200 and 'text/event-stream' in r.headers['content-type'] and 'data: ' in r.text and 'RecentRuns' in r.text
+    assert c.get('/api/v1/live?samples=61',auth=auth).status_code==400
+    assert 'textContent' in c.get('/live.js',auth=auth).text
+
+
+def test_route_view(tmp_path):
+    from fastapi.testclient import TestClient
+    from web_dashboard import create_app
+    from observability import Store
+    r=report();r['Network']={'Routes':[{'IP':'192.0.2.1','Tool':'traceroute','Output':' 1  192.0.2.2  4.1 ms\n 2  * * *\n 3  192.0.2.1  10 ms'}]}
+    path=tmp_path/'db';ident=Store(path).put(r)
+    c=TestClient(create_app(path,'a'*32));auth=('checker','a'*32)
+    assert c.get('/routes/'+ident).status_code==401
+    response=c.get('/routes/'+ident,auth=auth)
+    assert response.status_code==200 and '192.0.2.2' in response.text and 'Не наблюдался' in response.text
+
+
+def test_network_snapshot(tmp_path,monkeypatch):
+    import network_snapshot as n, local_network
+    base={'Interfaces':[{'Name':'eth0','Up':True,'Addresses':['192.0.2.1']}],'DefaultRoutes':[],'SystemDNS':['192.0.2.2'],'Status':'OK'}
+    monkeypatch.setattr(local_network,'inventory',lambda:base)
+    path=tmp_path/'before.json';n.capture(path)
+    with pytest.raises(FileExistsError):n.capture(path)
+    after={'Network':{**base,'SystemDNS':['10.0.0.1'],'Status':'PARTIAL'}}
+    result=n.compare(n.load(path),after)
+    assert result['DNSAdded']==['10.0.0.1'] and result['DNSRemoved']==['192.0.2.2'] and result['Partial']
+
+
+def test_database_backup(tmp_path):
+    from database_tools import backup, inspect
+    from observability import Store
+    original=tmp_path/'source';target=tmp_path/'backup';restored=tmp_path/'restore'
+    store=Store(original);ident=store.put(report(),collector='https://example.com')
+    with store.connect() as conn:
+        assert conn.execute('PRAGMA journal_mode').fetchone()[0]=='wal'
+        assert backup(original,target)['Counts']['runs']==1
+    assert inspect(target)['Counts']['outbox']==1
+    assert backup(target,restored)['Counts']['runs']==1 and Store(restored).get(ident)==store.get(ident)
+    before=target.read_bytes()
+    with pytest.raises(FileExistsError):backup(original,target)
+    assert target.read_bytes()==before
+
+
+def test_router_relay(tmp_path):
+    import uuid
+    from observability import Store
+    from router_relay import enqueue
+    path=tmp_path/'r.tsv';path.write_text('Group\tDNS\tProvider\tType\tStatus\tIPs\nGlobal\t1.1.1.1\tCloudflare\tA\tOK\t192.0.2.1\n',encoding='utf-8')
+    store=Store(tmp_path/'db');ident=str(uuid.uuid4())
+    args=(store,d,path,'example.com','router','router-lite',ident)
+    assert enqueue(*args,'https://example.com')['ID']==ident
+    enqueue(*args,'https://example.com')
+    assert store.pending()['Pending']==1 and len(store.list())==1
+    with pytest.raises(ValueError):enqueue(*args,'https://other.example')
+
+
+def test_rules():
+    import report_rules as rr
+    r=report();rules=[{'name':'dns','kind':'dns-min-percent','minimum':100},{'name':'http','kind':'http-status','status':200}]
+    assert rr.evaluate(r,rules)['Status']=='UNKNOWN'
+    r['Network']={'HTTP':[{'HTTPStatus':200}]}
+    assert rr.evaluate(r,rules)['Status']=='PASS'
+    r['Network']['HTTP'][0]['HTTPStatus']=503
+    assert rr.evaluate(r,rules)['Status']=='FAIL'
+    with pytest.raises(ValueError):rr.evaluate(r,[{'name':'run','kind':'shell','command':'echo hi'}])

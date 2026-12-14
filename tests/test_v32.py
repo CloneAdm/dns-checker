@@ -1,0 +1,111 @@
+"""Регрессии 31.1–32.0."""
+import pytest
+
+
+def test_history_oversize(tmp_path):
+    from observability import Store,MAX_REPORT
+    from test_v6 import report
+    db=Store(tmp_path/'db');r=report();ident=db.put(r)
+    with db.connect() as c:c.execute('UPDATE runs SET payload=? WHERE id=?',(' '*(MAX_REPORT+1),ident))
+    with pytest.raises(ValueError):db.get(ident)
+    with pytest.raises(ValueError):db.latest('local','default',r['Summary']['Domain'])
+    with pytest.raises(ValueError,match='UUID'):db.put(r,run_id=ident)
+    assert db.get(db.put(r))==r
+
+
+def test_heartbeat_cancel(monkeypatch):
+    import threading,httpx,agent_health
+    from cancellation import scope,Cancelled
+    from test_v6 import config
+    stop=threading.Event();stop.set()
+    with scope(stop),pytest.raises(Cancelled):agent_health.send({},client_factory=lambda **kw:pytest.fail('network'))
+    stop.clear();monkeypatch.setenv('DNS_CHECKER_AGENT_TOKEN','t'*32)
+    def response(request):
+        stop.set();return httpx.Response(200,json={'Agent':'local','Status':'stored'})
+    with scope(stop),pytest.raises(Cancelled):agent_health.send({**config(),'CollectorURL':'https://collector.example'},client_factory=lambda **kw:httpx.Client(transport=httpx.MockTransport(response)))
+
+
+def test_ddr_cancel(monkeypatch):
+    import threading,ddr,dns.message
+    from types import SimpleNamespace
+    from cancellation import scope,Cancelled
+    stop=threading.Event()
+    def exchange(module,q,*args):
+        stop.set();return dns.message.make_response(q),None,None
+    engine=SimpleNamespace(exchange=exchange,load_dns=lambda:None)
+    with scope(stop),pytest.raises(Cancelled):ddr.probe({'DnsTimeoutSeconds':1},engine,'127.0.0.1')
+    monkeypatch.setattr('socket.create_connection',lambda *a,**kw:pytest.fail('network'))
+    with scope(stop),pytest.raises(Cancelled):ddr.verify_tls({},'127.0.0.1','example.com')
+
+
+def test_ddr_http_cancel():
+    import threading
+    from ddr_http import post
+    from cancellation import scope,Cancelled
+    stop=threading.Event();stop.set()
+    with scope(stop),pytest.raises(Cancelled):post(None,'example.com',443,'/dns-query',b'0'*12,1)
+
+
+def test_anchor_review_cancel(tmp_path):
+    import threading
+    from anchor_update import review
+    from cancellation import scope,Cancelled
+    stop=threading.Event();stop.set()
+    with scope(stop),pytest.raises(Cancelled):review(tmp_path/'missing.zip',None,None)
+
+
+def test_rotate_cancel(tmp_path,monkeypatch):
+    import threading,backup_policy as b
+    from observability import Store
+    from cancellation import scope,Cancelled
+    source=Store(tmp_path/'db').path;directory=tmp_path/'copies';b.rotate(source,directory,keep=1)
+    stop=threading.Event();original=b.inspect
+    def inspect(path):
+        result=original(path);stop.set();return result
+    monkeypatch.setattr(b,'inspect',inspect)
+    with scope(stop),pytest.raises(Cancelled):b.rotate(source,directory,keep=1)
+    assert len(list(directory.glob('*.sqlite3')))==2
+
+
+def test_snapshot_cancel(tmp_path,monkeypatch):
+    import threading,network_snapshot as n,local_network
+    from cancellation import scope,Cancelled
+    stop=threading.Event()
+    monkeypatch.setattr(local_network,'inventory',lambda:{'Status':'OK','Interfaces':[],'DefaultRoutes':[],'SystemDNS':[]})
+    original=n.load
+    def load(path):
+        result=original(path);stop.set();return result
+    monkeypatch.setattr(n,'load',load)
+    with scope(stop),pytest.raises(Cancelled):n.capture(tmp_path/'snapshot.json')
+    assert not list(tmp_path.iterdir())
+
+
+def test_support_pack_numeric_and_cancel(tmp_path,monkeypatch):
+    import threading,support_pack as p,os
+    from test_v6 import report
+    from cancellation import scope,Cancelled
+    r=report();r['Queries'][0]['DNS_ms']=10**400
+    assert all(x['MedianMs'] is None for x in p.summarize(r)['Transports'].values())
+    stop=threading.Event();original=os.fsync
+    def sync(fd):original(fd);stop.set()
+    monkeypatch.setattr(os,'fsync',sync)
+    with scope(stop),pytest.raises(Cancelled):p.create(tmp_path/'support.zip',r)
+    assert not list(tmp_path.iterdir())
+
+
+def test_zip_reserved_flags(tmp_path):
+    import zipfile,struct
+    from release_verify import check_headers
+    p=tmp_path/'test.zip'
+    with zipfile.ZipFile(p,'w') as z:z.writestr('a','x')
+    with zipfile.ZipFile(p) as z:item=z.infolist()[0]
+    raw=bytearray(p.read_bytes());check_headers(raw,item)
+    item.flag_bits|=64;struct.pack_into('<H',raw,item.header_offset+6,item.flag_bits)
+    with pytest.raises(ValueError,match='флаги'):check_headers(raw,item)
+
+
+def test_junit_minimum_passed(tmp_path):
+    from ci_require_tests import check
+    p=tmp_path/'results.xml';p.write_text('<testsuite tests="2" skipped="1"><testcase name="a"/><testcase name="b"><skipped/></testcase></testsuite>')
+    assert check(p,['a'],minimum_passed=1)==2
+    with pytest.raises(ValueError,match='успешных'):check(p,['a'],minimum_passed=2)

@@ -1,0 +1,44 @@
+# Never register this persistent runner on a public repository.
+name: Private Linux runner
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: dns-checker-private-runner
+  cancel-in-progress: false
+jobs:
+  full:
+    if: github.event.repository.private && github.ref == 'refs/heads/main' && vars.ENABLE_PRIVATE_RUNNER == '1'
+    runs-on: [self-hosted, linux, dns-checker]
+    timeout-minutes: 40
+    env:
+      UV_PROJECT_ENVIRONMENT: .venv-test
+      PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.tools/test-browsers
+      DNS_CHECKER_REQUIRE_BROWSER: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          clean: true
+      - name: Preflight (no sudo or Docker socket)
+        shell: bash
+        run: |
+          for cmd in uv busybox jq openssl curl; do command -v "$cmd"; done
+          openssl version | grep '^OpenSSL 3\.'
+          test ! -S /var/run/docker.sock
+          test "$(id -u)" != 0
+      - run: uv lock --check
+      - run: uv sync --locked --all-extras --group browser --python 3.13
+      - name: Playwright driver preflight
+        run: uv run --locked --all-extras --group browser python -m playwright --version
+      - run: uv run --locked --all-extras --group browser python -m playwright install chromium
+      - run: uv run --locked --all-extras --group browser pytest -q -rs --junitxml=results.xml
+      - run: uv run --locked --all-extras --group browser python ci_skip_policy.py results.xml
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: junit-private-linux
+          path: results.xml

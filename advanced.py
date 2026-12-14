@@ -1,5 +1,6 @@
 """Дополнительная диагностика; при импорте сетевые запросы не выполняются."""
 import collections
+import cancellation
 import html
 import ipaddress
 import secrets
@@ -35,6 +36,7 @@ def authority(cfg, engine):
     zone, targets = None, []
     # Запрос NS для каждого родительского имени. CNAME не является делегированием.
     for _ in range(min(len(name.labels), cfg['AuthorityMaxLabels'])):
+        cancellation.checkpoint()
         try:
             r = recursive(name, 'NS')
             if r.rcode() in (dns.rcode.NOERROR, dns.rcode.NXDOMAIN):
@@ -56,6 +58,7 @@ def authority(cfg, engine):
         if time.monotonic() >= deadline: break
         addresses = []
         for kind in ('A','AAAA'):
+            cancellation.checkpoint()
             try:
                 r = recursive(ns, kind)
                 _, records, _ = engine.extract_response(dns, r, kind, ns.rstrip('.'))
@@ -68,6 +71,7 @@ def authority(cfg, engine):
             discovery.append(f'{ns}: no permitted NS addresses'); continue
         for addr in addresses[:cfg['AuthorityMaxIPsPerNS']]:
             for kind in kinds:
+                cancellation.checkpoint()
                 if time.monotonic() >= deadline: break
                 q = dns.message.make_query(cfg['Domain']+'.', kind, want_dnssec=cfg['Dnssec'])
                 q.flags &= ~dns.flags.RD

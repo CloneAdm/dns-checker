@@ -98,6 +98,8 @@ foreach ($key in @('TcpOnly','NoPing','NoSave')) { if (-not $PSBoundParameters.C
 if (-not $OutputDir) { throw 'OutputDir must not be empty.' }
 if (-not [IO.Path]::IsPathRooted($OutputDir)) { $OutputDir = Join-Path $PSScriptRoot $OutputDir }
 $catalog = @(foreach ($r in $cfg.Resolvers) {
+    # Отключённые записи пропускаются при обычном выборе каталога.
+    if ($r.PSObject.Properties['Enabled'] -and $r.Enabled -eq $false) { continue }
     if (-not $r.Name -or $r.Group -notin @('RU','Global','ISP','System','Custom')) { throw 'Invalid resolver entry.' }
     $parsed = $null
     if ($r.DNS -ne 'SYSTEM' -and -not [Net.IPAddress]::TryParse([string]$r.DNS,[ref]$parsed)) { throw "Invalid resolver: $($r.DNS)" }

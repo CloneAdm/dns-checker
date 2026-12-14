@@ -1,0 +1,48 @@
+"""Импорт отчётов Router Lite без выдуманных TTL или задержек DNS."""
+import ipaddress
+from pathlib import Path
+
+
+def read(path,domain,engine):
+    from tools_cli import domains
+    names=domains([domain],engine)
+    if len(names)!=1:raise ValueError('Укажите один фактический домен отчёта')
+    path=Path(path)
+    with path.open('rb') as f:raw=f.read(1_000_001)
+    if len(raw)>1_000_000:raise ValueError('TSV слишком большой')
+    lines=raw.decode('utf-8-sig').splitlines()
+    if not lines or lines[0]!='Group\tDNS\tProvider\tType\tStatus\tIPs':raise ValueError('Неизвестный формат Router Lite')
+    rows=[]; seen=set(); ips=set(); ping=[]; ping_seen=set(); in_ping=False
+    for line in lines[1:]:
+        if not line:continue
+        if line=='IP\tPing\tLoss':
+            if in_ping:raise ValueError('Повтор раздела ICMP')
+            in_ping=True;continue
+        parts=line.split('\t')
+        if in_ping:
+            if len(parts)!=3:raise ValueError('Некорректная строка ICMP')
+            address=str(ipaddress.ip_address(parts[0]));status=parts[1];loss=parts[2]
+            if status not in ('OK','PARTIAL','FAIL','ERROR'):raise ValueError('Неизвестный статус ICMP')
+            percent=None if loss=='-' else float(loss.removesuffix('%'))
+            if percent is not None and not 0<=percent<=100:raise ValueError('Некорректная доля потерь')
+            if address not in ips or address in ping_seen:raise ValueError('ICMP для неизвестного или повторного IP')
+            ping_seen.add(address)
+            ping.append({'IP':address,'Ping':status,'Loss_pct':percent,'RTT_ms':None});continue
+        if len(parts)!=6:raise ValueError('Некорректная строка DNS')
+        group,resolver,provider,kind,status,raw=parts
+        if not group or not provider or not group.isprintable() or not provider.isprintable():raise ValueError('Недопустимый текст DNS')
+        if resolver!='SYSTEM':resolver=str(ipaddress.ip_address(resolver))
+        if kind not in ('A','AAAA') or status not in ('OK','TIMEOUT','NXDOMAIN','SERVFAIL','REFUSED','NO_RECORDS','ERROR'):raise ValueError('Некорректный тип или статус')
+        key=(resolver,kind)
+        if key in seen:raise ValueError('Повтор DNS в отчёте')
+        seen.add(key)
+        addresses=[str(ipaddress.ip_address(a)) for a in raw.split(',')] if raw!='-' else []
+        if any(ipaddress.ip_address(a).version!=(4 if kind=='A' else 6) for a in addresses) or bool(addresses)!=(status=='OK'):raise ValueError('IP не соответствует типу или статусу')
+        if len(addresses)!=len(set(addresses)):raise ValueError('Повтор IP в DNS-строке')
+        ips.update(addresses)
+        rows.append({'Group':group[:64],'DNS':resolver,'Provider':provider[:128],'Type':kind,'Status':status,'Records':dict.fromkeys(addresses,None),'Transport':'RouterLite','ActualTransport':'UNKNOWN','DNS_ms':None,'ResolverPort':53,'Error':'','CNAME':[],'AD':None,'Attempts':None})
+        if len(rows)>400:raise ValueError('Слишком много строк')
+    if not rows:raise ValueError('Нет DNS-строк')
+    ping_by_ip={r['IP']:r for r in ping}
+    unique=[ping_by_ip.get(address,{'IP':address,'Ping':'SKIP','Loss_pct':None,'RTT_ms':None}) for address in sorted(ips)]
+    return {'Summary':{'Domain':names[0],'Queries':len(rows),'Successful':sum(r['Status']=='OK' for r in rows),'UniqueIPs':len(ips),'Version':'RouterLite','Source':'manual-import'},'Queries':rows,'UniqueIPs':unique,'Note':'Домен указан оператором; исходный TSV не содержит его. Время получения — время импорта; TTL, RTT DNS и транспорт неизвестны.'}

@@ -1,0 +1,193 @@
+"""Регрессии накопительных релизов 10.1–11.0."""
+import pytest
+import check_dns as d
+from test_v6 import config, report
+
+
+def test_independent_task_managers():
+    import threading
+    from task_manager import TaskManager
+    first, second = TaskManager(), TaskManager()
+    barrier=threading.Barrier(2)
+    def work(manager):
+        barrier.wait(3);manager.stop.wait(3)
+    first.start('Диагностика',work,(first,));second.start('Расписание',work,(second,))
+    try:
+        first.cancel();first.thread.join(4)
+        assert first.snapshot()['State']=='CANCELLED'
+        assert second.active() and not second.stop.is_set()
+    finally:
+        second.cancel();second.thread.join(4)
+    assert second.snapshot()['State']=='CANCELLED'
+
+
+def test_schedule_delivery_opt_in(tmp_path,monkeypatch):
+    from observability import Store
+    import scheduled_delivery as s
+    import notification_queue as n
+    store=Store(tmp_path/'db');cfg={**config(),'Webhook':True,'CollectorURL':'https://example.com'}
+    monkeypatch.setenv('DNS_CHECKER_WEBHOOK_URL','https://example.com/hook');monkeypatch.setenv('DNS_CHECKER_WEBHOOK_SECRET','s'*32)
+    monkeypatch.setattr(n,'deliver',lambda *_: {'Pending':1})
+    monkeypatch.setattr(store,'deliver',lambda *a,**kw: {'Pending':1})
+    job={'name':'task','domain':'example.com'}
+    s.persist(store,cfg,job,report());assert store.pending()['Pending']==0
+    ident,state=s.persist(store,cfg,{**job,'notify':True,'collector':True},report('192.0.2.2'))
+    assert store.get(ident) and store.pending()['Pending']==1 and n.status(store)['Pending']==1
+    assert set(state)=={'Webhook','Collector'}
+
+
+def test_telegram_durable_queue(tmp_path,monkeypatch):
+    import telegram_queue as tq
+    from observability import Store
+    monkeypatch.setenv('DNS_CHECKER_TELEGRAM_TOKEN','123:abc');monkeypatch.setenv('DNS_CHECKER_TELEGRAM_CHAT_ID','42')
+    cfg={**config(),'Telegram':True};store=Store(tmp_path/'db');r=report()
+    ident=store.put(r,telegram_notice=tq.event(cfg,r,{'Changes':[{'ConfirmedIPChange':True}]}))
+    calls=[]
+    class Client:
+        def __init__(self,**kw):pass
+        def __enter__(self):return self
+        def __exit__(self,*a):pass
+        def post(self,url,**kw):
+            calls.append(kw['json'])
+            if len(calls)==1:raise OSError('123:abc')
+            return type('Response',(),{'raise_for_status':lambda self:None,'json':lambda self:{'ok':True}})()
+    assert tq.deliver(store,cfg,client_factory=Client)['Pending']==1
+    monkeypatch.setenv('DNS_CHECKER_TELEGRAM_CHAT_ID','43');assert not tq.deliver(store,cfg,True,Client)['Attempts']
+    monkeypatch.setenv('DNS_CHECKER_TELEGRAM_CHAT_ID','42');assert tq.deliver(Store(store.path),cfg,True,Client)['Pending']==0
+    assert calls[0]==calls[1] and ident in calls[0]['text'] and b'123:abc' not in store.path.read_bytes()
+
+
+def test_incident_lifecycle(tmp_path):
+    from observability import Store
+    import incident_center as i
+    store=Store(tmp_path/'db');ident=store.put(report(status='TIMEOUT'));kind='DNS_NO_POSITIVE'
+    assert store.incidents()[0]['state']=='OPEN'
+    assert i.change(store,ident,kind,'ACK')['Changed']
+    assert not i.change(store,ident,kind,'ACK')['Changed']
+    i.change(store,ident,kind,'CLOSED','Проверено оператором')
+    with pytest.raises(ValueError):i.change(store,ident,kind,'ACK')
+    i.change(store,ident,kind,'OPEN')
+    assert [r['state'] for r in i.history(store,ident,kind)]==['OPEN','CLOSED','ACK']
+
+
+def test_sample_availability(tmp_path):
+    from observability import Store
+    from availability import summarize
+    store=Store(tmp_path/'db');store.put(report(),'pc','direct');store.put(report(status='TIMEOUT'),'pc','direct');store.put(report(),'pc','vpn')
+    result=summarize(store,'pc','direct','example.com',interval=60)
+    assert result['Reports']==2 and result['ObservedSuccessPercent']==50 and result['Coverage']['MissingSlots']>0
+    assert summarize(store,'missing','direct','example.com')['ObservedSuccessPercent'] is None
+    rules=[{'name':'http','kind':'http-status','status':200}]
+    assert summarize(store,'pc','direct','example.com',rules=rules)['Checks']['UNKNOWN']==2
+    from fastapi.testclient import TestClient
+    from web_dashboard import create_app
+    c=TestClient(create_app(store.path,'a'*32));url='/api/v1/availability?agent=pc&profile=direct&domain=example.com'
+    assert c.get(url).status_code==401 and c.get(url,auth=('checker','a'*32)).json()['Reports']==2
+
+
+def test_backup_rotation(tmp_path):
+    from observability import Store
+    from backup_policy import rotate
+    store=Store(tmp_path/'db');store.put(report());directory=tmp_path/'backups';directory.mkdir();unrelated=directory/'manual.sqlite3';unrelated.write_text('keep')
+    a=rotate(store.path,directory,1);b=rotate(store.path,directory,1)
+    from pathlib import Path
+    assert not Path(a['Path']).exists() and Path(b['Path']).exists() and unrelated.read_text()=='keep'
+    assert b['Counts']['runs']==1 and len(b['Removed'])==1
+
+
+def test_router_agent_jq(tmp_path):
+    import shutil,subprocess,json,uuid,os
+    if os.name=='nt':pytest.skip('POSIX shell integration runs on Linux/macOS')
+    if not shutil.which('jq') or not shutil.which('sh'):pytest.skip('Нужны jq и sh')
+    from observability import Store
+    p=tmp_path/'report.tsv';p.write_text('Group\tDNS\tProvider\tType\tStatus\tIPs\nGlobal\t1.1.1.1\tCloudflare\tA\tOK\t192.0.2.1\nGlobal\t9.9.9.9\tQuad9\tA\tTIMEOUT\t-\n\nIP\tPing\tLoss\n192.0.2.1\tOK\t0%\n')
+    ident=str(uuid.uuid4());args=['jq','-n','--rawfile','tsv',str(p),'--arg','id',ident,'--arg','agent','router','--arg','profile','router-lite','--arg','domain','example.com','-f',str(d.ROOT/'router-report.jq')]
+    envelope=json.loads(subprocess.check_output(args,text=True));store=Store(tmp_path/'db')
+    assert store.put(envelope['report'],'router','router-lite',ident)==ident
+    assert envelope['report']['Summary']['Successful']==1 and envelope['report']['UniqueIPs'][0]['Loss_pct']==0
+    subprocess.run(['sh','-n',str(d.ROOT/'router-agent.sh')],check=True)
+    assert 'retry' in subprocess.check_output(['sh',str(d.ROOT/'router-agent.sh'),'--help'],text=True)
+
+
+def test_agent_heartbeat(tmp_path):
+    from fastapi.testclient import TestClient
+    from web_dashboard import create_app
+    c=TestClient(create_app(tmp_path/'db','r'*32,{'one':'a'*32,'two':'b'*32}))
+    url='/api/v1/heartbeat/one';assert c.post(url,headers={'Authorization':'Bearer '+'b'*32}).status_code==401
+    assert c.post(url,headers={'Authorization':'Bearer '+'a'*32}).json()['Status']=='stored'
+    assert c.get('/api/v1/agents').status_code==401
+    rows=c.get('/api/v1/agents',auth=('checker','r'*32)).json()['Agents']
+    assert rows[0]['Agent']=='one' and rows[0]['HeartbeatStatus']=='FRESH' and rows[0]['ReportStatus']=='UNKNOWN'
+    assert rows[1]['HeartbeatStatus']=='UNKNOWN'
+
+
+def test_web_schedule_editor(tmp_path):
+    from fastapi.testclient import TestClient
+    from web_dashboard import create_app
+    from scheduler import exclusive
+    path=tmp_path/'schedule.json';db=tmp_path/'db';auth=('checker','r'*32);url='/api/v1/schedule'
+    assert TestClient(create_app(db)).get(url).status_code==404
+    c=TestClient(create_app(db,'r'*32,schedule_file=path,schedule_token='w'*32))
+    assert c.get(url).status_code==401
+    rev=c.get(url,auth=auth).json()['Revision'];jobs=[{'name':'home','domain':'example.com','interval':60}]
+    headers={'X-DNS-Checker-Schedule-Token':'w'*32,'If-Match':rev}
+    assert c.put(url,json=jobs,auth=auth,headers={'If-Match':rev}).status_code==403
+    assert c.put(url,json=jobs,auth=auth,headers={**headers,'Sec-Fetch-Site':'cross-site'}).status_code==403
+    assert c.put(url,json=jobs,auth=auth,headers=headers).status_code==200
+    assert c.put(url,json=jobs,auth=auth,headers=headers).status_code==409
+    new_rev=c.get(url,auth=auth).json()['Revision']
+    with exclusive(path):assert c.put(url,json=jobs,auth=auth,headers={**headers,'If-Match':new_rev}).status_code==409
+    assert c.get('/schedule',auth=auth).status_code==200
+
+
+def test_center_and_ingest_validation(tmp_path):
+    import uuid
+    from fastapi.testclient import TestClient
+    from web_dashboard import create_app
+    from observability import Store
+    from operations_center import overview
+    db=tmp_path/'db';store=Store(db);store.put(report(status='TIMEOUT'))
+    assert overview(store)['Incidents']['OPEN']==1
+    c=TestClient(create_app(db,'r'*32,{'pc':'a'*32}));auth=('checker','r'*32)
+    assert c.get('/api/v1/operations').status_code==401
+    assert c.get('/api/v1/operations',auth=auth).json()['Reports']==1
+    bad=report();bad['Queries'][0]['Records']={'not-an-ip':30}
+    body={'agent':'pc','profile':'direct','id':str(uuid.uuid4()),'report':bad}
+    assert c.post('/api/v1/ingest',json=body,headers={'Authorization':'Bearer '+'a'*32}).status_code==400
+    assert c.post('/api/v1/ingest',json={**body,'report':report()},headers={'Authorization':'Bearer '+'a'*32}).status_code==200
+
+
+def test_router_agent_https_retry(tmp_path):
+    import os,sys,shutil,subprocess,ssl,threading,json
+    from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
+    if sys.platform!='linux' or any(not shutil.which(x) for x in ('jq','curl','openssl','timeout','busybox')):pytest.skip('Нужны Linux, jq, curl, openssl, BusyBox')
+    from observability import Store
+    from collector_validation import validate
+    root=tmp_path/'project';root.mkdir();spool=tmp_path/'spool';tools=tmp_path/'bin';tools.mkdir()
+    for name in ('router-agent.sh','router-report.jq','check-dns-openwrt.sh','config.json'):
+        shutil.copyfile(d.ROOT/name,root/name)
+    (root/'config.local.json').write_text(json.dumps({'Domain':'example.com','Group':'Custom','Server':['192.0.2.53'],'Type':'A','NoPing':True}))
+    mock=tools/'nslookup';mock.write_text('#!/bin/sh\nprintf "Server: 192.0.2.53\\nAddress: 192.0.2.53:53\\nName: example.com\\nAddress: 192.0.2.42\\n"\n');mock.chmod(0o755)
+    cert,key=tmp_path/'cert.pem',tmp_path/'key.pem'
+    subprocess.run(['openssl','req','-x509','-newkey','rsa:2048','-nodes','-days','1','-subj','/CN=localhost','-addext','subjectAltName=DNS:localhost','-keyout',str(key),'-out',str(cert)],check=True,capture_output=True)
+    ctx=ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER);ctx.load_cert_chain(cert,key);store=Store(tmp_path/'db');seen=[];token='a'*32
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self,*a):pass
+        def do_POST(self):
+            if self.headers.get('Authorization')!='Bearer '+token:self.send_error(401);return
+            if self.path.startswith('/api/v1/heartbeat/'):
+                result={'Status':'stored'}
+            else:
+                body=json.loads(self.rfile.read(int(self.headers['Content-Length'])))
+                validate(body['report']);ident=store.put(body['report'],body['agent'],body['profile'],body['id']);seen.append(ident)
+                result={'id':'wrong' if len(seen)==1 else ident,'status':'stored'}
+            raw=json.dumps(result).encode();self.send_response(200);self.send_header('Content-Length',str(len(raw)));self.end_headers();self.wfile.write(raw)
+    with ThreadingHTTPServer(('127.0.0.1',0),Handler) as server:
+        server.socket=ctx.wrap_socket(server.socket,server_side=True);thread=threading.Thread(target=server.serve_forever,daemon=True);thread.start()
+        env={**os.environ,'PATH':str(tools)+os.pathsep+os.environ['PATH'],'DNS_CHECKER_USE_PATH_NSLOOKUP':'1','CURL_CA_BUNDLE':str(cert),'DNS_CHECKER_ROUTER_SPOOL':str(spool),'DNS_CHECKER_AGENT_NAME':'router','DNS_CHECKER_AGENT_TOKEN':token,'DNS_CHECKER_COLLECTOR_URL':f'https://localhost:{server.server_port}','NO_PROXY':'localhost,127.0.0.1','no_proxy':'localhost,127.0.0.1'}
+        try:
+            subprocess.run(['sh',str(root/'router-agent.sh'),'once','example.com'],env=env,check=True,timeout=30,capture_output=True)
+            queued=list(spool.glob('*.json'));assert len(queued)==1 and token not in queued[0].read_text()
+            subprocess.run(['sh',str(root/'router-agent.sh'),'retry'],env=env,check=True,timeout=30,capture_output=True)
+            assert len(seen)==2 and seen[0]==seen[1] and len(store.list())==1 and not list(spool.glob('*.json'))
+        finally:server.shutdown();thread.join(3)

@@ -15,3 +15,12 @@ data
 .env*
 *.pem
 *.key
+
+*.schedule.lock
+.venv-test
+.test-results
+.pytest_cache
+**/.pytest_cache
+results.xml
+browser.xml
+*.patch

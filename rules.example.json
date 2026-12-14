@@ -1,0 +1,6 @@
+[
+  {"name": "dns", "kind": "dns-min-percent", "minimum": 75},
+  {"name": "https-port", "kind": "tcp-open", "port": 443},
+  {"name": "http", "kind": "http-status", "status": 200},
+  {"name": "icmp", "kind": "icmp-positive"}
+]

@@ -1,0 +1,16 @@
+# Пользовательская служба systemd. Проект по умолчанию в ~/dns-checker.
+[Unit]
+Description=DNS Checker — мониторинг DNS по расписанию
+
+[Service]
+Type=simple
+WorkingDirectory=%h/dns-checker
+ExecStart=%h/dns-checker/.venv/bin/python %h/dns-checker/check_dns.py tools schedule %h/dns-checker/data/schedule.json --cycles 0
+Restart=on-failure
+RestartSec=30
+TimeoutStopSec=90
+NoNewPrivileges=true
+UMask=0077
+
+[Install]
+WantedBy=default.target

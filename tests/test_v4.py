@@ -198,7 +198,7 @@ class LocalTLS(unittest.TestCase):
         r=dict(rs[0],DoH=f'https://localhost:{server.server_port}/dns-query')
         self.assertEqual(d.query(c,r,'A','DoH')['Records'],{'192.0.2.45':60}); th.join(5)
 
-@unittest.skipUnless(shutil.which('busybox') and shutil.which('jq') and os.name!='nt','BusyBox and jq needed')
+@unittest.skipUnless(shutil.which('busybox') and shutil.which('jq') and sys.platform=='linux','BusyBox and jq needed')
 class LiteTests(unittest.TestCase):
     def test_busybox_mock_nslookup_and_report(self):
         with tempfile.TemporaryDirectory() as tmp:

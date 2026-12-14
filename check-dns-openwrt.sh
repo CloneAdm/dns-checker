@@ -81,7 +81,9 @@ idx=0
 while :; do
     address=$(json "$catfile" ".Resolvers[$idx].DNS" || :); [ -n "$address" ] || break
     name=$(json "$catfile" ".Resolvers[$idx].Name" || :); g=$(json "$catfile" ".Resolvers[$idx].Group" || :)
+    enabled=$(json "$catfile" ".Resolvers[$idx].Enabled" || :)
     idx=$((idx+1)); [ "$idx" -le 500 ] || fail 'too many resolvers'
+    case "$enabled" in false|0) continue;; esac
     if [ "$group" = All ] || [ "$group" = "$g" ]; then
         case "$address" in SYSTEM) :;; *[!0-9a-fA-F:.]*|'') fail "invalid resolver: $address";; esac
         printf '%s\t%s\t%s\n' "$g" "$address" "$(printf '%s' "$name" | tr '\t\r\n' '   ')" >> "$catalog"

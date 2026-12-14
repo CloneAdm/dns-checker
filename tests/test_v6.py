@@ -201,12 +201,21 @@ def test_profile_history_isolation(tmp_path):
 def test_textual_pilot():
     pytest.importorskip('textual')
     from textual_ui import CheckerApp
-    from textual.widgets import DataTable,Input
+    from textual.widgets import DataTable,Input,Button,Switch,Select
     async def run():
         app=CheckerApp(config('--no-save'),d)
         async with app.run_test(size=(130,45)) as pilot:
             await pilot.pause(); assert app.query_one('#Domain',Input).value=='example.com'
             assert app.query_one('#results',DataTable).columns and len(app.query_one('#results',DataTable).columns)==6
-            await pilot.press('tab'); await pilot.click('#full'); await pilot.pause()
-            assert app.query_one('#Trace').value
+            assert d.VERSION in app.title
+            button=app.query_one('#full',Button)
+            # Pilot.click по умолчанию попадает в угол рамки; нажимаем внутри кнопки.
+            assert await pilot.click('#full',offset=(button.region.width//2,button.region.height//2))
+            await pilot.pause(0.5)
+            assert app.query_one('#Trace',Switch).value
+            assert app.query_one('#Transport',Select).value=='All'
+            assert not app.running and app.query_one('#NoSave',Switch).value
+            app.query_one('#Trace',Switch).value=False
+            button.focus(); await pilot.press('enter'); await pilot.pause()
+            assert app.query_one('#Trace',Switch).value
     asyncio.run(run())

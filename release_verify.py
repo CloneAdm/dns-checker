@@ -1,0 +1,99 @@
+"""Проверка публичного ZIP без распаковки и без выполнения кода из архива."""
+import argparse
+import hashlib
+import io
+import re
+import stat
+import unicodedata
+import zipfile
+from pathlib import Path,PurePosixPath
+
+
+def check_extra(extra):
+    """Отклоняем неоднозначные альтернативные пути в обоих заголовках ZIP."""
+    import struct
+    offset=0
+    while offset<len(extra):
+        if len(extra)-offset<4:raise ValueError('Некорректное extra-поле ZIP')
+        tag,size=struct.unpack_from('<HH',extra,offset);offset+=4
+        if offset+size>len(extra):raise ValueError('Некорректное extra-поле ZIP')
+        if tag==0x7075:raise ValueError('Альтернативное имя пути ZIP запрещено')
+        offset+=size
+
+
+def check_headers(raw,item):
+    import struct
+    check_extra(item.extra)
+    offset=item.header_offset
+    if offset<0 or offset+30>len(raw) or raw[offset:offset+4]!=b'PK\x03\x04':raise ValueError('Некорректный локальный заголовок ZIP')
+    flags,method=struct.unpack_from('<HH',raw,offset+6)
+    if flags & ~0x080e or (method!=zipfile.ZIP_DEFLATED and flags&6):raise ValueError('Неподдерживаемые флаги ZIP')
+    crc,compressed,uncompressed=struct.unpack_from('<III',raw,offset+14)
+    # Малые архивы не нуждаются в ZIP64; при descriptor допустимы нули.
+    if any(a!=b and not (flags&8 and a==0) for a,b in zip((crc,compressed,uncompressed),(item.CRC,item.compress_size,item.file_size))):
+        raise ValueError('Несогласованные CRC или размеры ZIP')
+    n,x=struct.unpack_from('<HH',raw,offset+26)
+    end=offset+30+n+x
+    if end>len(raw) or flags!=item.flag_bits or method!=item.compress_type:raise ValueError('Несогласованные заголовки ZIP')
+    local_name=raw[offset+30:offset+30+n].decode('utf-8' if flags&0x800 else 'cp437')
+    if local_name!=item.orig_filename:raise ValueError('Несогласованное имя ZIP')
+    check_extra(raw[offset+30+n:end])
+
+
+def verify(path,expected=None):
+    path=Path(path)
+    with path.open('rb') as f:raw=f.read(50_000_001)
+    if len(raw)>50_000_000:raise ValueError('Слишком большой архив')
+    digest=hashlib.sha256(raw).hexdigest()
+    if expected is not None and (not isinstance(expected,str) or not re.fullmatch('[0-9a-fA-F]{64}',expected) or digest!=expected.lower()):raise ValueError('SHA256 не совпадает')
+    names=set(); files=set(); directories=set(); spellings={}; total=0
+    with zipfile.ZipFile(io.BytesIO(raw)) as z:
+        infos=z.infolist()
+        if not 1<=len(infos)<=2000:raise ValueError('Некорректное число файлов')
+        for item in infos:
+            if item.compress_type not in (zipfile.ZIP_STORED,zipfile.ZIP_DEFLATED):raise ValueError('Неподдерживаемое сжатие ZIP')
+            check_headers(raw,item)
+            name=item.filename;parts=PurePosixPath(name).parts
+            if item.orig_filename!=name or item.flag_bits & 1:raise ValueError("Недопустимое имя или шифрование ZIP")
+            if not parts or parts[0]!='dns-checker' or any(x in ('..','.') for x in name.split('/')) or '\\' in name or ':' in name or name.startswith('/') or not name.isprintable():raise ValueError('Небезопасный путь ZIP')
+            norm=unicodedata.normalize('NFC',name.rstrip('/')).casefold()
+            # На Windows два разных написания одного родительского каталога
+            # могут сливаться даже при различных конечных именах файлов.
+            for i in range(1,len(parts)+1):
+                actual='/'.join(parts[:i]);key=unicodedata.normalize('NFC',actual).casefold()
+                if key in spellings and spellings[key]!=actual:raise ValueError('Коллизия имени каталога ZIP')
+                spellings[key]=actual
+            parents={unicodedata.normalize('NFC','/'.join(parts[:i])).casefold() for i in range(1,len(parts))}
+            if parents & files or (not item.is_dir() and norm in directories):raise ValueError('Конфликт файла и каталога ZIP')
+            directories.update(parents)
+            (directories if item.is_dir() else files).add(norm)
+            if norm in names:raise ValueError('Повторяющийся путь ZIP')
+            names.add(norm)
+            if any(x.casefold() in ('.git','.venv','.venv-test','.test-results','.tools','data','reports','config.local.json','.env','__pycache__','.pytest_cache','dist','build') or x.casefold().startswith('.env.') for x in parts):raise ValueError('Локальные данные в публичном архиве')
+            if stat.S_IFMT(item.external_attr>>16) not in (0,stat.S_IFREG,stat.S_IFDIR):raise ValueError('Специальный файл в ZIP')
+            if stat.S_IFMT(item.external_attr>>16)==stat.S_IFDIR and not item.is_dir():raise ValueError('Некорректный каталог ZIP')
+            if item.is_dir() and (item.file_size or stat.S_IFMT(item.external_attr>>16)==stat.S_IFREG):raise ValueError('Данные или тип файла в записи каталога ZIP')
+            if item.external_attr & 0x400 or item.external_attr & 0x10 and not item.is_dir():raise ValueError('Недопустимые атрибуты Windows ZIP')
+            if any(x.rstrip(' .')!=x or any(c in '<>"|?*' for c in x) or re.fullmatch(r'(?i)(CON|PRN|AUX|NUL|CONIN\$|CONOUT\$|COM[1-9¹²³]|LPT[1-9¹²³])',x.split('.')[0].rstrip(' ')) for x in parts):raise ValueError('Небезопасное имя Windows')
+            if any(x.lower().endswith(('.pem','.key','.p12','.pfx','.sqlite','.sqlite-wal','.sqlite-shm','.sqlite3','.sqlite3-wal','.sqlite3-shm','.db','.db-wal','.db-shm','.pyc','.schedule.lock')) for x in parts):raise ValueError('Локальный ключ или база в публичном ZIP')
+            if '//' in name:raise ValueError('Неоднозначный путь ZIP')
+            if any(len(x.encode('utf-16-le'))//2>255 or len(x.encode('utf-8'))>255 for x in parts):raise ValueError('Слишком длинный компонент пути ZIP')
+            total+=item.file_size
+            if total>100_000_000:raise ValueError('Превышен размер распакованных файлов')
+        if not {'dns-checker/check_dns.py','dns-checker/pyproject.toml','dns-checker/config.json','dns-checker/README.md'}<={i.filename for i in infos if not i.is_dir()}:raise ValueError('Нет основных файлов')
+        if z.testzip() is not None:raise ValueError('Ошибка CRC ZIP')
+        text=z.read('dns-checker/check_dns.py').decode('utf-8');project=z.read('dns-checker/pyproject.toml').decode('utf-8')
+        versions=re.findall(r"(?m)^VERSION[ \t]*=[ \t]*'([0-9]+\.[0-9]+\.[0-9]+)'[ \t]*\r?$",text)
+        declared=re.findall(r'(?m)^version[ \t]*=[ \t]*"([0-9]+\.[0-9]+\.[0-9]+)"[ \t]*\r?$',project)
+        if len(versions)!=1 or len(declared)!=1 or versions!=declared or not re.fullmatch(r'(?:0|[1-9][0-9]{0,4})\.(?:0|[1-9][0-9]{0,4})\.(?:0|[1-9][0-9]{0,4})',versions[0]):raise ValueError('Несовпадение или неоднозначность версий')
+    return {'Status':'OK','Version':versions[0],'SHA256':digest,'Entries':len(infos),'Bytes':len(raw),'UncompressedBytes':total,'HashVerified':expected is not None}
+
+
+def main():
+    import json
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument('zip',type=Path);p.add_argument('--sha256');a=p.parse_args()
+    try:print(json.dumps(verify(a.zip,a.sha256),ensure_ascii=False,indent=2))
+    except (OSError,ValueError,KeyError,RuntimeError,NotImplementedError,zipfile.BadZipFile) as exc:p.exit(1,str(exc)+'\n')
+
+
+if __name__=='__main__':main()

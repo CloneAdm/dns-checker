@@ -1,0 +1,48 @@
+"""Проверка манифеста накопительных релизов и каждого публичного ZIP."""
+import argparse
+import json
+import hashlib
+import hmac
+import re
+import zipfile
+from pathlib import Path
+from strict_json import loads
+from release_verify import verify
+
+
+def check(manifest,expected=None):
+    manifest=Path(manifest)
+    with manifest.open('rb') as handle:raw=handle.read(1_000_001)
+    if len(raw)>1_000_000:raise ValueError('Манифест слишком большой')
+    digest=hashlib.sha256(raw).hexdigest()
+    if expected is not None and (not isinstance(expected,str) or not re.fullmatch('[0-9a-fA-F]{64}',expected) or not hmac.compare_digest(digest,expected.lower())):raise ValueError('SHA256 манифеста не совпадает')
+    data=loads(raw.decode('utf-8-sig'))
+    rows=data.get('releases') if isinstance(data,dict) else None
+    if not isinstance(rows,list) or not 1<=len(rows)<=100:raise ValueError('Некорректный список релизов')
+    def version(value):
+        if not isinstance(value,str) or not re.fullmatch(r'(?:0|[1-9][0-9]{0,4})\.(?:0|[1-9][0-9]{0,4})\.(?:0|[1-9][0-9]{0,4})',value):raise ValueError('Некорректная версия')
+        return tuple(map(int,value.split('.')))
+    previous=version(data.get('base'));results=[]
+    pending=[]
+    for row in rows:
+        if not isinstance(row,dict):raise ValueError('Некорректная строка манифеста')
+        v=row.get('version');current=version(v)
+        if current<=previous:raise ValueError('Нарушен порядок релизов')
+        archive_name=f'dns-checker-public-v{v}.zip'
+        if row.get('archive')!=archive_name or not isinstance(row.get('sha256'),str) or not re.fullmatch('[0-9a-fA-F]{64}',row['sha256']) or type(row.get('bytes')) is not int or not 1<=row['bytes']<=50_000_000:raise ValueError('Некорректный архив, размер или SHA256')
+        pending.append((v,archive_name,row));previous=current
+    if data.get('latest')!=rows[-1]['version']:raise ValueError('Некорректная последняя версия')
+    for v,archive_name,row in pending:
+        result=verify(manifest.parent/archive_name,row['sha256'])
+        if result['Version']!=v or result['Bytes']!=row['bytes']:raise ValueError('Архив не соответствует манифесту')
+        results.append({'Version':v,'SHA256':result['SHA256']})
+    return {'Status':'OK','Verified':len(results),'ManifestSHA256':digest,'ManifestHashVerified':expected is not None,'Releases':results,'Note':'Проверка структуры и хешей; подлинность требует независимо доверенного манифеста.'}
+
+
+def main():
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument('manifest',type=Path);p.add_argument('--sha256');a=p.parse_args()
+    try:print(json.dumps(check(a.manifest,a.sha256),ensure_ascii=False,indent=2))
+    except (OSError,ValueError,KeyError,RuntimeError,NotImplementedError,zipfile.BadZipFile) as exc:p.exit(1,str(exc)+'\n')
+
+
+if __name__=='__main__':main()
