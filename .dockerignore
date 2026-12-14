@@ -1,7 +1,10 @@
 .git
 .venv
-__pycache__
+**/__pycache__
 reports
 config.local.json
+**/config.local.json
 *.zip
 *.bundle
+**/dns-results-*
+**/openwrt-*.tsv

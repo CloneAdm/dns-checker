@@ -11,18 +11,22 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: astral-sh/setup-uv@v5
         with:
           python-version: ${{ matrix.python }}
-      - run: python -m pip install -r requirements.txt
-      - run: python -m unittest discover -s tests -v
-      - run: python check_dns.py --help
-      - run: python check_dns.py --list --group RU
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y busybox jq openssl iputils-ping
+      - run: uv sync
+      - run: uv run pytest -v
+      - run: uv run python check_dns.py --help
+      - run: uv run python check_dns.py --list --group RU
       - if: runner.os == 'Linux'
         shell: bash
         run: |
           bash -n check-dns.sh
           bash check-dns.sh --version
+          busybox ash -n check-dns-openwrt.sh
+          busybox ash check-dns-openwrt.sh --list --group RU
       - if: runner.os == 'Windows'
         shell: powershell
         run: |
@@ -37,4 +41,11 @@ jobs:
           .\check-dns.ps1 -List -Group Custom -Server '8.8.8.8,1.1.1.1'
       - if: runner.os == 'Windows'
         shell: pwsh
-        run: .\check-dns.ps1 -Help
+        run: |
+          .\check-dns.ps1 -Help
+      - if: runner.os == 'Linux' && matrix.python == '3.13'
+        run: |
+          docker build -t dns-checker:ci .
+          docker run --rm dns-checker:ci --version
+          docker run --rm dns-checker:ci --list --group RU
+          docker compose config -q

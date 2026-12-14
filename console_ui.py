@@ -1,0 +1,80 @@
+"""Rich presentation layer. No network, no dependency on a graphical terminal."""
+import os
+import sys
+from collections import defaultdict
+from contextlib import contextmanager
+
+
+def console(enabled=True):
+    from rich.console import Console
+    return Console(file=sys.stdout, no_color=not enabled or 'NO_COLOR' in os.environ,
+                   highlight=False, markup=False)
+
+
+def style(status):
+    if status in ('OK','OPEN','SAME','MATCH','EXPECTED','GOOD'): return 'green'
+    if status in ('SKIP','UNSUPPORTED','INFO','INCONCLUSIVE'): return 'dim'
+    if status in ('NXDOMAIN','NO_RECORDS','PARTIAL','DIFFERENT','WARN','STATUS_CHANGE','IP_CHANGE'): return 'yellow'
+    return 'red'
+
+
+def menu(cfg, version):
+    from rich.panel import Panel
+    from rich.table import Table
+    from rich.text import Text
+    c=console(cfg['Color'])
+    t=Table(show_header=False, box=None, expand=True)
+    t.add_column('Setting',style='cyan',width=26); t.add_column('Value',overflow='fold')
+    for k,v in [('Domain',cfg['Domain']),('Resolver group / custom',f"{cfg['Group']} / {', '.join(cfg['Server']) or '-'}"),('Records / transport',f"{cfg['Type']} / {cfg['Transport']}"),('Workers / DNS timeout',f"{cfg['Workers']} / {cfg['DnsTimeoutSeconds']} s × {cfg['DnsTries']}"),('ICMP / count / timeout',f"{'OFF' if cfg['NoPing'] else 'ON'} / {cfg['Count']} / {cfg['TimeoutMs']} ms"),('Ports / connect timeout',f"{cfg['Ports']} / {cfg['ConnectTimeoutMs']} ms"),('Authority / interception',f"{cfg['Authoritative']} / {cfg['Interception']}"),('Expected IPs',', '.join(cfg['ExpectedIPs']) or '-'),('History / HTML / save',f"{cfg['History']} / {cfg['Html']} / {not cfg['NoSave']}"),('Watch interval',f"{cfg['WatchIntervalSeconds']} s"),('DNSSEC / colors',f"{cfg['Dnssec']} / {cfg['Color']}")]: t.add_row(k,str(v))
+    c.print(Panel(t,title=f'DNS CHECKER {version}',subtitle='Interactive network diagnostics',border_style='cyan'))
+    m=Table.grid(padding=(0,2),expand=True); m.add_column(ratio=1); m.add_column(ratio=1)
+    for l,r in [('[1] Domain','[2] Resolver group'),('[3] Record type','[4] DNS transport'),('[5] Workers','[6] Toggle ICMP'),('[7] TCP ports','[8] Toggle authority'),('[9] Toggle interception','[C] Custom DNS'),('[T] Timeouts / counts','[E] Expected IPs'),('[O] Report options','[D] Toggle DNSSEC'),('[P] Preset: quick / full / DDNS','[S] Save local config'),('[R] Run diagnostics','[W] Monitor DDNS'),('[L] List resolvers','[Q] Quit')]:
+        m.add_row(Text(l,style='bold cyan' if l.startswith(('[R]','[W]')) else ''),Text(r,style='bold cyan' if r.startswith('[W]') else ''))
+    c.print(m)
+
+
+def assessment(summary, queries, unique, ports, interception, cfg):
+    """Evidence-based assessment; no invented numeric health score."""
+    out=[]
+    def add(level, check, finding, action=''):
+        out.append(dict(Level=level,Check=check,Finding=finding,Action=action))
+    counts=summary['StatusCounts']; total=summary['Queries']; ok=summary['Successful']
+    definitive=sum(counts.get(k,0) for k in ('OK','NXDOMAIN','NO_RECORDS'))
+    add('GOOD' if ok==total and total else 'WARN' if ok else 'FAIL' if definitive else 'INCONCLUSIVE','DNS availability',f'{ok}/{total} positive answers; {definitive} definitive replies', 'Inspect individual errors and record types; NXDOMAIN/NO_RECORDS may be expected.' if ok<total else '')
+    sets=defaultdict(set)
+    for q in queries:
+        if q['Status'] in ('OK','NXDOMAIN','NO_RECORDS'): sets[q['Type']].add((q['Status'],tuple(sorted(q['Records']))))
+    divergent=[k for k,v in sets.items() if len(v)>1]
+    add('WARN' if divergent else 'GOOD' if sets else 'INCONCLUSIVE','DNS agreement', 'Different answer sets: '+', '.join(divergent) if divergent else 'No differing definitive answer sets observed' if sets else 'No definitive answers', 'Compare TTL, authoritative answers and secure transports; CDN and caching can differ.' if divergent else '')
+    if cfg['NoPing']: add('INFO','ICMP','Disabled')
+    else:
+        checked=[r for r in unique if r['Ping'] in ('OK','PARTIAL','FAIL')]; reachable=sum(r['Ping'] in ('OK','PARTIAL') for r in checked)
+        add('GOOD' if checked and reachable==len(checked) and all(r['Ping']=='OK' for r in checked) else 'WARN' if checked else 'INCONCLUSIVE','ICMP',f'{reachable}/{len(checked)} IPs responded; {len(unique)-len(checked)} untested or inconclusive','ICMP may be blocked; check application port if relevant.')
+    if cfg['Ports']:
+        opened=sum(r['Status']=='OPEN' for r in ports)
+        add('GOOD' if ports and opened==len(ports) else 'WARN' if ports else 'INCONCLUSIVE','TCP services',f'{opened}/{len(ports)} TCP connections opened','TCP handshake is not an application health check.')
+    if cfg['Authoritative']: add('WARN' if summary['AuthorityDifferences'] else 'GOOD' if summary['AuthorityStatus']=='OK' else 'INCONCLUSIVE','Authoritative DNS',f"{summary['AuthorityStatus']}; {summary['AuthorityDifferences']} differences",'Authority discovery depends on bootstrap; differences alone are not proof of tampering.')
+    if cfg['Interception']: add('WARN' if interception.get('Signals') else 'INFO' if interception.get('Conclusion')=='NO_POSITIVE_SIGNAL' else 'INCONCLUSIVE','Interception signals',interception.get('Conclusion','INCONCLUSIVE'),'Anomalies are not proof of interception; compare another network.')
+    if cfg['ExpectedIPs']: add('WARN' if summary['ExpectedMismatches'] else 'GOOD' if any(q.get('Expected')=='MATCH' for q in queries) and all(q.get('Expected') in ('MATCH','SKIP') for q in queries) else 'INCONCLUSIVE','Expected IP',f"{summary['ExpectedMismatches']} mismatches")
+    if cfg['History'] or cfg['Watch']: add('WARN' if summary['HistoryChanges'] or summary['MonitorEvents'] else 'INFO','DDNS history',f"{summary['HistoryCompared']} prior queries compared; {summary['HistoryChanges']} differences; {summary['MonitorEvents']} monitor events")
+    return out
+
+
+def show_assessment(rows, enabled):
+    from rich.table import Table
+    from rich.text import Text
+    from rich.panel import Panel
+    c=console(enabled); t=Table(expand=True, show_lines=True)
+    for name in ('Level','Check','Finding','Next step'): t.add_column(name,overflow='fold')
+    for r in rows: t.add_row(Text(r['Level'],style=style(r['Level'])),r['Check'],r['Finding'],r['Action'] or '-')
+    c.print(Panel(t,title='Diagnostic assessment',border_style='cyan'))
+
+
+@contextmanager
+def live(total, enabled):
+    from rich.progress import Progress, SpinnerColumn, BarColumn, TaskProgressColumn, TimeElapsedColumn, MofNCompleteColumn, TextColumn
+    if not (enabled and sys.stdout.isatty() and 'NO_COLOR' not in os.environ and total):
+        yield lambda:None; return
+    with Progress(SpinnerColumn(),TextColumn('Working'),BarColumn(),TaskProgressColumn(),MofNCompleteColumn(),TimeElapsedColumn(),console=console(enabled),transient=True) as p:
+        task=p.add_task('scan',total=total)
+        yield lambda:p.advance(task)

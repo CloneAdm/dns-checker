@@ -247,5 +247,21 @@
   "Dnssec": false,
   "ExpectedIPs": [],
   "ExitOnMismatch": false,
-  "Port": 53
+  "Port": 53,
+  "Authoritative": false,
+  "AuthorityResolver": "1.1.1.1",
+  "AuthorityTransport": "DoH",
+  "AuthorityMaxLabels": 12,
+  "AuthorityMaxNS": 8,
+  "AuthorityMaxIPsPerNS": 2,
+  "AuthorityBudgetSeconds": 45,
+  "AuthorityPort": 53,
+  "AuthorityAllowPrivate": false,
+  "Interception": false,
+  "Watch": false,
+  "WatchIntervalSeconds": 60,
+  "WatchRounds": 0,
+  "ExitOnChange": false,
+  "OpenWrtOutputDir": "/tmp/dns-checker",
+  "TLSCAFile": null
 }

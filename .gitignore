@@ -8,3 +8,9 @@ __pycache__/
 .venv/
 .pytest_cache/
 dns-results-*.html
+openwrt-*.tsv
+*.json.tmp
+
+# local build output
+*.bundle
+*.zip
