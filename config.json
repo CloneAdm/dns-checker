@@ -20,32 +20,44 @@
     {
       "Name": "Yandex Basic 1",
       "DNS": "77.88.8.8",
-      "Group": "RU"
+      "Group": "RU",
+      "DoT": "common.dot.dns.yandex.net",
+      "DoH": "https://common.dot.dns.yandex.net/dns-query"
     },
     {
       "Name": "Yandex Basic 2",
       "DNS": "77.88.8.1",
-      "Group": "RU"
+      "Group": "RU",
+      "DoT": "common.dot.dns.yandex.net",
+      "DoH": "https://common.dot.dns.yandex.net/dns-query"
     },
     {
       "Name": "Yandex Safe 1",
       "DNS": "77.88.8.88",
-      "Group": "RU"
+      "Group": "RU",
+      "DoT": "safe.dot.dns.yandex.net",
+      "DoH": "https://safe.dot.dns.yandex.net/dns-query"
     },
     {
       "Name": "Yandex Safe 2",
       "DNS": "77.88.8.2",
-      "Group": "RU"
+      "Group": "RU",
+      "DoT": "safe.dot.dns.yandex.net",
+      "DoH": "https://safe.dot.dns.yandex.net/dns-query"
     },
     {
       "Name": "Yandex Family 1",
       "DNS": "77.88.8.7",
-      "Group": "RU"
+      "Group": "RU",
+      "DoT": "family.dot.dns.yandex.net",
+      "DoH": "https://family.dot.dns.yandex.net/dns-query"
     },
     {
       "Name": "Yandex Family 2",
       "DNS": "77.88.8.3",
-      "Group": "RU"
+      "Group": "RU",
+      "DoT": "family.dot.dns.yandex.net",
+      "DoH": "https://family.dot.dns.yandex.net/dns-query"
     },
     {
       "Name": "MSK-IX 1",
@@ -135,32 +147,44 @@
     {
       "Name": "Google 1",
       "DNS": "8.8.8.8",
-      "Group": "Global"
+      "Group": "Global",
+      "DoT": "dns.google",
+      "DoH": "https://dns.google/dns-query"
     },
     {
       "Name": "Google 2",
       "DNS": "8.8.4.4",
-      "Group": "Global"
+      "Group": "Global",
+      "DoT": "dns.google",
+      "DoH": "https://dns.google/dns-query"
     },
     {
       "Name": "Cloudflare 1",
       "DNS": "1.1.1.1",
-      "Group": "Global"
+      "Group": "Global",
+      "DoT": "one.one.one.one",
+      "DoH": "https://cloudflare-dns.com/dns-query"
     },
     {
       "Name": "Cloudflare 2",
       "DNS": "1.0.0.1",
-      "Group": "Global"
+      "Group": "Global",
+      "DoT": "one.one.one.one",
+      "DoH": "https://cloudflare-dns.com/dns-query"
     },
     {
       "Name": "Quad9 1",
       "DNS": "9.9.9.9",
-      "Group": "Global"
+      "Group": "Global",
+      "DoT": "dns.quad9.net",
+      "DoH": "https://dns.quad9.net/dns-query"
     },
     {
       "Name": "Quad9 2",
       "DNS": "149.112.112.112",
-      "Group": "Global"
+      "Group": "Global",
+      "DoT": "dns.quad9.net",
+      "DoH": "https://dns.quad9.net/dns-query"
     },
     {
       "Name": "OpenDNS 1",
@@ -212,5 +236,16 @@
       "DNS": "8.26.56.26",
       "Group": "Global"
     }
-  ]
+  ],
+  "Workers": 8,
+  "Transport": "Auto",
+  "Ports": [],
+  "ConnectTimeoutMs": 1500,
+  "History": true,
+  "Html": true,
+  "Color": true,
+  "Dnssec": false,
+  "ExpectedIPs": [],
+  "ExitOnMismatch": false,
+  "Port": 53
 }

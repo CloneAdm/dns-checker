@@ -1,86 +1,112 @@
-# DNS Checker 3.0
+# DNS Checker 3.1
 
-Cross-platform DNS/DDNS and ICMP diagnostics. Compare DNS answers from Russian and international resolvers, measure local query duration, and ping unique returned IP addresses once. No changes to network settings.
+Кроссплатформенная диагностика DNS, DDNS, ICMP и TCP-доступности. 40 DNS-позиций: российские публичные (13), операторские (10), международные (16), системная (1). Не меняет настройки сети. Операторские резолверы могут быть закрыты для чужих абонентов; фильтрующие DNS не эквивалентны нефильтрующим.
 
-## Быстрый старт
+## Установка
 
-**Windows:** Windows PowerShell 5.1 or PowerShell 7 on Windows with the built-in `DnsClient` module.
+Нужен Python 3.10+ и `dnspython[doh]`. Для ICMP в Linux нужен iputils ping. Windows использует .NET Ping через PowerShell, без разбора локализованного вывода. Bash и PowerShell запускают общий Python-движок.
 
-```powershell
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\check-dns.ps1 -Help
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\check-dns.ps1 -Domain example.com -Group RU
-```
-
-**Linux:** Bash, Python 3.8+, BIND `dig`, iputils `ping`. Debian/Ubuntu:
-
-```bash
-sudo apt update && sudo apt install -y python3 dnsutils iputils-ping
-bash check-dns.sh --help
-bash check-dns.sh --domain example.com --group RU
-```
-
-Fedora/RHEL: `sudo dnf install python3 bind-utils iputils`. Arch: `sudo pacman -S python bind iputils`. Ordinary desktop Linux is the intended platform; BusyBox/OpenWrt ping flags may differ.
-
-## Configuration / Настройки
-
-Both implementations read the same `config.json`. To keep personal domains, servers and report paths out of Git, copy it to `config.local.json` (gitignored). If this local file exists, it replaces the entire standard configuration. `-Config` / `--config` selects an explicit alternative. CLI flags override corresponding settings. The local file must contain the full config, not just changed keys.
+Windows (PowerShell):
 
 ```powershell
-Copy-Item .\config.json .\config.local.json
-notepad .\config.local.json
+py -3 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+Set-ExecutionPolicy -Scope Process Bypass
+.\check-dns.ps1 -Help
+.\check-dns.ps1 -Domain example.com -Group RU
 ```
+
+Если Python не установлен: `winget install -e --id Python.Python.3.13` и открыть новый терминал. Старый независимый от Python Windows-скрипт: `check-dns-native.ps1` (функции 3.0, без DoH/DoT и новой истории).
+
+Linux (Debian/Ubuntu):
 
 ```bash
-cp config.json config.local.json
-nano config.local.json
+sudo apt install python3 python3-venv iputils-ping
+python3 -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt
+./check-dns.sh --help
+./check-dns.sh --domain example.com --group RU
 ```
 
-| JSON key | Default | Meaning |
+Fedora: `sudo dnf install python3 iputils`; Arch: `sudo pacman -S python iputils`. Bash сам выбирает `.venv/bin/python`; `DNS_CHECKER_PYTHON` переопределяет интерпретатор. На macOS/BusyBox синтаксис ping может отличаться: поддержка не гарантируется, используйте `--no-ping`.
+
+## Примеры
+
+| Задача | Linux | Windows |
 |---|---|---|
-| Domain | example.com | ASCII hostname (IDN in punycode) |
-| Group | All | All, RU, ISP, Global, System, Custom |
-| Type | A | A / AAAA / Both |
-| Count | 3 | ICMP packets per unique IP (1–20) |
-| TimeoutMs | 1500 | Per-packet ping timeout (100–15000 ms) |
-| DnsTimeoutSeconds | 3 | Linux dig timeout in seconds (1–30) |
-| DnsTries | 1 | Linux dig attempts (1–5) |
-| TcpOnly | false | TCP DNS, otherwise native default with fallback |
-| NoPing | false | Skip ICMP |
-| NoSave | false | Skip report files |
-| OutputDir | reports | Relative to project root, or absolute |
-| Server | [] | Additional resolver addresses (array of strings) |
-| Resolvers | 40 entries | Catalogue of Name, DNS, Group objects; SYSTEM means configured resolver |
-
-Windows uses `Resolve-DnsName -QuickTimeout`; native DNS client controls timeout/retries, so `DnsTimeoutSeconds` and `DnsTries` apply only to Linux. DNS_ms is local wall-clock query duration, not a wire RTT. On Linux `dig -r` ignores ~/.digrc. System mode uses configured DNS only, not hosts-file or mDNS. TCP default fallback is possible.
-
-## Commands / Команды
-
-| Purpose | Windows (PowerShell) | Linux |
-|---|---|---|
-| Help | ` .\check-dns.ps1 -Help` | `./check-dns.sh --help` |
-| List | ` .\check-dns.ps1 -List` | `./check-dns.sh --list` |
-| Russian | ` .\check-dns.ps1 -Group RU` | `./check-dns.sh --group RU` |
-| ISP | ` .\check-dns.ps1 -Group ISP` | `./check-dns.sh --group ISP` |
-| System | ` .\check-dns.ps1 -Group System` | `./check-dns.sh --group System` |
-| IPv4 + IPv6 | ` .\check-dns.ps1 -Type Both` | `./check-dns.sh --type Both` |
-| Custom | ` .\check-dns.ps1 -Group Custom -Server '192.168.1.1,8.8.8.8'` | `./check-dns.sh --group Custom --server 192.168.1.1,8.8.8.8` |
-| TCP only | ` .\check-dns.ps1 -TcpOnly` | `./check-dns.sh --tcp-only` |
-| DNS only | ` .\check-dns.ps1 -NoPing -NoSave` | `./check-dns.sh --no-ping --no-save` |
-| Ping count | ` .\check-dns.ps1 -Count 5 -TimeoutMs 3000` | `./check-dns.sh --count 5 --timeout-ms 3000` |
-
-Windows commands assume execution is allowed for the current process (`Set-ExecutionPolicy -Scope Process Bypass`); Linux commands can also use `bash check-dns.sh`.
-
-## Results
-
-Live progress, colored statuses, DNS answers with TTL/CNAME, unique IP comparison, ping loss and average RTT, top 10 successful queries. TXT, CSV and JSON reports share the same logical schema. Reports are ignored under the default folder; do not commit reports stored elsewhere. Linux supports `NO_COLOR=1`.
-
-DNS replies are not proof that a resolver was reached directly: intermediaries can intercept plain DNS. ISP resolvers may be restricted to subscribers. The server catalogue is inherited from version 2.0, not a guarantee of availability; filtered services can legitimately return different answers. No live verification of each resolver is included. ICMP failure does not prove a service is down; no port checks are performed. DNS queries are sequential; offline resolvers can make a run slow. Reports can contain private hostnames and IPs.
-
-## Tests
+| Список | `--list` | `-List` |
+| IPv4 и IPv6 | `--type Both` | `-Type Both` |
+| 8 потоков | `--workers 8` | `-Workers 8` |
+| Все транспорты | `--transport All` | `-Transport All` |
+| Только TCP | `--tcp-only` | `-TcpOnly` |
+| Свой DNS | `--group Custom --server 192.168.1.1` | `-Group Custom -Server '192.168.1.1'` |
+| Порты | `--ports 443,80` | `-Ports '443,80'` |
+| Ожидаемый IP | `--expected-ip 192.0.2.10 --exit-on-mismatch` | `-ExpectedIP '192.0.2.10' -ExitOnMismatch` |
+| DNSSEC-флаг | `--dnssec` | `-Dnssec` |
+| Другой конфиг | `--config ./other.json` | `-Config .\other.json` |
+| Без отчёта | `--no-save` | `-NoSave` |
+| Без истории | `--no-history` | `-NoHistory` |
 
 ```bash
-python3 -m unittest discover -s tests -v
-bash -n check-dns.sh
+./check-dns.sh example.com --group Global --transport All --type Both --workers 8 --no-ping
+./check-dns.sh example.com --group Custom --server 8.8.8.8,1.1.1.1 --ports 443 --count 3
 ```
 
-Tests use mocked DNS and ping replies (no Internet required). GitHub Actions also runs Windows parser/help/list checks. Live network tests are intentionally manual. A finished scan returns exit status 0 even if individual queries failed; inspect the report for outcomes.
+```powershell
+.\check-dns.ps1 example.com -Group Global -Transport All -Type Both -Workers 8 -NoPing
+.\check-dns.ps1 example.com -Group Custom -Server '8.8.8.8,1.1.1.1' -Ports '443' -Count 3
+```
+
+## Конфигурация
+
+Приоритет: `config.json` → `config.local.json` (или явно выбранный `--config`) → CLI. JSON-объекты объединяются по верхнему уровню; массивы заменяются целиком. Для личного домена достаточно создать **неотслеживаемый** `config.local.json`:
+
+```json
+{"Domain":"example.com", "Group":"Global", "Transport":"All", "Workers":8, "Ports":[443]}
+```
+
+| Поле | Назначение |
+|---|---|
+| Domain, Group, Type | домен (IDN автоматически в punycode), группа, A/AAAA/Both |
+| Resolvers, Server | каталог и дополнительные IP |
+| Transport | Auto (UDP с TCP fallback), UDP (без fallback), TCP, DoH, DoT, All |
+| Count, TimeoutMs | количество ICMP (1–20), тайм-аут в мс |
+| DnsTimeoutSeconds, DnsTries | тайм-аут DNS на попытку (1–30 с), попытки (1–5) |
+| Workers | 1–32 рабочих потока; 1 для последовательных замеров |
+| Ports, ConnectTimeoutMs | до 20 TCP-портов, по умолчанию пусто; тайм-аут TCP |
+| ExpectedIPs, ExitOnMismatch | ожидаемое точное множество IP по семейству, код 3 при расхождении |
+| Dnssec | запрос DO/чтение AD; НЕ локальная DNSSEC-валидация |
+| History, Html, Color | история, HTML, цветной вывод |
+| OutputDir, NoSave, NoPing | путь отчётов относительно проекта, отключение записи/ICMP |
+| Port, TcpOnly | порт обычного DNS; устаревший флаг TCP (поддерживается) |
+
+В `Resolvers` можно указать `Name`, `DNS`, `Group`, необязательные `DoH` (HTTPS URL), `DoT` (имя сертификата), `Port` (обычный DNS) и `DoTPort` (по умолчанию 853). Список публичных IP унаследован из 3.0, доступность всех серверов не подтверждена. Шифрованные endpoints добавлены для Яндекс, Google, Cloudflare и Quad9; для других серверов их нужно указать вручную. DoH выполняет HTTPS с заданным bootstrap IP; DoT использует проверяемое имя TLS. Проверка сертификата не отключается. Источники: [Яндекс](https://dns.yandex.ru/), [Google](https://developers.google.com/speed/public-dns/docs/secure-transports), [Cloudflare](https://developers.cloudflare.com/1.1.1.1/encryption/), [Quad9](https://quad9.net/service/service-addresses-and-features/).
+
+В режиме All неподдерживаемые шифрованные транспорты не создают лишних запросов. При явно выбранном DoH/DoT неподдерживаемый сервер получает `UNSUPPORTED`. System считывает DNS-серверы из системной конфигурации через dnspython; не воспроизводит Windows NRPT, hosts-файл, локальный кэш или все правила split-DNS. Режим Auto показывает фактически использованный UDP/TCP.
+
+## Отчёты и диагностика
+
+TXT, CSV (одна строка на IP/запрос), JSON (структурированный), HTML (автономный, без внешних ресурсов). IP пингуется один раз серией Count запросов; TCP-порты проверяются только при явном указании. История сравнивает DNS-статус и набор IP с последним совместимым отчётом для каждого DNS/типа/транспорта по тому же домену; TTL не сравнивается. Отчёты 3.0 без поля Records пропускаются.
+
+Различия UDP/TCP и защищённого DNS одного резолвера — повод проверить перехват, но **не доказательство**. Кэш, CDN, география, фильтры и разные backend'ы тоже дают отличия. TIMEOUT и FAIL не означают, что домен или сервис недоступен. TCP OPEN означает лишь успешный handshake, не работоспособность приложения. Замер DNS_ms — общее время операции, включая повторные попытки, а не чистый RTT. Для бенчмарка используйте Workers=1 и несколько запусков.
+
+Коды выхода: 0 — хотя бы один запрос вернул IP; 1 — ни одного успешного ответа с IP; 2 — конфигурация/зависимости/отчёт; 3 — подтверждённое отличие от ExpectedIPs при ExitOnMismatch; 130 — прерывание. Ошибка одного DNS не останавливает остальные.
+
+## Docker
+
+```bash
+docker build -t dns-checker:3.1.0 .
+docker run --rm dns-checker:3.1.0 example.com --group Global --no-ping --no-save
+mkdir -p reports
+docker run --rm -v "$PWD/reports:/app/reports" dns-checker:3.1.0 example.com --group RU --no-ping
+```
+
+Контейнер использует собственную сетевую конфигурацию, не обязательно совпадающую с хостом. Dockerfile подготовлен, локально образ не собирался.
+
+## Tests / Git
+
+```bash
+python -m unittest discover -s tests -v
+```
+
+GitHub Actions: Windows/Linux, Python 3.10/3.13, тесты и проверка команд запуска. Реальные публичные DNS не используются в unit-тестах. Никогда не публикуйте личную конфигурацию или отчёты: они могут содержать адрес вашего устройства. `.gitignore` и `.dockerignore` защищают стандартные пути; при нестандартной папке отчётов добавьте её в исключения самостоятельно. Лицензия пока не выбрана.

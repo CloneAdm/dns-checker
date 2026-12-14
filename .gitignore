@@ -5,3 +5,6 @@ dns-results-*.csv
 dns-results-*.json
 __pycache__/
 *.pyc
+.venv/
+.pytest_cache/
+dns-results-*.html

@@ -1,182 +1,346 @@
 #!/usr/bin/env python3
-"""Linux DNS/DDNS checker. Uses dig and iputils ping; config is JSON."""
+"""Cross-platform DNS, DDNS and connectivity diagnostics."""
 import argparse
+import base64
 import collections
+import concurrent.futures as futures
 import csv
 import datetime as dt
+import html
 import ipaddress
 import json
 import os
 from pathlib import Path
 import re
 import shutil
+import socket
 import subprocess
 import sys
 import time
+from urllib.parse import urlsplit
 
 ROOT = Path(__file__).resolve().parent
+VERSION = '3.1.0'
 GROUPS = ('All', 'RU', 'Global', 'ISP', 'System', 'Custom')
-FIELDS = ('Group','Provider','DNS','Type','IP','TTL','Status','DNS_ms','CNAME',
-          'Ping','RTT_ms','Loss_pct','Received','PingDetail','Error','ErrorId')
-COLORS = {'OK': '32', 'PARTIAL': '33', 'SKIP': '90', 'NO_RECORDS': '33', 'NXDOMAIN': '33'}
+TRANSPORTS = ('Auto', 'UDP', 'TCP', 'DoH', 'DoT', 'All')
+TYPES = ('A', 'AAAA', 'Both')
+DEFAULTS = dict(DnsTimeoutSeconds=3, DnsTries=1, Workers=8, Transport='Auto', Ports=[], ConnectTimeoutMs=1500, History=True, Html=True, Color=True, Dnssec=False, ExpectedIPs=[], ExitOnMismatch=False, Port=53)
+COLORS = {'OK':'32','PARTIAL':'33','SKIP':'90','NO_RECORDS':'33','NXDOMAIN':'33','UNSUPPORTED':'90','DIFFERENT':'33','CHANGED':'33','SAME':'32','MATCH':'32'}
+COLOR = True
 
-def color(text, code):
-    return f'\033[{code}m{text}\033[0m' if sys.stdout.isatty() and 'NO_COLOR' not in os.environ else text
+def paint(text, status):
+    return f'\033[{COLORS.get(status,"31")}m{text}\033[0m' if COLOR and sys.stdout.isatty() and 'NO_COLOR' not in os.environ else text
 
 def section(title):
-    print('\n' + color('=' * 72 + '\n  ' + title + '\n' + '=' * 72, '36'), flush=True)
+    print('\n'+'='*76+'\n  '+title+'\n'+'='*76, flush=True)
 
-def progress(i, n):
-    fill = 20 * i // n
-    return f"[{'#'*fill}{'.'*(20-fill)}] {i:2}/{n:<2}"
+def progress(i,n):
+    filled=20*i//max(n,1)
+    return f"[{'#'*filled}{'.'*(20-filled)}] {i:3}/{n:<3}"
+
+def ip(value):
+    return str(ipaddress.ip_address(value))
+
+def split(items):
+    if isinstance(items,str): items=[items]
+    return [part.strip() for entry in items for part in str(entry).split(',') if part.strip()]
 
 def parse_args(argv=None):
-    p = argparse.ArgumentParser(description=__doc__, epilog='CLI options override JSON settings. Relative report paths are relative to the project.')
-    p.add_argument('hostname', nargs='?', help='hostname (alternative to --domain)')
-    p.add_argument('--config', type=Path, help='config.local.json if present, otherwise config.json')
-    p.add_argument('--domain')
-    p.add_argument('--group', choices=GROUPS)
-    p.add_argument('--type', choices=('A','AAAA','Both'))
-    p.add_argument('--server', action='append', help='additional IP(s), comma-separated; repeatable')
-    p.add_argument('--count', type=int, help='ICMP requests per unique IP')
-    p.add_argument('--timeout-ms', type=int, help='ICMP timeout per request')
-    p.add_argument('--dns-timeout', type=int, help='dig timeout in seconds (Linux only)')
-    p.add_argument('--dns-tries', type=int, help='dig attempts (Linux only)')
-    for flag, dest in [('tcp-only','TcpOnly'),('no-ping','NoPing'),('no-save','NoSave')]:
-        p.add_argument('--'+flag, dest=dest, action='store_true', default=None)
-    p.add_argument('--output-dir')
-    p.add_argument('--list', action='store_true', help='list selected resolvers, without network requests')
-    a = p.parse_args(argv)
-    path = a.config or (ROOT/'config.local.json' if (ROOT/'config.local.json').exists() else ROOT/'config.json')
+    p=argparse.ArgumentParser(description=__doc__, epilog='CLI overrides config.local.json (if present), then config.json. --config selects an alternative overlay. Reports are relative to the project directory.')
+    p.add_argument('hostname',nargs='?'); p.add_argument('--version',action='version',version=VERSION)
+    p.add_argument('--config',type=Path); p.add_argument('--domain'); p.add_argument('--group',choices=GROUPS); p.add_argument('--type',choices=TYPES)
+    p.add_argument('--transport',choices=TRANSPORTS); p.add_argument('--server',action='append',help='DNS IP(s), comma-separated; repeatable')
+    for flag in ('count','timeout-ms','dns-timeout','dns-tries','workers','connect-timeout-ms'):
+        p.add_argument('--'+flag,type=int)
+    p.add_argument('--ports',action='append',help='TCP ports to test on returned IPs, e.g. 443,80; opt-in')
+    p.add_argument('--expected-ip',action='append',help='expected IP set, comma-separated; per address family')
+    p.add_argument('--output-dir'); p.add_argument('--list',action='store_true')
+    for flag in ('tcp-only','no-ping','no-save','no-history','no-html','no-color','dnssec','exit-on-mismatch'):
+        p.add_argument('--'+flag,action='store_true',default=None)
+    a=p.parse_args(argv)
     try:
-        cfg = json.loads(path.read_text(encoding='utf-8-sig'))
-        for name,key in [('domain','Domain'),('group','Group'),('type','Type'),('server','Server'),('count','Count'),('timeout_ms','TimeoutMs'),('dns_timeout','DnsTimeoutSeconds'),('dns_tries','DnsTries'),('output_dir','OutputDir'),('TcpOnly','TcpOnly'),('NoPing','NoPing'),('NoSave','NoSave')]:
-            value = getattr(a,name)
-            if value is not None: cfg[key] = value
-        if a.hostname and a.domain: raise ValueError('use hostname or --domain, not both')
-        if a.hostname: cfg['Domain'] = a.hostname
-        if cfg['Group'] not in GROUPS or cfg['Type'] not in ('A','AAAA','Both'): raise ValueError('invalid Group or Type')
-        for key,lo,hi in [('Count',1,20),('TimeoutMs',100,15000),('DnsTimeoutSeconds',1,30),('DnsTries',1,5)]:
-            if type(cfg[key]) is not int or not lo <= cfg[key] <= hi: raise ValueError(f'{key} must be integer {lo}..{hi}')
-        for key in ('TcpOnly','NoPing','NoSave'):
-            if type(cfg[key]) is not bool: raise ValueError(f'{key} must be boolean')
-        domain = cfg['Domain'].strip().rstrip('.')
-        if len(domain)>253 or not all(re.fullmatch(r'[A-Za-z0-9_](?:[A-Za-z0-9_-]{0,61}[A-Za-z0-9_])?', x) for x in domain.split('.')): raise ValueError('invalid hostname (use ASCII/punycode, no URL)')
-        cfg['Domain'] = domain
-        if not cfg['OutputDir']: raise ValueError('empty OutputDir')
-        chosen=[]
-        for r in cfg['Resolvers']:
-            if not r['Name'] or r['Group'] not in GROUPS[1:]: raise ValueError('invalid resolver entry')
-            if r['DNS'] != 'SYSTEM': ipaddress.ip_address(r['DNS'])
-            if cfg['Group']=='All' or r['Group']==cfg['Group']: chosen.append(r)
-        for item in cfg['Server']:
-            for raw in item.split(','):
-                ip = str(ipaddress.ip_address(raw.strip()))
-                if not any(r['DNS']==ip for r in chosen): chosen.append(dict(Name='Custom '+ip,DNS=ip,Group='Custom'))
-        if not chosen: raise ValueError('no resolvers selected; use --server for Custom')
+        cfg={**DEFAULTS,**json.loads((ROOT/'config.json').read_text(encoding='utf-8-sig'))}
+        overlay=a.config or ROOT/'config.local.json'
+        if a.config or overlay.exists(): cfg.update(json.loads(overlay.read_text(encoding='utf-8-sig')))
+        keys={'domain':'Domain','group':'Group','type':'Type','transport':'Transport','server':'Server','count':'Count','timeout_ms':'TimeoutMs','dns_timeout':'DnsTimeoutSeconds','dns_tries':'DnsTries','workers':'Workers','connect_timeout_ms':'ConnectTimeoutMs','ports':'Ports','expected_ip':'ExpectedIPs','output_dir':'OutputDir','tcp_only':'TcpOnly','no_ping':'NoPing','no_save':'NoSave','dnssec':'Dnssec','exit_on_mismatch':'ExitOnMismatch'}
+        for arg,key in keys.items():
+            val=getattr(a,arg)
+            if val is not None: cfg[key]=val
+        for arg,key in [('no_history','History'),('no_html','Html'),('no_color','Color')]:
+            if getattr(a,arg): cfg[key]=False
+        if a.hostname and a.domain: raise ValueError('use positional hostname or --domain, not both')
+        if a.hostname: cfg['Domain']=a.hostname
+        if a.transport and a.tcp_only: raise ValueError('--tcp-only conflicts with --transport')
+        if a.transport: cfg['TcpOnly']=False
+        if cfg['TcpOnly']: cfg['Transport']='TCP'
+        if cfg['Group'] not in GROUPS or cfg['Type'] not in TYPES or cfg['Transport'] not in TRANSPORTS: raise ValueError('invalid Group, Type or Transport')
+        for key,lo,hi in [('Count',1,20),('TimeoutMs',100,15000),('DnsTimeoutSeconds',1,30),('DnsTries',1,5),('Workers',1,32),('ConnectTimeoutMs',100,15000),('Port',1,65535)]:
+            if type(cfg[key]) is not int or not lo<=cfg[key]<=hi: raise ValueError(f'{key}: integer {lo}..{hi} required')
+        for key in ('TcpOnly','NoPing','NoSave','History','Html','Color','Dnssec','ExitOnMismatch'):
+            if type(cfg[key]) is not bool: raise ValueError(f'{key}: boolean required')
+        domain=cfg['Domain'].strip().rstrip('.').encode('idna').decode('ascii').lower()
+        if len(domain)>253 or not all(re.fullmatch(r'[a-z0-9_](?:[a-z0-9_-]{0,61}[a-z0-9_])?',x) for x in domain.split('.')): raise ValueError('invalid hostname; use a domain, not URL')
+        cfg['Domain']=domain
+        if not isinstance(cfg['OutputDir'],str) or not cfg['OutputDir'].strip(): raise ValueError('invalid OutputDir')
+        cfg['Ports']=list(dict.fromkeys(int(x) for x in split(cfg['Ports'])))
+        if any(not 1<=x<=65535 for x in cfg['Ports']) or len(cfg['Ports'])>20: raise ValueError('maximum 20 TCP ports, range 1..65535')
+        cfg['ExpectedIPs']=sorted(set(ip(x) for x in split(cfg['ExpectedIPs'])))
+        chosen=[]; seen=set()
+        for entry in cfg['Resolvers']:
+            r=dict(entry)
+            if not isinstance(r['Name'],str) or not r['Name'].strip() or r['Group'] not in GROUPS[1:]: raise ValueError('invalid resolver entry')
+            if r['DNS']!='SYSTEM': r['DNS']=ip(r['DNS'])
+            for key in ('Port','DoTPort'):
+                if key in r and (type(r[key]) is not int or not 1<=r[key]<=65535): raise ValueError(f'invalid {key}')
+            if r.get('DoH'):
+                u=urlsplit(r['DoH'])
+                if u.scheme!='https' or not u.hostname or u.username or u.password or u.fragment: raise ValueError('DoH requires an HTTPS URL without credentials or fragment')
+            if r.get('DoT') and (not isinstance(r['DoT'],str) or '/' in r['DoT']): raise ValueError('invalid DoT hostname')
+            ident=(r['DNS'],r.get('Port',cfg['Port']),r.get('DoH'),r.get('DoT'),r.get('DoTPort',853))
+            if (cfg['Group']=='All' or cfg['Group']==r['Group']) and ident not in seen: chosen.append(r); seen.add(ident)
+        for raw in split(cfg['Server']):
+            address=ip(raw)
+            if not any(r['DNS']==address for r in chosen):
+                # Reuse known encrypted endpoints even for a custom selection.
+                known=next((r for r in cfg['Resolvers'] if r['DNS']==address),None)
+                chosen.append({**(known or dict(Name='Custom '+address,DNS=address)), 'Group':'Custom'})
+        if not chosen: raise ValueError('no resolvers selected')
         return cfg,chosen,a.list
-    except (OSError,ValueError,KeyError,TypeError,AttributeError) as e: p.error(str(e))
+    except (OSError,ValueError,TypeError,KeyError,AttributeError,UnicodeError) as e: p.error(str(e))
 
-def run(args, timeout):
-    return subprocess.run(args, capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=timeout, env={**os.environ,'LC_ALL':'C'})
+def load_dns():
+    import dns.message, dns.query, dns.resolver, dns.rcode, dns.flags, dns.rdatatype, dns.exception
+    return dns
 
-def parse_dig(text, kind):
-    match = re.search(r'\bstatus:\s*([A-Z0-9]+)',text)
-    status = match.group(1) if match else 'ERROR'
-    records, aliases = {}, []
-    in_answer=False
-    for line in text.splitlines():
-        if line.startswith(';; ANSWER SECTION:'): in_answer=True; continue
-        if line.startswith(';;') or not line.strip(): in_answer=False; continue
-        if not in_answer: continue
-        parts=line.split()
-        if len(parts)<5 or parts[2]!='IN': continue
-        if parts[3]=='CNAME': aliases.append(parts[4]); continue
-        if parts[3]!=kind: continue
-        try: records[str(ipaddress.ip_address(parts[4]))]=int(parts[1])
-        except ValueError: continue
-    if status=='NOERROR': status='OK' if records else 'NO_RECORDS'
-    return status, records, ' -> '.join(aliases)
+def jobs_for(cfg,servers):
+    kinds=('A','AAAA') if cfg['Type']=='Both' else (cfg['Type'],)
+    for r in servers:
+        transports=('UDP','TCP','DoH','DoT') if cfg['Transport']=='All' else (cfg['Transport'],)
+        for kind in kinds:
+            for transport in transports:
+                if cfg['Transport']=='All' and transport in ('DoH','DoT') and not r.get(transport): continue
+                yield r,kind,transport
 
-def query(cfg,r,kind):
-    start=time.monotonic(); records={}; aliases=''; detail=''
-    args=['dig','-r']+(['@'+r['DNS']] if r['DNS']!='SYSTEM' else [])+[cfg['Domain']+'.',kind,'+noall','+comments','+answer',f"+time={cfg['DnsTimeoutSeconds']}",f"+tries={cfg['DnsTries']}"]
-    if cfg['TcpOnly']: args+=['+tcp']
+def extract_response(dns, response, kind, domain):
+    code=dns.rcode.to_text(response.rcode()); records={}; aliases=[]
+    # Follow only the queried name and CNAME chain, not unrelated answer RRs.
+    name=dns.name.from_text(domain+'.'); visited=set()
+    while name not in visited:
+        visited.add(name)
+        for rr in response.answer:
+            if rr.name==name and rr.rdtype==dns.rdatatype.from_text(kind):
+                for item in rr: records[ip(item.address)]=rr.ttl
+        alias=next((rr for rr in response.answer if rr.name==name and rr.rdtype==dns.rdatatype.CNAME),None)
+        if not alias or not len(alias): break
+        name=alias[0].target; aliases.append(name.to_text())
+    if code!='NOERROR': records={}
+    status=('OK' if records else 'NO_RECORDS') if code=='NOERROR' else code
+    if response.flags & dns.flags.TC: status='TRUNCATED'; records={}
+    return status,records,aliases
+
+def exchange(dns,q,r,transport,timeout,cfg):
+    addresses=[r['DNS']]
+    if r['DNS']=='SYSTEM':
+        addresses=[str(x) for x in dns.resolver.Resolver().nameservers]
+        if not addresses: raise ValueError('no configured system DNS servers')
+    last=None
+    deadline=time.monotonic()+timeout
+    for address in addresses:
+        remaining=deadline-time.monotonic()
+        if remaining<=0: break
+        try:
+            port=r.get('Port',cfg['Port'])
+            if transport=='Auto':
+                response,fallback=dns.query.udp_with_fallback(q,address,timeout=remaining,port=port)
+                return response,address,'TCP' if fallback else 'UDP'
+            if transport=='UDP': response=dns.query.udp(q,address,timeout=remaining,port=port)
+            elif transport=='TCP': response=dns.query.tcp(q,address,timeout=remaining,port=port)
+            elif transport=='DoT': response=dns.query.tls(q,address,timeout=remaining,port=r.get('DoTPort',853),server_hostname=r['DoT'],verify=True)
+            else: response=dns.query.https(q,r['DoH'],timeout=remaining,bootstrap_address=address,verify=True)
+            return response,address,transport
+        except Exception as e: last=e
+    if last: raise last
+    raise TimeoutError('DNS deadline exceeded')
+
+def query(cfg,r,kind,transport):
+    dns=load_dns(); start=time.monotonic(); records={}; aliases=[]; actual=transport; endpoint=r['DNS']; error=''; ad=None; attempts=0
+    if transport in ('DoH','DoT') and (not r.get(transport) or r['DNS']=='SYSTEM'):
+        status='UNSUPPORTED'
+    else:
+        q=dns.message.make_query(cfg['Domain']+'.',kind,want_dnssec=cfg['Dnssec']); status='ERROR'
+        for attempts in range(1,cfg['DnsTries']+1):
+            try:
+                response,endpoint,actual=exchange(dns,q,r,transport,cfg['DnsTimeoutSeconds'],cfg)
+                if not q.is_response(response): raise ValueError('DNS response does not match query')
+                status,records,aliases=extract_response(dns,response,kind,cfg['Domain']); ad=bool(response.flags & dns.flags.AD); error=''; break
+            except (dns.exception.Timeout,TimeoutError,socket.timeout) as e: status='TIMEOUT'; error=str(e)
+            except Exception as e:
+                status='ERROR'; error=f'{type(e).__name__}: {e}'[:500]
+    return dict(Group=r['Group'],Provider=r['Name'],DNS=r['DNS'],Endpoint=endpoint,Type=kind,Transport=transport,ActualTransport=actual,Status=status,DNS_ms=round((time.monotonic()-start)*1000,1),Records=records,CNAME=aliases,AD=ad,Attempts=attempts,Error=error)
+
+def ping_ip(cfg,address):
+    n=cfg['Count']; timeout=cfg['TimeoutMs']/1000; durations=[]; details=[]
+    if os.name!='nt' and not shutil.which('ping'): return dict(Ping='UNAVAILABLE',Received=0,Sent=0,RTT_ms=None,Loss_pct=None,PingDetail='ping executable not found')
+    if os.name=='nt':
+        # .NET Ping avoids parsing localized Windows ping output (including IPv6).
+        script = r"""$ErrorActionPreference='Stop'; $p=New-Object System.Net.NetworkInformation.Ping; $out=@(); try { for($i=0;$i -lt [int]$env:DC_COUNT;$i++){ try { $r=$p.Send($env:DC_IP,[int]$env:DC_TIMEOUT); $out+=@{Status=$r.Status.ToString(); RTT=$r.RoundtripTime} } catch { $out+=@{Status='Error'; RTT=0} } } } finally { $p.Dispose() }; ConvertTo-Json -InputObject @($out) -Compress"""
+        try:
+            exe=shutil.which('powershell.exe') or shutil.which('pwsh.exe')
+            if not exe: raise OSError('PowerShell not found')
+            proc=subprocess.run([exe,'-NoProfile','-NonInteractive','-EncodedCommand',base64.b64encode(script.encode('utf-16-le')).decode('ascii')],capture_output=True,timeout=n*timeout+15,env={**os.environ,'DC_COUNT':str(n),'DC_IP':address,'DC_TIMEOUT':str(cfg['TimeoutMs'])},check=True)
+            replies=json.loads(proc.stdout.decode('utf-8-sig'))
+            durations=[r['RTT'] for r in replies if r['Status']=='Success']; received=len(durations)
+            status='OK' if received==n else 'PARTIAL' if received else 'ERROR' if any(r['Status']=='Error' for r in replies) else 'FAIL'
+            return dict(Ping=status,Received=received,Sent=len(replies),RTT_ms=round(sum(durations)/received,1) if received else None,Loss_pct=round(100*(n-received)/n,1) if status!='ERROR' else None,PingDetail=', '.join(r['Status'] for r in replies))
+        except (OSError,ValueError,subprocess.SubprocessError) as e:
+            return dict(Ping='ERROR',Received=0,Sent=0,RTT_ms=None,Loss_pct=None,PingDetail=str(e))
+    # Linux iputils output is parsed under LC_ALL=C.
+    for _ in range(n):
+        args=['ping','-n','-c','1','-W',str(timeout),'-6' if ':' in address else '-4',address]
+        try:
+            proc=subprocess.run(args,capture_output=True,timeout=timeout+3,env={**os.environ,'LC_ALL':'C'})
+            out=proc.stdout.decode(errors='replace')+'\n'+proc.stderr.decode(errors='replace')
+            # Parse echo reply, not an ICMP error.
+            match=re.search(r'(?:time|время)\s*([=<])\s*(\d+(?:[.,]\d+)?)\s*(?:ms|мс)',out,re.I)
+            if proc.returncode==0 and match:
+                durations.append(float(match[2].replace(',','.')) if match and match[1]=='=' else (0.5 if match else None))
+            elif proc.returncode not in (0,1): details.append(out.strip()[-250:] or f'exit {proc.returncode}')
+        except subprocess.TimeoutExpired: continue
+        except OSError as e: details.append(str(e)); break
+    received=len(durations); valid=[x for x in durations if x is not None]
+    status='OK' if received==n else 'PARTIAL' if received else 'ERROR' if details else 'FAIL'
+    return dict(Ping=status,Received=received,Sent=n,RTT_ms=round(sum(valid)/len(valid),1) if valid else None,Loss_pct=round(100*(n-received)/n,1) if status!='ERROR' else None,PingDetail='; '.join(details)[:500])
+
+def tcp_check(cfg,address,port):
+    start=time.monotonic()
     try:
-        proc=run(args, cfg['DnsTimeoutSeconds']*cfg['DnsTries']*3+5)
-        status,records,aliases=parse_dig(proc.stdout,kind)
-        if status=='ERROR' and re.search(r'timed out|timeout',proc.stdout+proc.stderr,re.I): status='TIMEOUT'
-        if status!='OK': detail=(proc.stderr.strip() or proc.stdout.strip() or status)[:2000]
-    except subprocess.TimeoutExpired: status='TIMEOUT'; detail='dig process deadline exceeded'
-    except OSError as e: status='ERROR'; detail=str(e)
-    base=dict(Group=r['Group'],Provider=r['Name'],DNS=r['DNS'],Type=kind,Status=status,DNS_ms=round((time.monotonic()-start)*1000,1),CNAME=aliases,Error=detail,ErrorId='')
-    q=dict(base,IPs=', '.join(records))
-    rows=[dict(base,IP=ip,TTL=ttl,Ping='SKIP',RTT_ms=None,Loss_pct=None,Received=None,PingDetail='') for ip,ttl in (records.items() if records else [(None,None)])]
-    return q,rows
+        with socket.create_connection((address,port),timeout=cfg['ConnectTimeoutMs']/1000): pass
+        status='OPEN'; error=''
+    except ConnectionRefusedError: status='REFUSED'; error='connection refused'
+    except TimeoutError: status='TIMEOUT'; error='connection timed out'
+    except OSError as e: status='ERROR'; error=str(e)
+    return dict(IP=address,Port=port,Status=status,Connect_ms=round((time.monotonic()-start)*1000,1),Error=error)
 
-def ping_ip(cfg,ip):
-    n=cfg['Count']; timeout=cfg['TimeoutMs']/1000
-    try:
-        proc=run(['ping','-n','-4' if ':' not in ip else '-6','-c',str(n),'-W',str(timeout),ip],n*(timeout+1)+5)
-        out=proc.stdout+'\n'+proc.stderr
-        m=re.search(r'(\d+) packets transmitted,\s*(\d+) (?:packets )?received',out)
-        rtt=re.search(r'=\s*[\d.]+/([\d.]+)/[\d.]+/[\d.]+\s*ms',out)
-        if not m: raise ValueError(out.strip() or 'No ping statistics')
-        sent,received=map(int,m.groups()); status='OK' if received==n else 'PARTIAL' if received else 'FAIL'
-        if proc.returncode not in (0,1) or sent!=n: status='ERROR'
-        return dict(Ping=status,RTT_ms=round(float(rtt[1]),1) if rtt else None,Loss_pct=round(100*(sent-received)/sent,1) if sent else None,Received=received,PingDetail=out.strip()[-2000:])
-    except (OSError,ValueError,subprocess.TimeoutExpired) as e:
-        return dict(Ping='ERROR',RTT_ms=None,Loss_pct=None,Received=None,PingDetail=str(e))
+def parallel(jobs,worker,workers,display):
+    results=[None]*len(jobs)
+    with futures.ThreadPoolExecutor(max_workers=workers) as pool:
+        pending={pool.submit(worker,*job):i for i,job in enumerate(jobs)}
+        for count,f in enumerate(futures.as_completed(pending),1):
+            idx=pending[f]; results[idx]=f.result(); display(count,len(jobs),results[idx])
+    return results
 
-def table(rows, fields):
-    def fmt(value): return '-' if value is None else str(value)
-    widths=[max(len(f),*(len(fmt(r.get(f))) for r in rows)) if rows else len(f) for f in fields]
-    return '\n'.join(['  '.join(f.ljust(w) for f,w in zip(fields,widths)), '  '.join('-'*w for w in widths)]+['  '.join(fmt(r.get(f)).ljust(w) for f,w in zip(fields,widths)) for r in rows])
+def key(q): return (q['DNS'],q['Type'],q.get('Transport','Auto'))
+
+def signature(q): return (q['Status'],tuple(sorted(q.get('Records',{}))))
+
+def compare_transports(queries):
+    grouped=collections.defaultdict(dict)
+    for q in queries: grouped[(q['DNS'],q['Type'])][q['Transport']]=q
+    result=[]
+    meaningful={'OK','NXDOMAIN','NO_RECORDS'}
+    for (address,kind),g in grouped.items():
+        for left,right in [('UDP','DoH'),('UDP','DoT'),('TCP','DoH'),('Auto','DoH')]:
+            if left not in g or right not in g: continue
+            a,b=g[left],g[right]
+            if a['Status'] not in meaningful or b['Status'] not in meaningful: state='INCONCLUSIVE'
+            else: state='SAME' if signature(a)==signature(b) else 'DIFFERENT'
+            result.append(dict(DNS=address,Type=kind,Pair=left+'/'+right,Status=state,Left=str(signature(a)),Right=str(signature(b))))
+    return result
+
+def compare_history(directory,domain,queries):
+    remaining={key(q):q for q in queries}; changes=[]
+    for path in sorted(directory.glob('dns-results-*.json'),reverse=True):
+        try:
+            old=json.loads(path.read_text(encoding='utf-8-sig'))
+            if old.get('Summary',{}).get('Domain')!=domain: continue
+            for prev in old['Queries']:
+                k=key(prev)
+                if k not in remaining or 'Records' not in prev: continue
+                now=remaining.pop(k)
+                if signature(prev)!=signature(now): changes.append(dict(DNS=k[0],Type=k[1],Transport=k[2],Previous=str(signature(prev)),Current=str(signature(now)),Report=path.name))
+            if not remaining: break
+        except (OSError,ValueError,TypeError,KeyError): continue
+    return changes,len(queries)-len(remaining)
+
+def table(rows,fields):
+    values=[[str(r.get(f,'-') if r.get(f) is not None else '-') for f in fields] for r in rows]
+    widths=[max([len(f)]+[len(row[i]) for row in values]) for i,f in enumerate(fields)]
+    return '\n'.join('  '.join(x.ljust(w) for x,w in zip(row,widths)) for row in [list(fields),['-'*w for w in widths]]+values)
+
+def safe_csv(v):
+    if isinstance(v,str) and v.lstrip().startswith(('=','+','-','@')): return "'"+v
+    return v
+
+def write_reports(directory,report):
+    directory.mkdir(parents=True,exist_ok=True)
+    base=directory/('dns-results-'+dt.datetime.now(dt.timezone.utc).strftime('%Y%m%d-%H%M%S-%f'))
+    fields=('Group','Provider','DNS','Endpoint','Type','Transport','ActualTransport','IP','TTL','Status','DNS_ms','Ping','RTT_ms','Loss_pct','AD','Expected','Error')
+    sections=[('DNS results',report['Results'],fields),('Unique IPs',report['UniqueIPs'],('IP','Resolvers','Ping','RTT_ms','Loss_pct')),('TCP connectivity',report['Ports'],('IP','Port','Status','Connect_ms','Error')),('Transport comparison',report['TransportComparison'],('DNS','Type','Pair','Status','Left','Right')),('History changes',report['Changes'],('DNS','Type','Transport','Previous','Current','Report')),('Fastest answers',report['Ranking'],('Provider','DNS','Type','Transport','DNS_ms'))]
+    base.with_suffix('.json').write_text(json.dumps(report,ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
+    with base.with_suffix('.csv').open('w',encoding='utf-8-sig',newline='') as f:
+        writer=csv.DictWriter(f,fieldnames=fields,extrasaction='ignore'); writer.writeheader(); writer.writerows({k:safe_csv(v) for k,v in r.items()} for r in report['Results'])
+    base.with_suffix('.txt').write_text('\n'.join(f'{k}: {v}' for k,v in report['Summary'].items())+'\n\n'+'\n\n'.join(title+'\n'+table(rows,fs) for title,rows,fs in sections),encoding='utf-8')
+    if report['Html']:
+        esc=lambda x:html.escape(str(x),quote=True)
+        parts=['<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>DNS Checker report</title><style>body{font:15px system-ui;background:#101722;color:#e8edf4;margin:24px}h1,h2{color:#8edee9}section{overflow:auto;margin:24px 0}table{border-collapse:collapse;width:100%;background:#182232}th,td{text-align:left;padding:9px;border-bottom:1px solid #344255;white-space:nowrap}th{background:#25364c} .ok{color:#83e3a0} .bad{color:#ffad8e} small{color:#bac8db}</style><h1>DNS Checker '+VERSION+'</h1><small>Offline report; DNS differences and ICMP failures are not proof of filtering.</small><section><h2>Summary</h2><table>']
+        parts.extend(f'<tr><th>{esc(k)}</th><td>{esc(v)}</td></tr>' for k,v in report['Summary'].items()); parts.append('</table></section>')
+        for title,rows,fs in sections:
+            parts.append('<section><h2>'+esc(title)+'</h2><table><tr>'+''.join('<th>'+esc(f)+'</th>' for f in fs)+'</tr>')
+            for r in rows:
+                parts.append('<tr>'+''.join('<td class="'+('ok' if r.get(f) in ('OK','OPEN','SAME','MATCH') else 'bad' if f in ('Status','Ping','Expected') else '')+'">'+esc(r.get(f,'') if r.get(f) is not None else '')+'</td>' for f in fs)+'</tr>')
+            parts.append('</table></section>')
+        base.with_suffix('.html').write_text(''.join(parts)+'</html>',encoding='utf-8')
+    return base
 
 def main(argv=None):
-    cfg,servers,list_only=parse_args(argv)
-    section('DNS CHECKER 3.0 | DNS / DDNS / ICMP')
+    global COLOR
+    cfg,servers,list_only=parse_args(argv); COLOR=cfg['Color']; section('DNS CHECKER '+VERSION+' | DNS / DDNS / CONNECTIVITY')
     if list_only:
-        print(table(servers,('Group','Name','DNS'))); print(f'Total: {len(servers)}'); return 0
-    for tool in ['dig']+([] if cfg['NoPing'] else ['ping']):
-        if not shutil.which(tool): print(f'Missing dependency: {tool}. See README.',file=sys.stderr); return 2
-    start=time.monotonic(); started=dt.datetime.now().astimezone().isoformat()
-    kinds=('A','AAAA') if cfg['Type']=='Both' else (cfg['Type'],)
-    jobs=[(r,k) for r in servers for k in kinds]; queries=[]; rows=[]
-    print(f"Domain: {cfg['Domain']} | Resolvers: {len(servers)} | Type: {cfg['Type']}")
-    if any(r['Group']=='ISP' for r in servers): print(color('ISP resolvers may be restricted to subscribers.', '33'))
-    section('PHASE 1 / DNS RESOLUTION')
-    for i,(r,k) in enumerate(jobs,1):
-        q,rr=query(cfg,r,k); queries.append(q); rows.extend(rr)
-        status=q['Status']; print(f"{progress(i,len(jobs))} {r['Name']:<20} {k:<4} {color(status.ljust(12),COLORS.get(status,'31'))} {q['DNS_ms']:8.1f} ms  {q['IPs'] or '-'}",flush=True)
-    ips=list(dict.fromkeys(r['IP'] for r in rows if r['IP'])); cache={}
-    if not cfg['NoPing'] and ips:
-        section('PHASE 2 / PING UNIQUE IPs')
-        for i,ip in enumerate(ips,1):
-            result=ping_ip(cfg,ip); cache[ip]=result
-            print(f"{progress(i,len(ips))} {ip:<39} {color(result['Ping'],COLORS.get(result['Ping'],'31'))} | RTT {result['RTT_ms']} ms | loss {result['Loss_pct']}%",flush=True)
-        for r in rows:
-            if r['IP'] in cache: r.update(cache[r['IP']])
-    section('RESULTS'); fields=('Group','Provider','DNS','Type','IP','TTL','Status','DNS_ms','Ping','RTT_ms','Loss_pct'); print(table(rows,fields))
-    unique=[]
-    for ip in ips:
-        matching=[r for r in rows if r['IP']==ip]; first=matching[0]
-        unique.append(dict(IP=ip,Resolvers=len({r['DNS'] for r in matching}),Ping=first['Ping'],RTT_ms=first['RTT_ms'],Loss_pct=first['Loss_pct'],Providers=', '.join(dict.fromkeys(r['Provider'] for r in matching))))
-    unique.sort(key=lambda r:-r['Resolvers']); ranking=sorted((q for q in queries if q['Status']=='OK'),key=lambda q:q['DNS_ms'])[:10]
-    section('UNIQUE IPs'); print(table(unique,('IP','Resolvers','Ping','RTT_ms','Loss_pct','Providers')))
-    section('FASTEST SUCCESSFUL DNS QUERIES'); print(table(ranking,('Group','Provider','DNS','Type','DNS_ms')))
-    ok=sum(q['Status']=='OK' for q in queries)
-    summary=dict(Domain=cfg['Domain'],Group=cfg['Group'],Type=cfg['Type'],Transport='TCP only' if cfg['TcpOnly'] else 'Default (TCP fallback possible)',Started=started,Resolvers=len(servers),Queries=len(jobs),Successful=ok,Other=len(jobs)-ok,UniqueIPs=len(ips),PingEnabled=not cfg['NoPing'],RespondingIPs=sum(x['Ping'] in ('OK','PARTIAL') for x in unique),ElapsedSeconds=round(time.monotonic()-start,2))
-    section('SUMMARY'); print('\n'.join(f'  {k}: {v}' for k,v in summary.items())); print('  DNS status counts:',dict(collections.Counter(q['Status'] for q in queries))); print(color('ICMP FAIL does not prove service unavailability.', '33'))
+        print(table(servers,('Group','Name','DNS','DoH','DoT'))); print(f'Total: {len(servers)}'); return 0
+    try: load_dns()
+    except ImportError: print('Install dependencies: python -m pip install -r requirements.txt',file=sys.stderr); return 2
+    start=time.monotonic(); jobs=list(jobs_for(cfg,servers)); print(f"Domain: {cfg['Domain']} | Resolvers: {len(servers)} | Queries: {len(jobs)} | Workers: {cfg['Workers']} | Mode: {cfg['Transport']}")
+    if any(r['Group']=='ISP' for r in servers): print('Note: ISP resolvers may restrict access to subscribers.')
+    section('01 / DNS RESOLUTION')
+    queries=parallel(jobs,lambda r,k,t:query(cfg,r,k,t),cfg['Workers'],lambda i,n,q:print(f"{progress(i,n)} {q['Provider']:<20} {q['Type']:4} {q['Transport']:4} {paint(q['Status'].ljust(12),q['Status'])} {q['DNS_ms']:7.1f} ms  {', '.join(q['Records']) or '-'}",flush=True))
+    addresses=sorted({a for q in queries for a in q['Records']},key=lambda x:(ipaddress.ip_address(x).version,int(ipaddress.ip_address(x))))
+    cache={}
+    if addresses and not cfg['NoPing']:
+        section('02 / UNIQUE IP PING')
+        values=parallel([(a,) for a in addresses],lambda a:(a,ping_ip(cfg,a)),cfg['Workers'],lambda i,n,r:print(f"{progress(i,n)} {r[0]:39} {paint(r[1]['Ping'],r[1]['Ping'])} | RTT {r[1]['RTT_ms']} ms | loss {r[1]['Loss_pct']}%",flush=True)); cache=dict(values)
+    ports=[]
+    if addresses and cfg['Ports']:
+        section('03 / TCP CONNECTIVITY')
+        ports=parallel([(a,p) for a in addresses for p in cfg['Ports']],lambda a,p:tcp_check(cfg,a,p),cfg['Workers'],lambda i,n,r:print(f"{progress(i,n)} {r['IP']}:{r['Port']} {r['Status']} {r['Connect_ms']} ms",flush=True))
+    rows=[]; mismatches=0
+    for q in queries:
+        expected={a for a in cfg['ExpectedIPs'] if ipaddress.ip_address(a).version==(4 if q['Type']=='A' else 6)}
+        state='SKIP'
+        if expected:
+            state='MATCH' if q['Status']=='OK' and set(q['Records'])==expected else 'DIFFERENT' if q['Status'] in ('OK','NXDOMAIN','NO_RECORDS') else 'INCONCLUSIVE'
+            if state=='DIFFERENT': mismatches+=1
+        q['Expected']=state
+        for a,ttl in q['Records'].items() or [(None,None)]:
+            rows.append(dict(q,IP=a,TTL=ttl,**cache.get(a,dict(Ping='SKIP',RTT_ms=None,Loss_pct=None))))
+    unique=[dict(IP=a,Resolvers=len({q['DNS'] for q in queries if a in q['Records']}),**cache.get(a,dict(Ping='SKIP',RTT_ms=None,Loss_pct=None))) for a in addresses]
+    ranking=sorted((q for q in queries if q['Status']=='OK'),key=lambda q:q['DNS_ms'])[:10]
+    comparison=compare_transports(queries); directory=ROOT/Path(cfg['OutputDir']); changes,matched=compare_history(directory,cfg['Domain'],queries) if cfg['History'] else ([],0)
+    summary=dict(Version=VERSION,Domain=cfg['Domain'],Timestamp=dt.datetime.now(dt.timezone.utc).isoformat(),Queries=len(queries),Successful=sum(q['Status']=='OK' for q in queries),UniqueIPs=len(addresses),ICMPReachable=sum(r['Ping'] in ('OK','PARTIAL') for r in unique),ExpectedMismatches=mismatches,TransportDifferences=sum(r['Status']=='DIFFERENT' for r in comparison),HistoryCompared=matched,HistoryChanges=len(changes),ElapsedSeconds=round(time.monotonic()-start,2),StatusCounts=dict(collections.Counter(q['Status'] for q in queries)))
+    section('04 / SUMMARY'); print('\n'.join(f'  {k}: {v}' for k,v in summary.items())); print('\n'+table(unique,('IP','Resolvers','Ping','RTT_ms','Loss_pct')))
+    print('\nDNS RESULTS\n'+table(rows,('Provider','DNS','Type','Transport','IP','TTL','Status','DNS_ms','Ping','Expected')))
+    failures=[q for q in queries if q['Error']]
+    if failures: print('\nDNS ERRORS\n'+table(failures,('Provider','Transport','Status','Error')))
+    if ports: print('\nTCP PORTS\n'+table(ports,('IP','Port','Status','Connect_ms')))
+    if ranking: print('\nFASTEST ANSWERS\n'+table(ranking,('Provider','Type','Transport','DNS_ms')))
+    if comparison: print('\nTRANSPORT COMPARISON\n'+table(comparison,('DNS','Type','Pair','Status')))
+    if changes: print('\nHISTORY CHANGES\n'+table(changes,('DNS','Type','Transport','Previous','Current')))
+    print('\nDifferences may reflect cache, CDN, resolver policy or filtering. AD is a resolver claim, not local DNSSEC validation. ICMP failure does not prove host failure.')
     if not cfg['NoSave']:
-        directory=ROOT/Path(cfg['OutputDir']); directory.mkdir(parents=True,exist_ok=True)
-        base=directory/('dns-results-'+dt.datetime.now().strftime('%Y%m%d-%H%M%S-%f'))
-        base.with_suffix('.json').write_text(json.dumps(dict(Summary=summary,Queries=queries,Results=rows,UniqueIPs=unique,Ranking=ranking),ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
-        with base.with_suffix('.csv').open('w',encoding='utf-8-sig',newline='') as f:
-            writer=csv.DictWriter(f,fieldnames=FIELDS); writer.writeheader(); writer.writerows(rows)
-        base.with_suffix('.txt').write_text(str(summary)+'\n\n'+table(rows,fields)+'\n\n'+table(queries,('Provider','DNS','Type','Status','DNS_ms','IPs','Error'))+'\n\n'+table(unique,('IP','Resolvers','Ping','RTT_ms','Loss_pct','Providers'))+'\n\n'+table(ranking,('Provider','DNS','Type','DNS_ms'))+'\n',encoding='utf-8')
-        print(f'\nReports saved: {base}.[txt,csv,json]')
-    return 0
+        try: base=write_reports(directory,dict(Summary=summary,Queries=queries,Results=rows,UniqueIPs=unique,Ranking=ranking,Ports=ports,TransportComparison=comparison,Changes=changes,Html=cfg['Html'])); print(f'Reports: {base}.[json,csv,txt'+(',html]' if cfg['Html'] else ']'))
+        except OSError as e: print(f'Report write error: {e}',file=sys.stderr); return 2
+    if cfg['ExitOnMismatch'] and mismatches: return 3
+    return 0 if summary['Successful'] else 1
 
 if __name__=='__main__':
-    raise SystemExit(main())
+    try: raise SystemExit(main())
+    except KeyboardInterrupt: raise SystemExit(130)
