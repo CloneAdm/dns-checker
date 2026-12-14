@@ -1,37 +1,37 @@
 ﻿<#
 .SYNOPSIS
-    DNS Checker 3.0 - DNS, DDNS and ICMP diagnostics for Windows.
+    DNS Checker 3.0 — диагностика DNS, DDNS и ICMP для Windows.
 .DESCRIPTION
-    Compares A/AAAA records and query duration across DNS resolvers.
-    Pings each unique returned IP once (a series of Count requests).
-    Does not change network settings. Default DNS mode may use TCP fallback.
+    Сравнивает записи A/AAAA и время ответа резолверов.
+    Проверяет ICMP каждого уникального IP серией из Count запросов.
+    Не меняет сетевые настройки. Возможен переход DNS на TCP.
 .PARAMETER Config
-    JSON configuration path. Defaults to config.local.json if present, otherwise config.json.
+    Путь к JSON. По умолчанию config.local.json, если существует, иначе config.json.
 .PARAMETER Domain
-    Hostname to resolve (default: example.com).
+    Имя для разрешения (по умолчанию example.com).
 .PARAMETER Group
-    All, RU (public/specialized Russian services), Global, ISP, System, Custom.
+    All, RU (российские публичные и специализированные DNS), Global, ISP, System, Custom.
 .PARAMETER Server
-    Additional DNS IP addresses; comma-separated string or PowerShell array.
-    Use Group Custom to query only these addresses.
+    Дополнительные IP DNS: через запятую или массив PowerShell.
+    Group Custom опрашивает только эти адреса.
 .PARAMETER Type
-    A, AAAA or Both.
+    A, AAAA или Both.
 .PARAMETER Count
-    Number of ICMP echo requests per unique IP (default 3).
+    Количество ICMP-запросов на уникальный IP (по умолчанию 3).
 .PARAMETER TimeoutMs
-    Timeout for each ICMP request, in ms. Not a DNS timeout.
+    Тайм-аут ICMP в мс, не тайм-аут DNS.
 .PARAMETER TcpOnly
-    Use TCP for DNS requests instead of the default DNS transport.
+    Использовать TCP для DNS вместо обычного транспорта.
 .PARAMETER NoPing
-    Skip ICMP checks.
+    Пропустить ICMP.
 .PARAMETER NoSave
-    Do not write TXT, CSV and JSON reports.
+    Не записывать отчёты TXT, CSV и JSON.
 .PARAMETER OutputDir
-    Report folder. Default: directory containing the script.
+    Папка отчётов, по умолчанию каталог проекта.
 .PARAMETER List
-    List selected DNS servers without sending queries.
+    Показать выбранные DNS без запросов.
 .PARAMETER Help
-    Display command help and examples.
+    Показать справку и примеры.
 .EXAMPLE
     .\check-dns.ps1 -Group RU -Type Both
 .EXAMPLE
@@ -77,7 +77,7 @@ function Write-Section([string]$Text) {
     Write-Host ('=' * 78) -ForegroundColor DarkCyan
 }
 
-# Configuration is data, never executable code.
+# Конфигурация — данные, а не исполняемый код.
 if (-not $Config) {
     $Config = Join-Path $PSScriptRoot 'config.local.json'
     if (-not (Test-Path -LiteralPath $Config)) { $Config = Join-Path $PSScriptRoot 'config.json' }
@@ -132,7 +132,7 @@ if (-not (Get-Command Resolve-DnsName -ErrorAction SilentlyContinue)) {
 }
 $Domain = $Domain.Trim().TrimEnd('.')
 if (-not $Domain -or $Domain.Length -gt 253 -or $Domain -notmatch '^(?:[a-zA-Z0-9_](?:[a-zA-Z0-9_-]{0,61}[a-zA-Z0-9_])?\.)*[a-zA-Z0-9_](?:[a-zA-Z0-9_-]{0,61}[a-zA-Z0-9_])?$') { throw 'Specify a hostname, without URL, port or path.' }
-# Absolute DNS name avoids Windows DNS suffix search.
+# Абсолютное DNS-имя исключает поиск с суффиксом Windows.
 $queryName = "$Domain."
 $types = if ($Type -eq 'Both') { @('A','AAAA') } else { @($Type) }
 $transport = if ($TcpOnly) { 'TCP only' } else { 'Default (TCP fallback possible)' }

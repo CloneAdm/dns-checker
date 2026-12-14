@@ -6,7 +6,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends iputils-ping ca
     && groupadd -g 10001 checker && useradd -u 10001 -g checker -M -s /usr/sbin/nologin checker
 WORKDIR /app
 COPY . .
-# Use the lock if present; otherwise resolve during build.
+# Используем lock-файл, если он есть; иначе разрешаем зависимости при сборке.
 RUN if [ -f uv.lock ]; then uv sync --locked --no-dev; else uv sync --no-dev; fi
 RUN mkdir /app/reports && chown checker:checker /app/reports
 USER 10001:10001

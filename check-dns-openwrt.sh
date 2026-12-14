@@ -1,5 +1,5 @@
 #!/bin/sh
-# Lightweight BusyBox/OpenWrt checker. Uses shared JSON; no Python or shell eval.
+# Облегчённая диагностика BusyBox/OpenWrt: общий JSON, без Python и eval.
 set -efu
 export LC_ALL=C
 root=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
@@ -8,16 +8,16 @@ domain_arg= group_arg= type_arg= count_arg= timeout_arg= dns_timeout_arg= tries_
 no_ping_arg= no_save_arg= list=0
 help() {
     cat <<'EOF'
-DNS Checker 4.0 / OpenWrt Lite
-Usage: sh check-dns-openwrt.sh [--domain HOST] [--group All|RU|ISP|Global|System|Custom]
-  --config FILE         JSON overlay (default: config.local.json)
+DNS Checker 5.0 / OpenWrt Lite
+Использование: sh check-dns-openwrt.sh [--domain HOST] [--group All|RU|ISP|Global|System|Custom]
+  --config FILE         Файл переопределений JSON (по умолчанию config.local.json)
   --type A|AAAA|Both    --server IP[,IP]   --count N   --timeout-ms N
   --dns-timeout N       --dns-tries N     --no-ping  --no-save
   --output-dir DIR      --list            --version  --help
-  --watch               --watch-interval N  --watch-rounds N (0 = until Ctrl+C)
-Uses BusyBox nslookup, ping, timeout and jsonfilter (or jq). Standard DNS only;
-no reliable TCP/DoH/DoT control, authoritative checking, TLS, or HTML in Lite.
-Reports: TSV, default /tmp/dns-checker. No settings on the router are changed.
+  --watch               --watch-interval N  --watch-rounds N (0 = до Ctrl+C)
+Используются BusyBox nslookup, ping, timeout и jsonfilter (или jq). Только обычный DNS;
+без гарантированного выбора TCP, DoH/DoT, проверки NS, TLS и HTML.
+Отчёты TSV: /tmp/dns-checker. Настройки роутера не меняются.
 EOF
 }
 fail() { printf 'ERROR: %s\n' "$*" >&2; exit 2; }
@@ -25,7 +25,7 @@ need() { [ "$#" -ge 2 ] || fail "missing value for $1"; }
 watch_on=
 while [ "$#" -gt 0 ]; do
     case "$1" in
-        --help|-h) help; exit 0;; --version) echo '4.0.0 (OpenWrt Lite)'; exit 0;;
+        --help|-h) help; exit 0;; --version) echo '5.0.0 (OpenWrt Lite)'; exit 0;;
         --list) list=1;; --no-ping) no_ping_arg=true;; --no-save) no_save_arg=true;; --watch) watch_on=true;;
         --config) need "$@"; overlay=$2; [ -f "$overlay" ] || fail 'config not found'; shift;;
         --domain) need "$@"; domain_arg=$2; shift;; --group) need "$@"; group_arg=$2; shift;;
@@ -41,11 +41,11 @@ done
 if command -v jsonfilter >/dev/null 2>&1; then
     json() { jsonfilter -i "$1" -e "@$2" 2>/dev/null; }
 elif command -v jq >/dev/null 2>&1; then
-    # jq's // treats false as missing; preserve explicit booleans.
+    # Оператор // в jq считает false отсутствием значения; сохраняем явные флаги.
     json() { jq -r "$2 | select(. != null) | if type==\"object\" or type==\"array\" then tojson else . end" "$1"; }
 else fail 'install jsonfilter (OpenWrt) or jq (generic Linux)'; fi
 for file in "$base" "$overlay"; do
-    if [ -f "$file" ]; then json "$file" '.' >/dev/null 2>&1 || { # jsonfilter root is @, not @.
+    if [ -f "$file" ]; then json "$file" '.' >/dev/null 2>&1 || { # Корневое выражение jsonfilter задаётся символом @.
         if command -v jsonfilter >/dev/null 2>&1; then jsonfilter -i "$file" -e '@' >/dev/null 2>&1 || fail "invalid JSON: $file"; else fail "invalid JSON: $file"; fi
     }; fi
 done
@@ -69,14 +69,14 @@ range "$count" 1 20 count; range "$timeout_ms" 100 15000 timeout; range "$dns_ti
 for val in "$no_ping" "$no_save" "$watch"; do case "$val" in true|false|1|0) :;; *) fail 'invalid boolean';; esac; done
 is_true() { [ "$1" = true ] || [ "$1" = 1 ]; }
 for cmd in awk sort mktemp timeout; do command -v "$cmd" >/dev/null 2>&1 || fail "$cmd required"; done
-# Resolve the entire array from the highest-priority file, not item by item.
+# Берём массив целиком из файла с наивысшим приоритетом.
 catfile=$base
 if [ -f "$overlay" ] && [ -n "$(json "$overlay" '.Resolvers' || :)" ]; then catfile=$overlay; fi
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/dns-checker.XXXXXX") || fail 'mktemp failed'
 trap 'rm -rf "$tmp"' EXIT
 trap 'exit 130' INT TERM
 catalog="$tmp/catalog"; : > "$catalog"
-# delimiter is a tab; remove embedded control characters from names.
+# Разделитель — табуляция; удаляем управляющие символы из названий.
 idx=0
 while :; do
     address=$(json "$catfile" ".Resolvers[$idx].DNS" || :); [ -n "$address" ] || break
@@ -100,14 +100,14 @@ done
 awk -F '\t' '!seen[$2]++' "$catalog" > "$tmp/selected"; mv "$tmp/selected" "$catalog"
 [ -s "$catalog" ] || fail 'no resolvers selected'
 if [ "$list" -eq 1 ]; then printf 'Group\tDNS\tProvider\n'; cat "$catalog"; exit 0; fi
-# Timeout calls a real executable, not a shell function.
+# timeout вызывает исполняемый файл, а не функцию оболочки.
 lookup() {
     if [ "${DNS_CHECKER_USE_PATH_NSLOOKUP:-0}" != 1 ] && command -v busybox >/dev/null 2>&1 && busybox nslookup --help 2>&1 | grep -q 'nslookup'; then
         timeout "$dns_timeout" busybox nslookup "$@"
     else timeout "$dns_timeout" nslookup "$@"; fi
 }
 parse_ips() {
-    # Skip the resolver's own Address line; only parse address lines after Name.
+    # Пропускаем адрес самого DNS; разбираем адреса только после Name.
     awk -v kind="$1" '
       /^Server:/ {answer=0; next}
       /^[[:space:]]*Name:/ {answer=1; next}
@@ -121,8 +121,8 @@ round=0; previous="$tmp/previous"; : > "$previous"
 tab=$(printf '\t'); wait_sec=$(((timeout_ms+999)/1000)); rc=1
 while :; do
     round=$((round+1)); rows="$tmp/rows"; : > "$rows"; ipsfile="$tmp/ips"; : > "$ipsfile"
-    printf '\n=== DNS Checker 4.0 / OpenWrt Lite / round %s ===\nDomain: %s | Group: %s | Type: %s\n' "$round" "$domain" "$group" "$kind"
-    printf 'Note: standard DNS only; transport chosen by nslookup; Lite checks are sequential.\n'
+    printf '\n=== DNS Checker 5.0 / OpenWrt Lite / round %s ===\nDomain: %s | Group: %s | Type: %s\n' "$round" "$domain" "$group" "$kind"
+    printf 'Только обычный DNS; транспорт выбирает nslookup; проверки последовательные.\n'
     while IFS="$tab" read -r g address name; do
         for k in $kinds; do
             attempt=0; status=ERROR; ips=''; raw=''
@@ -143,11 +143,11 @@ while :; do
             if [ -n "$ips" ]; then printf '%s\n' "$ips" >> "$ipsfile"; fi
         done
     done < "$catalog"
-    if [ -s "$previous" ] && ! cmp -s "$previous" "$rows"; then printf '\nMONITOR CHANGE (previous -> current; includes status changes)\n'; diff -u "$previous" "$rows" || :; fi
+    if [ -s "$previous" ] && ! cmp -s "$previous" "$rows"; then printf '\nИЗМЕНЕНИЯ МОНИТОРИНГА (предыдущие → текущие, включая статусы)\n'; diff -u "$previous" "$rows" || :; fi
     cp "$rows" "$previous"
     sort -u "$ipsfile" > "$tmp/unique"; pingfile="$tmp/ping"; : > "$pingfile"
     if ! is_true "$no_ping"; then
-        printf '\nUNIQUE IP PING\n'
+        printf '\nICMP УНИКАЛЬНЫХ IP\n'
         while IFS= read -r address; do
             [ -n "$address" ] || continue
             ret=0
@@ -168,5 +168,5 @@ while :; do
     fi
     rc=1; [ "$ok" -gt 0 ] && rc=0
     if ! is_true "$watch" || { [ "$rounds" -gt 0 ] && [ "$round" -ge "$rounds" ]; }; then exit "$rc"; fi
-    printf 'Next scan in %ss. Ctrl+C to stop.\n' "$interval"; sleep "$interval"
+    printf 'Следующая проверка через %s с. Ctrl+C для остановки.\n' "$interval"; sleep "$interval"
 done

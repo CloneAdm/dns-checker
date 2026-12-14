@@ -8,3 +8,5 @@ config.local.json
 *.bundle
 **/dns-results-*
 **/openwrt-*.tsv
+
+.tools/

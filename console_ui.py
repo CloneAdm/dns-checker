@@ -1,4 +1,4 @@
-"""Rich presentation layer. No network, no dependency on a graphical terminal."""
+"""Слой отображения Rich без сетевых запросов и графического терминала."""
 import os
 import sys
 from collections import defaultdict
@@ -34,40 +34,42 @@ def menu(cfg, version):
 
 
 def assessment(summary, queries, unique, ports, interception, cfg):
-    """Evidence-based assessment; no invented numeric health score."""
+    """Оценка по наблюдаемым данным без выдуманного числового рейтинга."""
     out=[]
     def add(level, check, finding, action=''):
         out.append(dict(Level=level,Check=check,Finding=finding,Action=action))
     counts=summary['StatusCounts']; total=summary['Queries']; ok=summary['Successful']
     definitive=sum(counts.get(k,0) for k in ('OK','NXDOMAIN','NO_RECORDS'))
-    add('GOOD' if ok==total and total else 'WARN' if ok else 'FAIL' if definitive else 'INCONCLUSIVE','DNS availability',f'{ok}/{total} positive answers; {definitive} definitive replies', 'Inspect individual errors and record types; NXDOMAIN/NO_RECORDS may be expected.' if ok<total else '')
+    add('GOOD' if ok==total and total else 'WARN' if ok else 'FAIL' if definitive else 'INCONCLUSIVE','DNS availability',f'{ok}/{total} положительных ответов; {definitive} определённых ответов', 'Проверьте ошибки и типы записей: NXDOMAIN/NO_RECORDS могут быть ожидаемыми.' if ok<total else '')
     sets=defaultdict(set)
     for q in queries:
         if q['Status'] in ('OK','NXDOMAIN','NO_RECORDS'): sets[q['Type']].add((q['Status'],tuple(sorted(q['Records']))))
     divergent=[k for k,v in sets.items() if len(v)>1]
-    add('WARN' if divergent else 'GOOD' if sets else 'INCONCLUSIVE','DNS agreement', 'Different answer sets: '+', '.join(divergent) if divergent else 'No differing definitive answer sets observed' if sets else 'No definitive answers', 'Compare TTL, authoritative answers and secure transports; CDN and caching can differ.' if divergent else '')
-    if cfg['NoPing']: add('INFO','ICMP','Disabled')
+    add('WARN' if divergent else 'GOOD' if sets else 'INCONCLUSIVE','DNS agreement', 'Разные наборы ответов: '+', '.join(divergent) if divergent else 'Расхождений определённых ответов не обнаружено' if sets else 'Нет определённых ответов', 'Сравните TTL, NS и защищённые транспорты. CDN и кеш могут отличаться.' if divergent else '')
+    if cfg['NoPing']: add('INFO','ICMP','Отключено')
     else:
         checked=[r for r in unique if r['Ping'] in ('OK','PARTIAL','FAIL')]; reachable=sum(r['Ping'] in ('OK','PARTIAL') for r in checked)
-        add('GOOD' if checked and reachable==len(checked) and all(r['Ping']=='OK' for r in checked) else 'WARN' if checked else 'INCONCLUSIVE','ICMP',f'{reachable}/{len(checked)} IPs responded; {len(unique)-len(checked)} untested or inconclusive','ICMP may be blocked; check application port if relevant.')
+        add('GOOD' if checked and reachable==len(checked) and all(r['Ping']=='OK' for r in checked) else 'WARN' if checked else 'INCONCLUSIVE','ICMP',f'{reachable}/{len(checked)} IP ответили; {len(unique)-len(checked)} не проверены или неопределённы','ICMP может блокироваться. Проверьте порт приложения.')
     if cfg['Ports']:
         opened=sum(r['Status']=='OPEN' for r in ports)
-        add('GOOD' if ports and opened==len(ports) else 'WARN' if ports else 'INCONCLUSIVE','TCP services',f'{opened}/{len(ports)} TCP connections opened','TCP handshake is not an application health check.')
-    if cfg['Authoritative']: add('WARN' if summary['AuthorityDifferences'] else 'GOOD' if summary['AuthorityStatus']=='OK' else 'INCONCLUSIVE','Authoritative DNS',f"{summary['AuthorityStatus']}; {summary['AuthorityDifferences']} differences",'Authority discovery depends on bootstrap; differences alone are not proof of tampering.')
-    if cfg['Interception']: add('WARN' if interception.get('Signals') else 'INFO' if interception.get('Conclusion')=='NO_POSITIVE_SIGNAL' else 'INCONCLUSIVE','Interception signals',interception.get('Conclusion','INCONCLUSIVE'),'Anomalies are not proof of interception; compare another network.')
-    if cfg['ExpectedIPs']: add('WARN' if summary['ExpectedMismatches'] else 'GOOD' if any(q.get('Expected')=='MATCH' for q in queries) and all(q.get('Expected') in ('MATCH','SKIP') for q in queries) else 'INCONCLUSIVE','Expected IP',f"{summary['ExpectedMismatches']} mismatches")
-    if cfg['History'] or cfg['Watch']: add('WARN' if summary['HistoryChanges'] or summary['MonitorEvents'] else 'INFO','DDNS history',f"{summary['HistoryCompared']} prior queries compared; {summary['HistoryChanges']} differences; {summary['MonitorEvents']} monitor events")
+        add('GOOD' if ports and opened==len(ports) else 'WARN' if ports else 'INCONCLUSIVE','TCP services',f'{opened}/{len(ports)} TCP-соединений установлено','Установка TCP не подтверждает исправность приложения.')
+    if cfg['Authoritative']: add('WARN' if summary['AuthorityDifferences'] else 'GOOD' if summary['AuthorityStatus']=='OK' else 'INCONCLUSIVE','Authoritative DNS',f"{summary['AuthorityStatus']}; {summary['AuthorityDifferences']} расхождений",'Authority discovery depends on bootstrap; расхождений alone are not proof of tampering.')
+    if cfg['Interception']: add('WARN' if interception.get('Signals') else 'INFO' if interception.get('Conclusion')=='NO_POSITIVE_SIGNAL' else 'INCONCLUSIVE','Interception signals',interception.get('Conclusion','INCONCLUSIVE'),'Аномалии не доказывают перехват. Сравните с другой сетью.')
+    if cfg['ExpectedIPs']: add('WARN' if summary['ExpectedMismatches'] else 'GOOD' if any(q.get('Expected')=='MATCH' for q in queries) and all(q.get('Expected') in ('MATCH','SKIP') for q in queries) else 'INCONCLUSIVE','Expected IP',f"{summary['ExpectedMismatches']} несовпадений")
+    if cfg['History'] or cfg['Watch']: add('WARN' if summary['HistoryChanges'] or summary['MonitorEvents'] else 'INFO','DDNS history',f"{summary['HistoryCompared']} предыдущих запросов сопоставлено; {summary['HistoryChanges']} расхождений; {summary['MonitorEvents']} событий мониторинга")
     return out
 
+
+CHECK_NAMES = {'DNS availability':'Доступность DNS','DNS agreement':'Совпадение DNS','ICMP':'ICMP','TCP services':'Сервисы TCP','Authoritative DNS':'Авторитетные DNS','Interception signals':'Признаки аномалий','Expected IP':'Ожидаемый IP','DDNS history':'История DDNS'}
 
 def show_assessment(rows, enabled):
     from rich.table import Table
     from rich.text import Text
     from rich.panel import Panel
     c=console(enabled); t=Table(expand=True, show_lines=True)
-    for name in ('Level','Check','Finding','Next step'): t.add_column(name,overflow='fold')
-    for r in rows: t.add_row(Text(r['Level'],style=style(r['Level'])),r['Check'],r['Finding'],r['Action'] or '-')
-    c.print(Panel(t,title='Diagnostic assessment',border_style='cyan'))
+    for name in ('Уровень','Проверка','Результат','Дальнейшие действия'): t.add_column(name,overflow='fold')
+    for r in rows: t.add_row(Text(r['Level'],style=style(r['Level'])),CHECK_NAMES.get(r['Check'],r['Check']),r['Finding'],r['Action'] or '-')
+    c.print(Panel(t,title='Оценка диагностики',border_style='cyan'))
 
 
 @contextmanager
@@ -75,6 +77,6 @@ def live(total, enabled):
     from rich.progress import Progress, SpinnerColumn, BarColumn, TaskProgressColumn, TimeElapsedColumn, MofNCompleteColumn, TextColumn
     if not (enabled and sys.stdout.isatty() and 'NO_COLOR' not in os.environ and total):
         yield lambda:None; return
-    with Progress(SpinnerColumn(),TextColumn('Working'),BarColumn(),TaskProgressColumn(),MofNCompleteColumn(),TimeElapsedColumn(),console=console(enabled),transient=True) as p:
+    with Progress(SpinnerColumn(),TextColumn('Выполнение'),BarColumn(),TaskProgressColumn(),MofNCompleteColumn(),TimeElapsedColumn(),console=console(enabled),transient=True) as p:
         task=p.add_task('scan',total=total)
         yield lambda:p.advance(task)

@@ -1,0 +1,18 @@
+# Windows
+
+Extract into a writable folder, open Windows Terminal / PowerShell (UTF-8, approximately 100×28).
+
+```powershell
+cd C:\dns-checker
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\check-dns.ps1
+```
+
+The launcher prepares uv, Python, .venv and dependencies. The first run requires Internet; system policies remain unchanged. Respect administrator restrictions. Examples:
+
+```powershell
+.\check-dns.ps1 -Help
+.\check-dns.ps1 -Domain example.com -Full -Type Both -Ports '443,80'
+.\check-dns.ps1 -Watch -WatchInterval 60
+```
+
+Use arrows, Enter, Tab, mouse, F5, F2 and Esc. For PyPI access problems use a trusted uv index, never disable TLS. Set `$env:DNS_CHECKER_PYTHON='C:\path\python.exe'` for a prepared interpreter. The legacy `check-dns-native.ps1` works without Python but lacks the TUI and secure DNS transports. Store private settings in `config.local.json`; reports are in `reports/`.

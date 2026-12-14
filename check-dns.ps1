@@ -1,9 +1,9 @@
-<#
+﻿<#
 .SYNOPSIS
-  DNS Checker 4.0. Common Python engine, Windows and Linux feature parity.
+  DNS Checker 5.0. Общий движок для Windows и Linux.
 .DESCRIPTION
-  Run -Help for options. Prefers uv; fallback requires Python 3.10+ and requirements.txt.
-  Original dependency-free Windows version: check-dns-native.ps1.
+  Параметры: -Help. Автоматически подготавливает uv и окружение.
+  Автономная версия Windows: check-dns-native.ps1.
 #>
 [CmdletBinding()]
 param(
@@ -20,14 +20,35 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $engine = Join-Path $PSScriptRoot 'check_dns.py'
-$venv = Join-Path $PSScriptRoot '.venv\Scripts\python.exe'
+# Подготовка uv в каталоге проекта без изменения системного PATH.
 $prefix = @()
 if ($env:DNS_CHECKER_PYTHON) { $python = $env:DNS_CHECKER_PYTHON }
-elseif (Get-Command uv -ErrorAction SilentlyContinue) { $python = 'uv'; $prefix = @('run','--project',$PSScriptRoot,'--no-dev','python') }
-elseif (Test-Path -LiteralPath $venv) { $python = $venv }
-elseif (Get-Command py.exe -ErrorAction SilentlyContinue) { $python = 'py.exe'; $prefix = @('-3') }
-elseif (Get-Command python.exe -ErrorAction SilentlyContinue) { $python = 'python.exe' }
-else { throw 'Python 3.10+ is required. See README or use check-dns-native.ps1.' }
+else {
+    $localUv = Join-Path $PSScriptRoot '.tools\uv\uv.exe'
+    $uvCommand = Get-Command uv -ErrorAction SilentlyContinue
+    if ($uvCommand) { $python = $uvCommand.Source }
+    elseif (Test-Path -LiteralPath $localUv) { $python = $localUv }
+    else {
+        if ($env:DNS_CHECKER_OFFLINE -eq '1') { throw 'uv не найден; автономный режим.' }
+        $dir = Split-Path -Parent $localUv
+        New-Item -ItemType Directory -Path $dir -Force | Out-Null
+        $installer = Join-Path ([IO.Path]::GetTempPath()) ('uv-' + [guid]::NewGuid() + '.ps1')
+        $oldInstall = $env:UV_UNMANAGED_INSTALL
+        try {
+            Write-Host 'Подготовка: установка uv с официального сайта Astral...' -ForegroundColor Cyan
+            [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+            Invoke-WebRequest -UseBasicParsing -Uri 'https://astral.sh/uv/install.ps1' -OutFile $installer
+            $env:UV_UNMANAGED_INSTALL = $dir
+            & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $installer
+            if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $localUv)) { throw 'Не удалось установить uv.' }
+        } finally { $env:UV_UNMANAGED_INSTALL = $oldInstall; Remove-Item -LiteralPath $installer -Force -ErrorAction SilentlyContinue }
+        $python = $localUv
+    }
+    $prefix = @('run','--project',$PSScriptRoot,'--no-dev')
+    if ($env:DNS_CHECKER_OFFLINE -eq '1') { $prefix += '--offline' }
+    elseif (Test-Path -LiteralPath (Join-Path $PSScriptRoot 'uv.lock')) { $prefix += '--locked' }
+    $prefix += 'python'
+}
 $map = @{Domain='domain';Config='config';Group='group';Type='type';Transport='transport';Server='server';Count='count';TimeoutMs='timeout-ms';DnsTimeout='dns-timeout';DnsTries='dns-tries';Workers='workers';Ports='ports';ConnectTimeoutMs='connect-timeout-ms';ExpectedIP='expected-ip';OutputDir='output-dir';TcpOnly='tcp-only';NoPing='no-ping';NoSave='no-save';NoHistory='no-history';NoHtml='no-html';NoColor='no-color';Dnssec='dnssec';ExitOnMismatch='exit-on-mismatch';Authoritative='authoritative';Interception='interception';AuthorityResolver='authority-resolver';AuthorityTransport='authority-transport';AuthorityBudget='authority-budget';Watch='watch';WatchInterval='watch-interval';WatchRounds='watch-rounds';ExitOnChange='exit-on-change';Tui='tui';Run='run';Full='full';TlsCaFile='tls-ca-file';List='list';Help='help';Version='version'}
 $cli = @()
 foreach ($k in $PSBoundParameters.Keys) {

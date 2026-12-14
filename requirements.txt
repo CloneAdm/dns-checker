@@ -1,2 +1,4 @@
 dnspython[doh]>=2.8,<3
 rich>=13.9,<16
+
+prompt-toolkit>=3.0.48,<4

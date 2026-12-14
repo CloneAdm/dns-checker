@@ -1,0 +1,80 @@
+"""Проверки полноэкранного меню, обратных вызовов и загрузчиков."""
+import os
+import subprocess
+import tempfile
+from pathlib import Path
+from unittest.mock import patch
+import pytest
+from prompt_toolkit.input import create_pipe_input
+from prompt_toolkit.output import DummyOutput
+from prompt_toolkit.mouse_events import MouseEvent, MouseEventType, MouseButton
+from prompt_toolkit.data_structures import Point
+import check_dns as d
+import dashboard as b
+
+
+def cfg():
+    return d.parse_args(['--config',str(d.ROOT/'config.json'),'--group','Custom','--server','127.0.0.1','--no-ping','--no-save'])[0]
+
+
+def test_keyboard_and_tab():
+    with create_pipe_input() as inp:
+        ui=b.Dashboard(cfg(),d); app=ui.build(inp,DummyOutput())
+        inp.send_text('\x1b[B\x1b[B\t\x1b[Z\x1b')
+        assert app.run()=='quit'
+        assert ui.index==2
+
+
+def test_mouse_handler():
+    ui=b.Dashboard(cfg(),d); ui.app=type('App',(),{'invalidate':lambda self:None})()
+    idx=next(i for i,(key,_) in enumerate(b.MENU) if key=='NoPing')
+    handler=ui.menu_text()[idx][2]; before=ui.cfg['NoPing']
+    handler(MouseEvent(Point(x=1,y=idx),MouseEventType.MOUSE_UP,MouseButton.LEFT,frozenset()))
+    assert ui.index==idx and ui.cfg['NoPing'] is not before
+
+
+def test_validation_and_color():
+    c=cfg(); b.update_value(c,'Ports','443,80,443',d); assert c['Ports']==[443,80]
+    with pytest.raises(ValueError):b.update_value(c,'Workers','100',d)
+    with pytest.raises(ValueError):b.update_value(c,'Domain','https://example.com',d)
+    from prompt_toolkit.document import Document
+    fragments=b.JournalLexer().lex_document(Document('DNS OK / TIMEOUT'))(0)
+    assert ('class:good','OK') in fragments and ('class:bad','TIMEOUT') in fragments
+
+
+def test_live_scan_callbacks(capsys):
+    c=cfg(); rs=d.select_resolvers(c); logs=[]; ticks=[]; reports=[]
+    def query(c,r,k,t):
+        return dict(Group=r['Group'],Provider=r['Name'],DNS=r['DNS'],Type=k,Transport=t,ActualTransport=t,Status='OK',Records={'192.0.2.5':30},DNS_ms=1,Error='',AD=False)
+    with patch.object(d,'query',side_effect=query):
+        code,_=d.scan(c,rs,emit=logs.append,on_query=lambda *a:ticks.append(a),on_report=reports.append)
+    assert code==0 and len(ticks)==1 and reports[0]['Summary']['Successful']==1
+    assert 'СВОДКА' in ''.join(logs) and capsys.readouterr().out==''
+
+
+def test_local_save_and_summary():
+    ui=b.Dashboard(cfg(),d)
+    with tempfile.TemporaryDirectory() as temp, patch.object(d,'ROOT',Path(temp)):
+        assert ui.edit('save')
+        assert (Path(temp)/'config.local.json').is_file()
+        assert not (Path(temp)/'config.json').exists()
+    ui.report={'Summary':{'Queries':1,'StatusCounts':{'OK':1}},'Ranking':[{'Provider':'DNS','Transport':'UDP','DNS_ms':2}]}
+    assert ui.edit('results') and any('█' in line for line in ui.lines)
+
+
+@pytest.mark.skipif(os.name=='nt',reason='Тест оболочки Bash')
+def test_launcher_uv_and_explicit_python(tmp_path):
+    fake=tmp_path/'uv'; fake.write_text('#!/bin/sh\nprintf "%s\\n" "$@"\n'); fake.chmod(0o755)
+    env={**os.environ,'PATH':str(tmp_path)+os.pathsep+os.environ['PATH'],'DNS_CHECKER_OFFLINE':'1'}
+    env.pop('DNS_CHECKER_PYTHON',None)
+    p=subprocess.run(['bash',str(d.ROOT/'check-dns.sh'),'--version'],env=env,capture_output=True,text=True,check=True)
+    assert '--offline' in p.stdout and '--no-dev' in p.stdout and 'check_dns.py' in p.stdout
+    env['DNS_CHECKER_PYTHON']=os.sys.executable
+    p=subprocess.run(['bash',str(d.ROOT/'check-dns.sh'),'--version'],env=env,capture_output=True,text=True,check=True)
+    assert d.VERSION in p.stdout
+
+
+@pytest.mark.skipif(os.name=='nt',reason='Тест оболочки sh')
+def test_keenetic_help():
+    p=subprocess.run(['sh',str(d.ROOT/'check-dns-keenetic.sh'),'--help'],capture_output=True,text=True,check=True)
+    assert 'Entware' in p.stdout and '--install-deps' in p.stdout

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""Cross-platform DNS, DDNS and connectivity diagnostics."""
+"""Кроссплатформенная диагностика DNS, DDNS и сетевой доступности."""
 import argparse
+import contextvars
 import base64
 import collections
 import concurrent.futures as futures
@@ -23,16 +24,17 @@ import advanced
 import console_ui
 
 ROOT = Path(__file__).resolve().parent
-VERSION = '4.0.0'
+VERSION = '5.0.0'
 GROUPS = ('All', 'RU', 'Global', 'ISP', 'System', 'Custom')
 TRANSPORTS = ('Auto', 'UDP', 'TCP', 'DoH', 'DoT', 'All')
 TYPES = ('A', 'AAAA', 'Both')
 DEFAULTS = dict(DnsTimeoutSeconds=3, DnsTries=1, Workers=8, Transport='Auto', Ports=[], ConnectTimeoutMs=1500, History=True, Html=True, Color=True, Dnssec=False, ExpectedIPs=[], ExitOnMismatch=False, Port=53, Authoritative=False, AuthorityResolver="1.1.1.1", AuthorityTransport="DoH", AuthorityMaxLabels=12, AuthorityMaxNS=8, AuthorityMaxIPsPerNS=2, AuthorityBudgetSeconds=45, AuthorityPort=53, AuthorityAllowPrivate=False, Interception=False, Watch=False, WatchIntervalSeconds=60, WatchRounds=0, ExitOnChange=False, TLSCAFile=None)
 COLORS = {'OK':'32','PARTIAL':'33','SKIP':'90','NO_RECORDS':'33','NXDOMAIN':'33','UNSUPPORTED':'90','DIFFERENT':'33','CHANGED':'33','SAME':'32','MATCH':'32'}
 COLOR = True
+_QUIET = contextvars.ContextVar("quiet", default=False)
 
 def paint(text, status):
-    return f'\033[{COLORS.get(status,"31")}m{text}\033[0m' if COLOR and sys.stdout.isatty() and 'NO_COLOR' not in os.environ else text
+    return f'\033[{COLORS.get(status,"31")}m{text}\033[0m' if COLOR and not _QUIET.get() and sys.stdout.isatty() and 'NO_COLOR' not in os.environ else text
 
 def section(title):
     print('\n'+'='*76+'\n  '+title+'\n'+'='*76, flush=True)
@@ -49,19 +51,20 @@ def split(items):
     return [part.strip() for entry in items for part in str(entry).split(',') if part.strip()]
 
 def parse_args(argv=None):
-    p=argparse.ArgumentParser(description=__doc__, epilog='CLI overrides config.local.json (if present), then config.json. --config selects an alternative overlay. Reports are relative to the project directory.')
+    p=argparse.ArgumentParser(description=__doc__, epilog='Приоритет: CLI, config.local.json, config.json. --config выбирает другой файл переопределений. Отчёты сохраняются относительно проекта.')
     p.add_argument('hostname',nargs='?'); p.add_argument('--version',action='version',version=VERSION)
     p.add_argument('--config',type=Path); p.add_argument('--domain'); p.add_argument('--group',choices=GROUPS); p.add_argument('--type',choices=TYPES)
-    p.add_argument('--transport',choices=TRANSPORTS); p.add_argument('--server',action='append',help='DNS IP(s), comma-separated; repeatable')
+    p.add_argument('--transport',choices=TRANSPORTS); p.add_argument('--server',action='append',help='IP DNS через запятую; можно повторять')
     for flag in ('count','timeout-ms','dns-timeout','dns-tries','workers','connect-timeout-ms'):
         p.add_argument('--'+flag,type=int)
-    p.add_argument('--ports',action='append',help='TCP ports to test on returned IPs, e.g. 443,80; opt-in')
-    p.add_argument('--expected-ip',action='append',help='expected IP set, comma-separated; per address family')
+    p.add_argument('--ports',action='append',help='TCP-порты для проверки полученных IP, например 443,80; только по запросу')
+    p.add_argument('--expected-ip',action='append',help='Ожидаемые IP через запятую, отдельно для каждого семейства')
     p.add_argument('--output-dir'); p.add_argument('--list',action='store_true')
-    p.add_argument('--authority-resolver',help='Bootstrap resolver IP or SYSTEM'); p.add_argument('--authority-transport',choices=TRANSPORTS[:-1],help='Transport for NS discovery'); p.add_argument('--authority-budget',type=int,help='Total authority discovery/query budget (seconds)')
-    p.add_argument('--tls-ca-file',help='Optional trusted CA bundle; verification remains enabled'); p.add_argument('--full',action='store_true',help='All DNS transports plus authority and interception diagnostics'); p.add_argument('--watch-interval',type=int,help='Seconds between scans in watch mode'); p.add_argument('--watch-rounds',type=int,help='0 = run until interrupted'); p.add_argument('--tui',action='store_true',help='Interactive terminal menu'); p.add_argument('--run',action='store_true',help='Run directly instead of opening the default interactive menu')
+    p.add_argument('--authority-resolver',help='IP начального резолвера или SYSTEM'); p.add_argument('--authority-transport',choices=TRANSPORTS[:-1],help='Транспорт поиска NS'); p.add_argument('--authority-budget',type=int,help='Общий лимит поиска и опроса NS, секунды')
+    p.add_argument('--tls-ca-file',help='Файл доверенных CA; проверка сертификатов остаётся включённой'); p.add_argument('--full',action='store_true',help='Все транспорты, авторитетные NS и аномалии DNS'); p.add_argument('--watch-interval',type=int,help='Интервал мониторинга, секунды'); p.add_argument('--watch-rounds',type=int,help='0 = до остановки'); p.add_argument('--tui',action='store_true',help='Интерактивное меню'); p.add_argument('--run',action='store_true',help='Запуск без меню')
     for flag in ('tcp-only','no-ping','no-save','no-history','no-html','no-color','dnssec','exit-on-mismatch','authoritative','interception','watch','exit-on-change'):
-        p.add_argument('--'+flag,action='store_true',default=None,help={'authoritative':'Discover zone NS and query with recursion disabled','interception':'Probe reserved .invalid and compare plain vs secure DNS','watch':'Repeat scans in foreground','exit-on-change':'Exit 4 if DNS history or monitor state changes'}.get(flag))
+        p.add_argument('--'+flag,action='store_true',default=None,help={'authoritative':'Найти NS зоны и опросить без рекурсии','interception':'Проверить .invalid и сравнить обычный и защищённый DNS','watch':'Повторять проверки в текущем процессе','exit-on-change':'Код 4 при обнаружении изменений'}.get(flag))
+    p._positionals.title='Позиционные параметры'; p._optionals.title='Параметры'
     a=p.parse_args(argv)
     try:
         cfg={**DEFAULTS,**json.loads((ROOT/'config.json').read_text(encoding='utf-8-sig'))}
@@ -124,7 +127,7 @@ def select_resolvers(cfg):
         for raw in split(cfg['Server']):
             address=ip(raw)
             if not any(r['DNS']==address for r in chosen):
-                # Reuse known encrypted endpoints even for a custom selection.
+                # Используем известные защищённые адреса и при ручном выборе DNS.
                 known=next((r for r in cfg['Resolvers'] if r['DNS']==address),None)
                 chosen.append({**(known or dict(Name='Custom '+address,DNS=address)), 'Group':'Custom'})
         return chosen
@@ -144,7 +147,7 @@ def jobs_for(cfg,servers):
 
 def extract_response(dns, response, kind, domain):
     code=dns.rcode.to_text(response.rcode()); records={}; aliases=[]
-    # Follow only the queried name and CNAME chain, not unrelated answer RRs.
+    # Учитываем только запрошенное имя и цепочку CNAME, а не посторонние записи.
     name=dns.name.from_text(domain+'.'); visited=set()
     while name not in visited:
         visited.add(name)
@@ -205,7 +208,7 @@ def ping_ip(cfg,address):
     n=cfg['Count']; timeout=cfg['TimeoutMs']/1000; durations=[]; details=[]
     if os.name!='nt' and not shutil.which('ping'): return dict(Ping='UNAVAILABLE',Received=0,Sent=0,RTT_ms=None,Loss_pct=None,PingDetail='ping executable not found')
     if os.name=='nt':
-        # .NET Ping avoids parsing localized Windows ping output (including IPv6).
+        # NET Ping исключает разбор локализованного вывода Windows (включая IPv6).
         script = r"""$ErrorActionPreference='Stop'; $p=New-Object System.Net.NetworkInformation.Ping; $out=@(); try { for($i=0;$i -lt [int]$env:DC_COUNT;$i++){ try { $r=$p.Send($env:DC_IP,[int]$env:DC_TIMEOUT); $out+=@{Status=$r.Status.ToString(); RTT=$r.RoundtripTime} } catch { $out+=@{Status='Error'; RTT=0} } } } finally { $p.Dispose() }; ConvertTo-Json -InputObject @($out) -Compress"""
         try:
             exe=shutil.which('powershell.exe') or shutil.which('pwsh.exe')
@@ -217,13 +220,15 @@ def ping_ip(cfg,address):
             return dict(Ping=status,Received=received,Sent=len(replies),RTT_ms=round(sum(durations)/received,1) if received else None,Loss_pct=round(100*(n-received)/n,1) if status!='ERROR' else None,PingDetail=', '.join(r['Status'] for r in replies))
         except (OSError,ValueError,subprocess.SubprocessError) as e:
             return dict(Ping='ERROR',Received=0,Sent=0,RTT_ms=None,Loss_pct=None,PingDetail=str(e))
-    # Linux iputils output is parsed under LC_ALL=C.
+    # Различия iputils и BSD ping: в macOS IPv6 использует отдельную команду.
     for _ in range(n):
-        args=['ping','-n','-c','1','-W',str(timeout),'-6' if ':' in address else '-4',address]
+        if sys.platform=='darwin':
+            args=['ping6','-n','-c','1',address] if ':' in address else ['ping','-n','-c','1','-W',str(cfg['TimeoutMs']),address]
+        else: args=['ping','-n','-c','1','-W',str(timeout),'-6' if ':' in address else '-4',address]
         try:
             proc=subprocess.run(args,capture_output=True,timeout=timeout+3,env={**os.environ,'LC_ALL':'C'})
             out=proc.stdout.decode(errors='replace')+'\n'+proc.stderr.decode(errors='replace')
-            # Parse echo reply, not an ICMP error.
+            # Разбираем ответ echo, а не ошибку ICMP.
             match=re.search(r'(?:time|время)\s*([=<])\s*(\d+(?:[.,]\d+)?)\s*(?:ms|мс)',out,re.I)
             if proc.returncode==0 and match:
                 durations.append(float(match[2].replace(',','.')) if match and match[1]=='=' else (0.5 if match else None))
@@ -246,7 +251,7 @@ def tcp_check(cfg,address,port):
 
 def parallel(jobs,worker,workers,display):
     results=[None]*len(jobs)
-    with console_ui.live(len(jobs),COLOR) as advance, futures.ThreadPoolExecutor(max_workers=workers) as pool:
+    with console_ui.live(len(jobs),COLOR and not _QUIET.get()) as advance, futures.ThreadPoolExecutor(max_workers=workers) as pool:
         pending={pool.submit(worker,*job):i for i,job in enumerate(jobs)}
         for count,f in enumerate(futures.as_completed(pending),1):
             idx=pending[f]; results[idx]=f.result(); display(count,len(jobs),results[idx]); advance()
@@ -298,15 +303,15 @@ def write_reports(directory,report):
     directory.mkdir(parents=True,exist_ok=True)
     base=directory/('dns-results-'+dt.datetime.now(dt.timezone.utc).strftime('%Y%m%d-%H%M%S-%f'))
     fields=('Group','Provider','DNS','Endpoint','Type','Transport','ActualTransport','IP','TTL','Status','DNS_ms','Ping','RTT_ms','Loss_pct','AD','Expected','Error')
-    sections=[('DNS results',report['Results'],fields),('Unique IPs',report['UniqueIPs'],('IP','Resolvers','Ping','RTT_ms','Loss_pct')),('TCP connectivity',report['Ports'],('IP','Port','Status','Connect_ms','Error')),('Transport comparison',report['TransportComparison'],('DNS','Type','Pair','Status','Left','Right')),('History changes',report['Changes'],('DNS','Type','Transport','Previous','Current','Report')),('Fastest answers',report['Ranking'],('Provider','DNS','Type','Transport','DNS_ms')),('Authoritative responses',report.get('Authority',{}).get('Results',[]),('NS','IP','Type','Status','AA','Records','CNAME','DNS_ms','Error')),('Authority comparison',report.get('AuthorityComparison',[]),('DNS','Type','Transport','Status','AuthorityAnswers')),('Interception canary',report.get('Interception',{}).get('Probes',[]),('DNS','Transport','Status','DNSStatus','Records','Error')),('Interception target comparison',report.get('Interception',{}).get('TargetComparisons',[]),('DNS','Type','Pair','Status','Left','Right')),('Interception signals',report.get('Interception',{}).get('Signals',[]),('DNS','Type','Pair','Status','Reason')),('Monitor events',report.get('MonitorEvents',[]),('DNS','Type','Transport','Event','Previous','Current')),('Diagnostic assessment',report.get('Assessment',[]),('Level','Check','Finding','Action'))]
-    # Publish JSON atomically after writing other reports; history cannot read a partial JSON file.
+    sections=[('Результаты DNS',report['Results'],fields),('Уникальные IP',report['UniqueIPs'],('IP','Resolvers','Ping','RTT_ms','Loss_pct')),('Доступность TCP',report['Ports'],('IP','Port','Status','Connect_ms','Error')),('Сравнение транспортов',report['TransportComparison'],('DNS','Type','Pair','Status','Left','Right')),('Изменения истории',report['Changes'],('DNS','Type','Transport','Previous','Current','Report')),('Быстрые ответы',report['Ranking'],('Provider','DNS','Type','Transport','DNS_ms')),('Авторитетные ответы',report.get('Authority',{}).get('Results',[]),('NS','IP','Type','Status','AA','Records','CNAME','DNS_ms','Error')),('Сравнение с NS',report.get('AuthorityComparison',[]),('DNS','Type','Transport','Status','AuthorityAnswers')),('Контрольный домен',report.get('Interception',{}).get('Probes',[]),('DNS','Transport','Status','DNSStatus','Records','Error')),('Сравнение транспортов контрольной проверки',report.get('Interception',{}).get('TargetComparisons',[]),('DNS','Type','Pair','Status','Left','Right')),('Признаки аномалий',report.get('Interception',{}).get('Signals',[]),('DNS','Type','Pair','Status','Reason')),('События мониторинга',report.get('MonitorEvents',[]),('DNS','Type','Transport','Event','Previous','Current')),('Оценка диагностики',report.get('Assessment',[]),('Level','Check','Finding','Action'))]
+    # Публикуем JSON атомарно после остальных отчётов, чтобы история не читала неполный файл.
     json_path=base.with_suffix('.json')
     with base.with_suffix('.csv').open('w',encoding='utf-8-sig',newline='') as f:
         writer=csv.DictWriter(f,fieldnames=fields,extrasaction='ignore'); writer.writeheader(); writer.writerows({k:safe_csv(v) for k,v in r.items()} for r in report['Results'])
     base.with_suffix('.txt').write_text('\n'.join(f'{k}: {v}' for k,v in report['Summary'].items())+'\n\n'+'\n\n'.join(title+'\n'+table(rows,fs) for title,rows,fs in sections),encoding='utf-8')
     if report['Html']:
         esc=lambda x:html.escape(str(x),quote=True)
-        parts=['<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>DNS Checker report</title><style>body{font:15px system-ui;background:#101722;color:#e8edf4;margin:24px}h1,h2{color:#8edee9}section{overflow:auto;margin:24px 0}table{border-collapse:collapse;width:100%;background:#182232}th,td{text-align:left;padding:9px;border-bottom:1px solid #344255;white-space:nowrap}th{background:#25364c} .ok{color:#83e3a0} .bad{color:#ffad8e} small{color:#bac8db}.charts{display:grid;grid-template-columns:repeat(auto-fit,minmax(310px,1fr));gap:14px}.chart{background:#182232;padding:15px;border-radius:10px}.bar{display:grid;grid-template-columns:minmax(105px,1fr) 1fr 55px;gap:8px;align-items:center;margin:9px 0}.bar span{overflow-wrap:anywhere}meter{width:100%;height:20px;accent-color:#56c9dc}</style><h1>DNS Checker '+VERSION+'</h1><small>Offline report; DNS differences and ICMP failures are not proof of filtering.</small><section><h2>Summary</h2><table>']
+        parts=['<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Отчёт DNS Checker</title><style>body{font:15px system-ui;background:#101722;color:#e8edf4;margin:24px}h1,h2{color:#8edee9}section{overflow:auto;margin:24px 0}table{border-collapse:collapse;width:100%;background:#182232}th,td{text-align:left;padding:9px;border-bottom:1px solid #344255;white-space:nowrap}th{background:#25364c} .ok{color:#83e3a0} .bad{color:#ffad8e} small{color:#bac8db}.charts{display:grid;grid-template-columns:repeat(auto-fit,minmax(310px,1fr));gap:14px}.chart{background:#182232;padding:15px;border-radius:10px}.bar{display:grid;grid-template-columns:minmax(105px,1fr) 1fr 55px;gap:8px;align-items:center;margin:9px 0}.bar span{overflow-wrap:anywhere}meter{width:100%;height:20px;accent-color:#56c9dc}</style><h1>DNS Checker '+VERSION+'</h1><small>Автономный отчёт. Расхождения DNS и отсутствие ICMP не доказывают фильтрацию.</small><section><h2>Сводка</h2><table>']
         parts.extend(f'<tr><th>{esc(k)}</th><td>{esc(v)}</td></tr>' for k,v in report['Summary'].items()); parts.append('</table></section>'); parts.append(advanced.charts(report))
         for title,rows,fs in sections:
             parts.append('<section><h2>'+esc(title)+'</h2><table><tr>'+''.join('<th>'+esc(f)+'</th>' for f in fs)+'</tr>')
@@ -321,37 +326,54 @@ def main(argv=None):
     global COLOR
     cfg,servers,list_only=parse_args(argv); COLOR=cfg['Color']; section('DNS CHECKER '+VERSION+' | DNS / DDNS / CONNECTIVITY')
     if list_only:
-        print(table(servers,('Group','Name','DNS','DoH','DoT'))); print(f'Total: {len(servers)}'); return 0
+        print(table(servers,('Group','Name','DNS','DoH','DoT'))); print(f'Всего: {len(servers)}'); return 0
     try:
         load_dns()
         import rich
-    except ImportError: print('Install dependencies: uv sync (or python -m pip install -r requirements.txt)',file=sys.stderr); return 2
-    if cfg['TUI']: return advanced.tui(cfg,servers,run,sys.modules[__name__])
+    except ImportError: print('Установите зависимости: uv sync (или python -m pip install -r requirements.txt)',file=sys.stderr); return 2
+    if cfg['TUI']:
+        if not advanced.sys_tty():
+            print('Для меню нужен интерактивный терминал. Используйте --run.'); return 2
+        from dashboard import Dashboard
+        return Dashboard(cfg,sys.modules[__name__]).run()
     return run(cfg,servers)
 
 def run(cfg,servers):
     previous=[]; round_number=0; code=0
     while True:
         round_number+=1
-        if cfg['Watch']: section(f'MONITOR / ROUND {round_number}')
+        if cfg['Watch']: section(f'МОНИТОРИНГ / ЦИКЛ {round_number}')
         code,previous=scan(cfg,servers,previous)
         if code in (2,3,4) or not cfg['Watch'] or (cfg['WatchRounds'] and round_number>=cfg['WatchRounds']): return code
-        print(f"Next scan in {cfg['WatchIntervalSeconds']}s. Ctrl+C to stop.",flush=True)
+        print(f"Следующая проверка через {cfg['WatchIntervalSeconds']} с. Ctrl+C для остановки.",flush=True)
         time.sleep(cfg['WatchIntervalSeconds'])
 
-def scan(cfg,servers,previous=None):
+def scan(cfg,servers,previous=None,emit=None,on_query=None,on_report=None):
+    """Один цикл с необязательными обработчиками для оконного интерфейса."""
+    token=_QUIET.set(emit is not None)
+    try: return _scan(cfg,servers,previous,emit,on_query,on_report)
+    finally: _QUIET.reset(token)
+
+def _scan(cfg,servers,previous,emit,on_query,on_report):
+    def print(*args,sep=' ',end='\n',**kwargs):
+        if emit is None: __import__('builtins').print(*args,sep=sep,end=end,**kwargs)
+        else: emit(sep.join(map(str,args))+end)
+    def section(title): print('\n'+'='*60+'\n'+title+'\n'+'='*60)
+    def show_query(i,n,q):
+        if on_query: on_query(i,n,q)
+        print(f"{progress(i,n)} {q['Provider']:<20} {q['Type']:4} {q['Transport']:4} {paint(q['Status'].ljust(12),q['Status'])} {q['DNS_ms']:7.1f} мс  {', '.join(q['Records']) or '-'}",flush=True)
     start=time.monotonic(); jobs=list(jobs_for(cfg,servers)); print(f"Domain: {cfg['Domain']} | Resolvers: {len(servers)} | Queries: {len(jobs)} | Workers: {cfg['Workers']} | Mode: {cfg['Transport']}")
-    if any(r['Group']=='ISP' for r in servers): print('Note: ISP resolvers may restrict access to subscribers.')
-    section('01 / DNS RESOLUTION')
-    queries=parallel(jobs,lambda r,k,t:query(cfg,r,k,t),cfg['Workers'],lambda i,n,q:print(f"{progress(i,n)} {q['Provider']:<20} {q['Type']:4} {q['Transport']:4} {paint(q['Status'].ljust(12),q['Status'])} {q['DNS_ms']:7.1f} ms  {', '.join(q['Records']) or '-'}",flush=True))
+    if any(r['Group']=='ISP' for r in servers): print('DNS операторов могут быть доступны только их абонентам.')
+    section('01 / РАЗРЕШЕНИЕ DNS')
+    queries=parallel(jobs,lambda r,k,t:query(cfg,r,k,t),cfg['Workers'],show_query)
     addresses=sorted({a for q in queries for a in q['Records']},key=lambda x:(ipaddress.ip_address(x).version,int(ipaddress.ip_address(x))))
     cache={}
     if addresses and not cfg['NoPing']:
-        section('02 / UNIQUE IP PING')
+        section('02 / ICMP УНИКАЛЬНЫХ IP')
         values=parallel([(a,) for a in addresses],lambda a:(a,ping_ip(cfg,a)),cfg['Workers'],lambda i,n,r:print(f"{progress(i,n)} {r[0]:39} {paint(r[1]['Ping'],r[1]['Ping'])} | RTT {r[1]['RTT_ms']} ms | loss {r[1]['Loss_pct']}%",flush=True)); cache=dict(values)
     ports=[]
     if addresses and cfg['Ports']:
-        section('03 / TCP CONNECTIVITY')
+        section('03 / ДОСТУПНОСТЬ TCP')
         ports=parallel([(a,p) for a in addresses for p in cfg['Ports']],lambda a,p:tcp_check(cfg,a,p),cfg['Workers'],lambda i,n,r:print(f"{progress(i,n)} {r['IP']}:{r['Port']} {r['Status']} {r['Connect_ms']} ms",flush=True))
     rows=[]; mismatches=0
     for q in queries:
@@ -368,27 +390,30 @@ def scan(cfg,servers,previous=None):
     comparison=compare_transports(queries); directory=ROOT/Path(cfg['OutputDir']); changes,matched=compare_history(directory,cfg['Domain'],queries) if cfg['History'] else ([],0)
     auth={}; auth_cmp=[]; intercept={}
     if cfg['Authoritative']:
-        section('04 / AUTHORITATIVE DNS'); auth=advanced.authority(cfg,sys.modules[__name__]); auth_cmp=advanced.authority_comparison(queries,auth)
+        section('04 / АВТОРИТЕТНЫЕ DNS'); auth=advanced.authority(cfg,sys.modules[__name__]); auth_cmp=advanced.authority_comparison(queries,auth)
         print(f"Zone: {auth['Zone']} | Status: {auth['Status']} | Bootstrap: {auth['Bootstrap']} ({auth['Transport']})"); print(table(auth['Results'],('NS','IP','Type','Status','AA','Records'))); print('\n'.join(auth['Notes']))
     if cfg['Interception']:
-        section('05 / DNS INTERCEPTION SIGNALS'); intercept=advanced.interception(cfg,servers,queries,sys.modules[__name__]); print(f"Canary: {intercept['Canary']} | {intercept['Conclusion']}"); print(table(intercept['Signals'],('DNS','Pair','Reason'))); print(table(intercept['Probes'],('DNS','Transport','Status','DNSStatus'))); print(table(intercept['TargetComparisons'],('DNS','Type','Pair','Status')))
+        section('05 / ПРИЗНАКИ АНОМАЛИЙ DNS'); intercept=advanced.interception(cfg,servers,queries,sys.modules[__name__]); print(f"Canary: {intercept['Canary']} | {intercept['Conclusion']}"); print(table(intercept['Signals'],('DNS','Pair','Reason'))); print(table(intercept['Probes'],('DNS','Transport','Status','DNSStatus'))); print(table(intercept['TargetComparisons'],('DNS','Type','Pair','Status')))
     events=advanced.monitor_changes(previous or [],queries,sys.modules[__name__]) if cfg['Watch'] else []
     summary=dict(Version=VERSION,Domain=cfg['Domain'],Timestamp=dt.datetime.now(dt.timezone.utc).isoformat(),Queries=len(queries),Successful=sum(q['Status']=='OK' for q in queries),UniqueIPs=len(addresses),ICMPReachable=sum(r['Ping'] in ('OK','PARTIAL') for r in unique),ExpectedMismatches=mismatches,TransportDifferences=sum(r['Status']=='DIFFERENT' for r in comparison),HistoryCompared=matched,HistoryChanges=len(changes),ElapsedSeconds=round(time.monotonic()-start,2),StatusCounts=dict(collections.Counter(q['Status'] for q in queries)),AuthorityZone=auth.get('Zone'),AuthorityStatus=auth.get('Status','SKIP'),AuthorityDifferences=sum(r['Status']=='DIFFERENT' for r in auth_cmp),InterceptionSignals=len(intercept.get('Signals',[])),MonitorEvents=len(events))
     findings=console_ui.assessment(summary,queries,unique,ports,intercept,cfg)
-    section('06 / SUMMARY'); print('\n'.join(f'  {k}: {v}' for k,v in summary.items())); print('\n'+table(unique,('IP','Resolvers','Ping','RTT_ms','Loss_pct')))
-    print('\nDNS RESULTS\n'+table(rows,('Provider','DNS','Type','Transport','IP','TTL','Status','DNS_ms','Ping','Expected')))
+    section('06 / СВОДКА'); print('\n'.join(f'  {k}: {v}' for k,v in summary.items())); print('\n'+table(unique,('IP','Resolvers','Ping','RTT_ms','Loss_pct')))
+    print('\nРЕЗУЛЬТАТЫ DNS\n'+table(rows,('Provider','DNS','Type','Transport','IP','TTL','Status','DNS_ms','Ping','Expected')))
     failures=[q for q in queries if q['Error']]
-    if failures: print('\nDNS ERRORS\n'+table(failures,('Provider','Transport','Status','Error')))
-    if ports: print('\nTCP PORTS\n'+table(ports,('IP','Port','Status','Connect_ms')))
-    if ranking: print('\nFASTEST ANSWERS\n'+table(ranking,('Provider','Type','Transport','DNS_ms')))
-    if comparison: print('\nTRANSPORT COMPARISON\n'+table(comparison,('DNS','Type','Pair','Status')))
-    if events: print('\nMONITOR EVENTS\n'+table(events,('DNS','Type','Transport','Event','Previous','Current')))
-    if auth_cmp: print('\nAUTHORITY COMPARISON\n'+table(auth_cmp,('DNS','Type','Transport','Status','AuthorityAnswers')))
-    if changes: print('\nHISTORY CHANGES\n'+table(changes,('DNS','Type','Transport','Previous','Current')))
-    console_ui.show_assessment(findings,cfg['Color'])
-    print('\nDifferences may reflect cache, CDN, resolver policy or filtering. AD is a resolver claim, not local DNSSEC validation. ICMP failure does not prove host failure.')
+    if failures: print('\nОШИБКИ DNS\n'+table(failures,('Provider','Transport','Status','Error')))
+    if ports: print('\nПОРТЫ TCP\n'+table(ports,('IP','Port','Status','Connect_ms')))
+    if ranking: print('\nБЫСТРЫЕ ОТВЕТЫ\n'+table(ranking,('Provider','Type','Transport','DNS_ms')))
+    if comparison: print('\nСРАВНЕНИЕ ТРАНСПОРТОВ\n'+table(comparison,('DNS','Type','Pair','Status')))
+    if events: print('\nСОБЫТИЯ МОНИТОРИНГА\n'+table(events,('DNS','Type','Transport','Event','Previous','Current')))
+    if auth_cmp: print('\nСРАВНЕНИЕ С NS\n'+table(auth_cmp,('DNS','Type','Transport','Status','AuthorityAnswers')))
+    if changes: print('\nИЗМЕНЕНИЯ ИСТОРИИ\n'+table(changes,('DNS','Type','Transport','Previous','Current')))
+    if emit is None: console_ui.show_assessment(findings,cfg['Color'])
+    else: print('\nОЦЕНКА\n'+'\n'.join(f"{r['Level']} | {r['Check']}: {r['Finding']} {r['Action']}" for r in findings))
+    print('\nПричины расхождений: кеш, CDN, политика DNS или фильтрация. AD — утверждение резолвера, а не локальная проверка DNSSEC. Отсутствие ICMP не доказывает недоступность узла.')
+    report=dict(Summary=summary,Queries=queries,Results=rows,UniqueIPs=unique,Ranking=ranking,Ports=ports,TransportComparison=comparison,Changes=changes,Html=cfg['Html'],Authority=auth,AuthorityComparison=auth_cmp,Interception=intercept,MonitorEvents=events,Assessment=findings)
+    if on_report: on_report(report)
     if not cfg['NoSave']:
-        try: base=write_reports(directory,dict(Summary=summary,Queries=queries,Results=rows,UniqueIPs=unique,Ranking=ranking,Ports=ports,TransportComparison=comparison,Changes=changes,Html=cfg['Html'],Authority=auth,AuthorityComparison=auth_cmp,Interception=intercept,MonitorEvents=events,Assessment=findings)); print(f'Reports: {base}.[json,csv,txt'+(',html]' if cfg['Html'] else ']'))
+        try: base=write_reports(directory,report); print(f'Reports: {base}.[json,csv,txt'+(',html]' if cfg['Html'] else ']'))
         except OSError as e: print(f'Report write error: {e}',file=sys.stderr); return 2,queries
     if cfg['ExitOnMismatch'] and mismatches: return 3,queries
     if cfg['ExitOnChange'] and (events or changes): return 4,queries

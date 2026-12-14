@@ -1,161 +1,101 @@
-# DNS Checker 4.0
+# DNS Checker 5.0
 
-Кроссплатформенная утилита диагностики DNS, DDNS и сетевой доступности. Python 3.10+, `uv`, `dnspython[doh]` и Rich. Windows, Linux, Docker; облегчённый вариант для OpenWrt/BusyBox. Rust не требуется: сетевые операции преимущественно ожидают I/O, а пул потоков уже обеспечивает параллельность.
+[English README](README.en.md) · [История изменений](CHANGELOG.md)
 
-## Быстрый старт
+Кроссплатформенная утилита диагностики DNS, DDNS и доступности сети. Основной язык проекта — русский. В Windows и Linux открывается полноэкранный интерфейс с клавиатурой и мышью. Для роутеров предусмотрен облегчённый режим.
 
-Установите [uv](https://docs.astral.sh/uv/getting-started/installation/) и Git. На Linux для ICMP установите системный `ping` (`iputils-ping` на Debian/Ubuntu). Windows использует .NET Ping через PowerShell.
+## Быстрый запуск
 
-```powershell
-# Windows PowerShell
-winget install --id astral-sh.uv -e
-# Откройте новый терминал после установки
-uv sync
-uv run python check_dns.py
-# либо, если выполнение локальных скриптов разрешено:
-.\check-dns.ps1
-```
-
-```bash
-# Linux, из корня проекта
-uv sync
-./check-dns.sh
-# или
-uv run python check_dns.py
-```
-
-При запуске без аргументов в интерактивном терминале открывается цветное меню. Любой параметр включает CLI (кроме явного `--tui`). При перенаправлении ввода/вывода без TTY выполняется обычная диагностика, без запроса ввода. Для сценариев используйте `--run` / `-Run`, для меню `--tui` / `-Tui`. `NO_COLOR=1` или `--no-color` отключает цвета, если терминал не поддерживает их. Русская документация; интерфейс на английском для совместимости терминалов. Ctrl+C прекращает мониторинг; выполняющиеся сетевые операции могут завершаться по своим тайм-аутам.
-
-### uv и воспроизводимость
-
-`pyproject.toml` задаёт зависимости и dev-группу (pytest). В этой сборке нет `uv.lock`: локальный доступ к PyPI заблокирован. На машине с интернетом выполните:
-
-```bash
-uv lock
-uv sync --locked
-uv run --locked pytest -v
-# добавьте uv.lock в Git после успешной генерации
-```
-
-`uv sync --no-dev` устанавливает только runtime. В Docker и CI при отсутствии lock используется обычное разрешение зависимостей; после коммита lock Docker проверяет `--locked`. При необходимости без uv: `python -m pip install -r requirements.txt`, затем `python check_dns.py`; оба лаунчера сначала ищут uv, затем локальную .venv или системный Python. `DNS_CHECKER_PYTHON` позволяет явно выбрать исполняемый файл Python. Старая Windows-реализация `check-dns-native.ps1` остаётся доступна без Python, но не имеет новых возможностей 4.0.
-
-## Меню
-
-| Клавиша | Действие |
-|---|---|
-| 1–5 | Домен, группа, A/AAAA/Both, транспорт, число потоков |
-| 6–9 | ICMP, TCP-порты, авторитетные NS, признаки перехвата |
-| C / E | Свои DNS и ожидаемые IP |
-| T / O / D | Тайм-ауты и попытки, отчёты и цвета, DNSSEC AD |
-| P | Предустановки quick/full/ddns |
-| S | Сохранить текущие настройки в игнорируемый config.local.json (с подтверждением) |
-| R / W | Диагностика / мониторинг (0 циклов = непрерывно) |
-| L / Q | Список резолверов / выход |
-
-Quick отключает дополнительные проверки и ping; Full включает все доступные транспорты, авторитетные NS и контроль .invalid; DDNS включает историю, авторитетные NS и ping. TCP-порты всегда задаются отдельно; пресеты сохраняют пользовательский список. Результаты включают цветной прогресс, подробные таблицы, список уникальных IP, скорость DNS, диагностическую оценку с рекомендациями. Оценка не является формальным доказательством вмешательства или доступности приложения.
-
-## CLI (Windows / Linux)
+Windows (PowerShell):
 
 ```powershell
-.\check-dns.ps1 -Help
-.\check-dns.ps1 -List -Group RU
-.\check-dns.ps1 -Domain example.com -Full -Type Both -Ports '443,80'
-.\check-dns.ps1 -Domain example.com -Watch -WatchInterval 60 -WatchRounds 10
-.\check-dns.ps1 -Run
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\check-dns.ps1
 ```
+
+Linux / macOS (Bash):
+
+```bash
+bash ./check-dns.sh
+```
+
+При первом запуске загрузчик ищет uv в PATH или `.tools/uv`, при отсутствии загружает официальный установщик Astral по HTTPS, устанавливает uv локально и запускает `uv run`. uv автоматически создаёт `.venv`, устанавливает подходящий Python при необходимости и синхронизирует зависимости. Требуются доступ к Astral/GitHub/PyPI, права записи в каталог и на Unix — curl. Системный PATH и политика PowerShell не меняются. При наличии `uv.lock` запуск использует `--locked`. Для запрета сетевой установки установите `DNS_CHECKER_OFFLINE=1`; для заранее установленного окружения задайте `DNS_CHECKER_PYTHON` (путь к Python, зависимости должны быть установлены).
+
+## Управление
+
+- Стрелки ↑ ↓ — выбор пункта; Enter — выполнить или открыть диалог.
+- Tab / Shift+Tab — фокус между меню и прокручиваемым журналом; мышь — клик по пунктам, прокрутка и работа в диалогах.
+- F5 — запуск, F2 — запись личных настроек, Esc / Ctrl+C — запрос остановки после текущего цикла или выход, если проверка не выполняется.
+- «Сводка и задержки» — распределение статусов, диаграммы времени ответов, уникальные IP, оценка.
+- «Сценарий проверки» — быстрый, полный или DDNS. TCP-порты задаются вручную.
+
+Прогресс DNS обновляется в процессе опроса, затем отображаются остальные этапы и итоговая статистика. Во время сканирования конфигурация заблокирована. Остановка мониторинга не прерывает уже запущенный сетевой запрос. Рекомендуется терминал от 100×28 символов с UTF-8, например Windows Terminal. Без TTY запуск без аргументов выполняет диагностику, не ожидая ввода. `--tui` принудительно открывает меню только в интерактивном терминале.
+
+## CLI и конфигурация
 
 ```bash
 ./check-dns.sh --help
 ./check-dns.sh --list --group RU
 ./check-dns.sh --domain example.com --full --type Both --ports 443,80
-./check-dns.sh --domain example.com --watch --watch-interval 60 --watch-rounds 10
-./check-dns.sh --run
+./check-dns.sh --watch --watch-interval 60 --watch-rounds 0
 ```
 
-Дополнительные параметры: `--group All|RU|ISP|Global|System|Custom`, `--server IP[,IP]` (repeatable), `--transport Auto|UDP|TCP|DoH|DoT|All`, `--workers 1..32`, `--count`, `--timeout-ms`, `--dns-timeout`, `--dns-tries`, `--connect-timeout-ms`, `--expected-ip IP[,IP]`, `--authoritative`, `--authority-resolver`, `--authority-transport`, `--authority-budget`, `--interception`, `--dnssec`, `--tls-ca-file`, `--no-ping`, `--no-save`, `--no-history`, `--no-html`, `--no-color`, `--output-dir`, `--config`, `--exit-on-mismatch`, `--exit-on-change`. Полная справка выводится `--help`. PowerShell использует соответствующие параметры PascalCase (например, `-DnsTimeout`, `-ExpectedIP`, `-NoPing`).
+```powershell
+.\check-dns.ps1 -Help
+.\check-dns.ps1 -Domain example.com -Full -Type Both -Ports '443,80'
+.\check-dns.ps1 -Watch -WatchInterval 60
+```
 
-## Настройки и конфиденциальность
-
-`config.json` содержит все рабочие параметры и 40 DNS-позиций: RU (13), ISP (10), Global (16), System (1). ISP-серверы могут отвечать только своим абонентам. Список не является гарантией текущей доступности или открытой рекурсии. Редактируйте `config.local.json` для индивидуальных настроек (только изменяемые ключи):
+`config.json` — общий каталог из 40 позиций и настройки. `config.local.json` (игнорируется Git) переопределяет отдельные ключи. CLI имеет высший приоритет. `--config` / `-Config` выбирает альтернативный файл переопределений. JSON-ключи и коды DNS оставлены стабильными для совместимости с предыдущими отчётами. Скопируйте `config.local.example.json` в `config.local.json` и измените домен. Пример локальной конфигурации:
 
 ```json
-{
-  "Domain": "example.com",
-  "Group": "RU",
-  "Transport": "All",
-  "Workers": 8,
-  "Count": 3,
-  "DnsTimeoutSeconds": 3,
-  "Ports": [443],
-  "ExpectedIPs": [],
-  "WatchIntervalSeconds": 60,
-  "WatchRounds": 0
-}
+{"Domain":"example.com","Group":"RU","Transport":"All","Workers":8,"Count":3,"Ports":[443]}
 ```
 
-Порядок: базовый config.json → config.local.json (или выбранный `--config`) → CLI. Массивы заменяются целиком. Меню меняет рабочие настройки текущего процесса и записывает локальный файл только по явному `S`. Персональный файл, отчёты, .venv и Git-метаданные исключены из Docker-контекста; локальный конфиг и отчёты также исключены из Git. Не публикуйте диагностические отчёты без проверки их содержания: они содержат домены, IP и порты. DNS-запросы передаются выбранным резолверам; приложение не использует телеметрию.
+| Ключи | Назначение |
+|---|---|
+| Domain, Group, Type, Transport | Цель, группа, A/AAAA/Both, Auto/UDP/TCP/DoH/DoT/All |
+| Resolvers, Server, Port | Каталог, дополнительные IP, обычный DNS-порт |
+| Workers, DnsTimeoutSeconds, DnsTries | Параллелизм, тайм-аут и попытки DNS |
+| Count, TimeoutMs, NoPing | Серия ICMP, тайм-аут, отключение |
+| Ports, ConnectTimeoutMs | Явно заданные TCP-порты и тайм-аут |
+| ExpectedIPs, ExitOnMismatch | Ожидаемые IP, код 3 при несовпадении |
+| Authoritative, AuthorityResolver, AuthorityTransport, AuthorityBudgetSeconds | Поиск зоны и проверка NS, bootstrap и бюджет |
+| AuthorityMaxLabels, AuthorityMaxNS, AuthorityMaxIPsPerNS, AuthorityPort, AuthorityAllowPrivate | Ограничения NS; частные NS только по явному разрешению |
+| Interception, Dnssec, TLSCAFile | Аномалии, запрос DNSSEC, доверенный CA |
+| History, Html, NoSave, OutputDir, Color | История, HTML, запись отчётов, цвет CLI |
+| Watch, WatchIntervalSeconds, WatchRounds, ExitOnChange | Мониторинг, интервал, число циклов, код 4 |
 
-## Диагностические функции
+Группы: All, RU (российские), ISP (операторские), Global, System, Custom. Серверы операторов могут не отвечать из чужой сети. Auto выполняет UDP с переходом на TCP при усечении; DoH/DoT работают для записей каталога с соответствующими адресами, TLS проверяется. AD — утверждение резолвера, не локальная криптографическая валидация. Контроль `.invalid` и сравнение транспортов обнаруживают признаки, но не доказывают перехват. Авторитетный поиск зависит от bootstrap, это не полный trace от корня. ICMP может блокироваться; TCP handshake не проверяет приложение.
 
-- UDP, TCP, Auto (UDP → TCP при TC), DoH, DoT; пул потоков, тайм-ауты, повторы. DoH/DoT только у резолверов с настроенными endpoint; обязательная проверка TLS. `--dnssec` запрашивает DNSSEC и показывает флаг AD (заявление резолвера, не самостоятельная валидация).
-- A и AAAA, CNAME, TTL, IP, статус, время ответа; сравнение транспорта одного DNS. ICMP проверяется один раз для каждого уникального IP; TCP — только для явно заданных портов (максимум 20).
-- Авторитетные NS: поиск ближайшей зоны через выбранный bootstrap, разрешение адресов NS, запрос к ним с RD=0, проверка AA. Бюджет времени и числа NS; по умолчанию не обращается к частным/зарезервированным адресам NS. Это не полноценный итеративный DNS trace от root. CNAME и несовпадающие авторитетные ответы не интерпретируются как подтверждённая подмена.
-- Возможный перехват: случайный контрольный домен в зарезервированной зоне `.invalid`, сравнение ответов обычного и защищённого транспорта. Положительная запись .invalid — аномалия; несовпадения также возможны из-за CDN, кеша и политики резолвера. Отсутствие сигнала не исключает фильтрацию; недоступные проверки помечаются как неопределённые.
-- История: сравнение набора IP и статуса с последними подходящими JSON-отчётами по домену/резолверу/транспорту/типу; TTL не считается изменением IP. Мониторинг повторяет диагностику в foreground, фиксирует IP_CHANGE/STATUS_CHANGE. Интервал между циклами, а не между их началами. `--watch-rounds 0` до Ctrl+C; уведомления — консоль и отчёты (без внешнего сервиса).
-- TXT, CSV (основные DNS-записи), JSON (все данные), HTML (автономные графики, таблицы, оценка; без JS/CDN). JSON публикуется атомарно после других отчётов. Локальный отчёт не пересылается автоматически. `--no-save` не сохраняет отчёты; мониторинг всё равно сравнивает циклы в памяти.
+Отчёты TXT, CSV, JSON, автономный HTML с графиками сохраняются в `reports/`. История сравнивает записи по домену, DNS, транспорту и типу. Мониторинг работает в текущем процессе. Коды: 0 — есть положительный ответ, 1 — нет, 2 — ошибка, 3 — ожидаемый IP не совпал (если включено), 4 — изменение (если включено), 130 — прерывание CLI.
 
-Коды выхода: 0 — хотя бы один положительный ответ; 1 — нет положительного ответа; 2 — ошибка конфигурации/отчёта/зависимостей; 3 — ожидаемый IP отличается при `--exit-on-mismatch`; 4 — изменение при `--exit-on-change`; 130 — Ctrl+C. Код 0 не гарантирует успешность всех проверок.
+## Инструкции по платформам
 
-## OpenWrt / BusyBox
+| Платформа | Русский | English |
+|---|---|---|
+| Windows | [Инструкция](docs/ru/windows.md) | [Guide](docs/en/windows.md) |
+| Linux | [Инструкция](docs/ru/linux.md) | [Guide](docs/en/linux.md) |
+| macOS | [Инструкция](docs/ru/macos.md) | [Guide](docs/en/macos.md) |
+| Docker | [Инструкция](docs/ru/docker.md) | [Guide](docs/en/docker.md) |
+| OpenWrt / BusyBox | [Инструкция](docs/ru/openwrt.md) | [Guide](docs/en/openwrt.md) |
+| KeeneticOS / Entware | [Инструкция](docs/ru/keenetic.md) | [Guide](docs/en/keenetic.md) |
 
-Минимальный режим без Python: перенесите `check-dns-openwrt.sh`, `config.json` и при необходимости `config.local.json` в одну папку на роутере. Нужны BusyBox (`ash`, `nslookup`, `ping`, `timeout`, стандартные утилиты) и `jsonfilter` либо `jq`.
-
-```sh
-sh check-dns-openwrt.sh --help
-sh check-dns-openwrt.sh --domain example.com --group RU --type Both
-sh check-dns-openwrt.sh --domain example.com --watch --watch-interval 60 --watch-rounds 3
-```
-
-Lite — обычный DNS последовательно (транспорт выбирает nslookup), A/AAAA, ping, изменения между циклами, TSV в `/tmp/dns-checker`. Никаких изменений настроек роутера. Нет надёжного управления DNS TCP, DoH/DoT, авторитетных NS, Rich/TUI и HTML. Для полного режима нужны Python 3.10+, совместимые зависимости dnspython, httpx, Rich и ping; доступность пакетов зависит от архитектуры, версии OpenWrt и свободного места. `uv` может отсутствовать для платформы; допускается установка через системный Python. Не устанавливайте пакеты на роутер без проверки ресурсов. В этой сборке BusyBox протестирован на Linux, не на реальном роутере.
-
-## Docker
+## Разработка
 
 ```bash
-docker build -t dns-checker:4.0.0 .
-docker run --rm -it dns-checker:4.0.0 --tui
-docker run --rm dns-checker:4.0.0 --domain example.com --full --no-ping --no-save
-docker compose up --build
+uv lock
+uv sync --locked
+uv run --locked pytest -v
 ```
 
-Compose запускает пример мониторинга с именованным томом reports. Для сохранения отчётов вне контейнера используйте том или writable bind mount с разрешениями для UID 10001. Контейнер работает без root; для ICMP могут потребоваться разрешения среды (не включайте привилегированный режим автоматически). Не добавляйте личный конфиг в образ. При необходимости монтируйте его read-only отдельно и передавайте `--config`. Docker-сеть не идентична сети хоста. Dockerfile и Compose включены, сборка проверяется в CI; локально Docker недоступен.
+`check_dns.py` — движок; `advanced.py` — дополнительные проверки; `dashboard.py` — оконный интерфейс; `console_ui.py` — Rich/оценка; `check-dns-native.ps1` — автономный старый вариант Windows; `check-dns-openwrt.sh` и `check-dns-keenetic.sh` — Lite. `uv.lock` генерируется при доступе к реестру; не публикуйте выдуманный lock-файл. GitHub Actions проверяет Windows/Linux/macOS и сборку Docker. Личный конфиг, отчёты, окружение и локальный uv исключены из Git. Исторические коммиты сохранены без переписывания.
 
-## Тесты
+## Источники идей
 
-```bash
-uv run pytest -v
-# без uv, если зависимости уже установлены
-python -m pytest -v
-```
+- [Trippy](https://trippy.rs/) — панель статистики и задержек.
+- [btop](https://github.com/aristocratos/btop) — мышь, рамки и оконная организация.
+- [Doggo](https://doggo.mrkaran.dev/docs/) — читаемые цветные DNS-таблицы.
+- [prompt_toolkit](https://python-prompt-toolkit.readthedocs.io/en/stable/pages/full_screen_apps.html) — полноэкранный интерфейс.
+- [uv](https://docs.astral.sh/uv/reference/installer/) — локальная установка без изменения PATH.
 
-Локальные тесты без внешнего интернета: парсинг, конфиг, CLI, TUI, отчёты, оценка, DDNS, TCP и локальные серверы UDP/TCP (fallback), DoH/DoT с проверкой сертификата, авторитетные ответы, BusyBox. TLS-тесты требуют `openssl`; BusyBox-тесты — `busybox` и `jq`. GitHub Actions проверяет Windows/Linux, Python 3.10/3.13 и Docker. В текущей среде Windows, Docker, OpenWrt-устройство и публичные DNS не проверены.
-
-## Git / другой аккаунт
-
-В полном архиве есть `.git` с коммитами и тегами v3.0.0, v3.1.0, v4.0.0. Публичный ZIP содержит только отслеживаемые файлы. Bundle содержит Git-историю. Публикуйте из полного репозитория или клонируйте bundle. Используйте адрес реально созданного репозитория.
-
-```bash
-gh auth status
-gh auth login --hostname github.com
-# Если нужный аккаунт уже добавлен: gh auth switch --hostname github.com --user YOUR_LOGIN
-gh auth setup-git
-git status
-git log --oneline -3
-git remote -v
-git remote add origin https://github.com/YOUR_LOGIN/dns-checker.git
-# Если origin уже существует: git remote set-url origin https://github.com/YOUR_LOGIN/dns-checker.git
-git fetch origin
-git push -u origin main
-git push origin --tags
-```
-
-Не используйте `--force`. Если в удалённом репозитории уже есть несовместимая история, создайте отдельную ветку (`git push -u origin main:refs/heads/dns-checker-v4`), либо клонируйте удалённый репозиторий, перенесите отслеживаемые файлы из публичного ZIP, проверьте diff, затем закоммитьте. Лицензия не выбрана; перед публичным распространением определите условия лицензирования.
+Реализация собственная, исходный код перечисленных утилит не копировался. Лицензия пока не назначена владельцем.

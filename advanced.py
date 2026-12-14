@@ -1,4 +1,4 @@
-"""Optional v4 diagnostics; no network activity at import time."""
+"""Дополнительная диагностика; при импорте сетевые запросы не выполняются."""
 import collections
 import html
 import ipaddress
@@ -9,7 +9,7 @@ DEFINITIVE = {'OK', 'NXDOMAIN', 'NO_RECORDS'}
 
 
 def authority(cfg, engine):
-    """Find the closest zone via a configurable recursive bootstrap, then query NS IPs with RD=0."""
+    """Находит ближайшую зону через рекурсивный DNS и опрашивает её NS с RD=0."""
     dns = engine.load_dns()
     import dns.name
     resolver = next((r for r in cfg['Resolvers'] if r['DNS'] == cfg['AuthorityResolver']),
@@ -33,7 +33,7 @@ def authority(cfg, engine):
 
     name = dns.name.from_text(cfg['Domain'] + '.')
     zone, targets = None, []
-    # Query NS at each ancestor. A CNAME at the original owner is not a delegation.
+    # Запрос NS для каждого родительского имени. CNAME не является делегированием.
     for _ in range(min(len(name.labels), cfg['AuthorityMaxLabels'])):
         try:
             r = recursive(name, 'NS')
@@ -51,7 +51,7 @@ def authority(cfg, engine):
     if not zone:
         return dict(Zone=None, Bootstrap=resolver['DNS'], Transport=transport, Status='INCONCLUSIVE', Nameservers=[], Results=[], Notes=discovery or ['No NS RRset discovered'])
     kinds = ('A','AAAA') if cfg['Type']=='Both' else (cfg['Type'],)
-    # Try both address families per NS; bounded number of endpoints per NS.
+    # Проверяем оба семейства адресов с ограничением числа адресов каждого NS.
     for ns in targets[:cfg['AuthorityMaxNS']]:
         if time.monotonic() >= deadline: break
         addresses = []
@@ -61,8 +61,8 @@ def authority(cfg, engine):
                 _, records, _ = engine.extract_response(dns, r, kind, ns.rstrip('.'))
                 addresses.extend(records)
             except Exception as exc: discovery.append(f'{ns} {kind}: {type(exc).__name__}: {exc}')
-        # A nameserver with private/reserved addresses can be legitimate in a lab;
-        # only public addresses are contacted unless explicitly allowed.
+        # В лаборатории NS может иметь частный или зарезервированный адрес;
+        # без явного разрешения опрашиваем только публичные адреса.
         addresses = [a for a in dict.fromkeys(addresses) if cfg['AuthorityAllowPrivate'] or ipaddress.ip_address(a).is_global]
         if not addresses:
             discovery.append(f'{ns}: no permitted NS addresses'); continue
@@ -77,7 +77,7 @@ def authority(cfg, engine):
                     aa = bool(r.flags & dns.flags.AA)
                     status, records, aliases = engine.extract_response(dns,r,kind,cfg['Domain'])
                     if not aa: status='NOT_AUTHORITATIVE'; records={}
-                    elif aliases: status='CNAME_CHAIN'; records={}  # do not compare recursive terminal IP to an authoritative alias response
+                    elif aliases: status='CNAME_CHAIN'; records={}  # не сравниваем конечный рекурсивный IP с авторитетным псевдонимом
                     elif status=='NO_RECORDS' and not any(rr.rdtype==dns.rdatatype.SOA for rr in r.authority): status='INCONCLUSIVE'
                 except (TimeoutError,dns.exception.Timeout) as exc: status='TIMEOUT'; error=str(exc)
                 except Exception as exc: status='ERROR'; error=f'{type(exc).__name__}: {exc}'
@@ -100,8 +100,8 @@ def authority_comparison(queries, auth):
 
 
 def interception(cfg, servers, queries, engine):
-    """Use matched transport comparisons and a random reserved .invalid canary.
-    A positive answer is anomalous, not proof of an on-path interceptor.
+    """Сравнивает транспорты и случайное имя в зарезервированной зоне .invalid.
+    Положительный ответ — аномалия, а не доказательство перехвата.
     """
     domain=secrets.token_hex(12)+'.invalid'
     cc={**cfg,'Domain':domain}
@@ -115,7 +115,7 @@ def interception(cfg, servers, queries, engine):
     for q in results:
         status='EXPECTED' if q['Status']=='NXDOMAIN' else 'POSITIVE_INVALID' if q['Status']=='OK' and q['Records'] else 'UNEXPECTED_RESPONSE' if q['Status']=='NO_RECORDS' or q.get('CNAME') else 'INCONCLUSIVE'
         probes.append(dict(DNS=q['DNS'],Provider=q['Provider'],Transport=q['Transport'],Status=status,DNSStatus=q['Status'],Records=q['Records'],Error=q['Error']))
-    # Complete matched target pairs even when the main scan was Auto/UDP only.
+    # Дополняем пары транспортов даже при основной проверке в режиме Auto/UDP.
     existing={(q['DNS'],q.get('ResolverPort',53),q['Type'],q['Transport']) for q in queries}
     kinds=('A','AAAA') if cfg['Type']=='Both' else (cfg['Type'],)
     extra=[]
@@ -145,7 +145,7 @@ def monitor_changes(previous, current, engine):
 
 
 def charts(report):
-    """Self-contained HTML charts, using native meter elements (no JS/CDN)."""
+    """Автономные HTML-графики на элементах meter (без JS и CDN)."""
     esc=lambda x:html.escape(str(x),quote=True)
     def bar(title,items):
         if not items: return ''
@@ -155,11 +155,11 @@ def charts(report):
     latency=[(q['Provider']+' / '+q['Type']+' / '+q['Transport'],q['DNS_ms']) for q in report.get('Ranking',[])]
     ips=[(q['IP'],q['Resolvers']) for q in report.get('UniqueIPs',[])]
     port=collections.Counter(q['Status'] for q in report.get('Ports',[]))
-    return '<div class="charts">'+bar('DNS status / query count',list(status.items()))+bar('Fastest DNS queries / ms',latency)+bar('IP agreement / resolvers',ips)+bar('TCP status / port checks',list(port.items()))+'</div>'
+    return '<div class="charts">'+bar('Статусы DNS / число запросов',list(status.items()))+bar('Быстрые ответы DNS / мс',latency)+bar('Совпадение IP / резолверы',ips)+bar('Статусы TCP / проверка портов',list(port.items()))+'</div>'
 
 
 def tui(cfg, servers, run, engine, read=input):
-    """Line-oriented TUI works over SSH and Windows without curses or extra packages."""
+    """Резервное построчное меню для SSH и Windows без curses."""
     if not sys_tty() and read is input:
         print('TUI requires an interactive terminal. Use CLI flags for automation.'); return 2
     cfg=dict(cfg); last=None
