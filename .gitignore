@@ -1,0 +1,7 @@
+config.local.json
+reports/
+dns-results-*.txt
+dns-results-*.csv
+dns-results-*.json
+__pycache__/
+*.pyc

@@ -1,0 +1,216 @@
+{
+  "Domain": "example.com",
+  "Group": "All",
+  "Type": "A",
+  "Count": 3,
+  "TimeoutMs": 1500,
+  "DnsTimeoutSeconds": 3,
+  "DnsTries": 1,
+  "TcpOnly": false,
+  "NoPing": false,
+  "NoSave": false,
+  "OutputDir": "reports",
+  "Server": [],
+  "Resolvers": [
+    {
+      "Name": "System resolver",
+      "DNS": "SYSTEM",
+      "Group": "System"
+    },
+    {
+      "Name": "Yandex Basic 1",
+      "DNS": "77.88.8.8",
+      "Group": "RU"
+    },
+    {
+      "Name": "Yandex Basic 2",
+      "DNS": "77.88.8.1",
+      "Group": "RU"
+    },
+    {
+      "Name": "Yandex Safe 1",
+      "DNS": "77.88.8.88",
+      "Group": "RU"
+    },
+    {
+      "Name": "Yandex Safe 2",
+      "DNS": "77.88.8.2",
+      "Group": "RU"
+    },
+    {
+      "Name": "Yandex Family 1",
+      "DNS": "77.88.8.7",
+      "Group": "RU"
+    },
+    {
+      "Name": "Yandex Family 2",
+      "DNS": "77.88.8.3",
+      "Group": "RU"
+    },
+    {
+      "Name": "MSK-IX 1",
+      "DNS": "62.76.76.62",
+      "Group": "RU"
+    },
+    {
+      "Name": "MSK-IX 2",
+      "DNS": "62.76.62.76",
+      "Group": "RU"
+    },
+    {
+      "Name": "NSDI 1",
+      "DNS": "195.208.4.1",
+      "Group": "RU"
+    },
+    {
+      "Name": "NSDI 2",
+      "DNS": "195.208.5.1",
+      "Group": "RU"
+    },
+    {
+      "Name": "SkyDNS",
+      "DNS": "193.58.251.251",
+      "Group": "RU"
+    },
+    {
+      "Name": "Comss DNS 1",
+      "DNS": "83.220.169.155",
+      "Group": "RU"
+    },
+    {
+      "Name": "Comss DNS 2",
+      "DNS": "212.109.195.93",
+      "Group": "RU"
+    },
+    {
+      "Name": "MTS MSK/SPB 1",
+      "DNS": "213.87.2.88",
+      "Group": "ISP"
+    },
+    {
+      "Name": "MTS MSK/SPB 2",
+      "DNS": "213.87.2.89",
+      "Group": "ISP"
+    },
+    {
+      "Name": "MTS Ural 1",
+      "DNS": "213.87.74.21",
+      "Group": "ISP"
+    },
+    {
+      "Name": "MTS Ural 2",
+      "DNS": "213.87.74.5",
+      "Group": "ISP"
+    },
+    {
+      "Name": "MTS Siberia 1",
+      "DNS": "213.87.210.20",
+      "Group": "ISP"
+    },
+    {
+      "Name": "MTS Siberia 2",
+      "DNS": "213.87.211.20",
+      "Group": "ISP"
+    },
+    {
+      "Name": "MTS South 1",
+      "DNS": "178.155.7.18",
+      "Group": "ISP"
+    },
+    {
+      "Name": "MTS South 2",
+      "DNS": "178.155.7.17",
+      "Group": "ISP"
+    },
+    {
+      "Name": "MTS Far East 1",
+      "DNS": "213.87.99.120",
+      "Group": "ISP"
+    },
+    {
+      "Name": "MTS Far East 2",
+      "DNS": "213.87.99.100",
+      "Group": "ISP"
+    },
+    {
+      "Name": "Google 1",
+      "DNS": "8.8.8.8",
+      "Group": "Global"
+    },
+    {
+      "Name": "Google 2",
+      "DNS": "8.8.4.4",
+      "Group": "Global"
+    },
+    {
+      "Name": "Cloudflare 1",
+      "DNS": "1.1.1.1",
+      "Group": "Global"
+    },
+    {
+      "Name": "Cloudflare 2",
+      "DNS": "1.0.0.1",
+      "Group": "Global"
+    },
+    {
+      "Name": "Quad9 1",
+      "DNS": "9.9.9.9",
+      "Group": "Global"
+    },
+    {
+      "Name": "Quad9 2",
+      "DNS": "149.112.112.112",
+      "Group": "Global"
+    },
+    {
+      "Name": "OpenDNS 1",
+      "DNS": "208.67.222.222",
+      "Group": "Global"
+    },
+    {
+      "Name": "OpenDNS 2",
+      "DNS": "208.67.220.220",
+      "Group": "Global"
+    },
+    {
+      "Name": "AdGuard 1",
+      "DNS": "94.140.14.14",
+      "Group": "Global"
+    },
+    {
+      "Name": "AdGuard 2",
+      "DNS": "94.140.15.15",
+      "Group": "Global"
+    },
+    {
+      "Name": "Control D 1",
+      "DNS": "76.76.2.0",
+      "Group": "Global"
+    },
+    {
+      "Name": "Control D 2",
+      "DNS": "76.76.10.0",
+      "Group": "Global"
+    },
+    {
+      "Name": "DNS.WATCH 1",
+      "DNS": "84.200.69.80",
+      "Group": "Global"
+    },
+    {
+      "Name": "DNS.WATCH 2",
+      "DNS": "84.200.70.40",
+      "Group": "Global"
+    },
+    {
+      "Name": "CleanBrowsing",
+      "DNS": "185.228.168.9",
+      "Group": "Global"
+    },
+    {
+      "Name": "Comodo",
+      "DNS": "8.26.56.26",
+      "Group": "Global"
+    }
+  ]
+}
