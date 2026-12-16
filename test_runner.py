@@ -12,7 +12,7 @@ import tempfile
 import uuid
 
 ROOT=Path(__file__).resolve().parent
-IMAGE='dns-checker-test:42.7.0'
+IMAGE='dns-checker-test:42.8.0'
 MAX_SOURCE_FILE=32*1024*1024
 MAX_SOURCE_TOTAL=100*1024*1024
 
@@ -38,20 +38,25 @@ def redirected(path):
 def source_signature(info):
     if not stat.S_ISREG(info.st_mode) or info.st_nlink!=1:
         raise ValueError('Source must be a regular single-link file')
-    return (info.st_dev,info.st_ino,info.st_size,info.st_mtime_ns)
+    if getattr(info,'st_file_attributes',0)&0x400:raise ValueError('Source redirected')
+    return (info.st_dev,info.st_ino,info.st_size,info.st_mtime_ns,info.st_ctime_ns)
 
 
 def copy_source(src,dst,expected):
+    from cancellation import checkpoint
+    checkpoint()
     if redirected(src):
         raise ValueError('Source redirected during snapshot')
     dst.parent.mkdir(parents=True,exist_ok=True)
-    with src.open('rb') as incoming:
+    flags=os.O_RDONLY|getattr(os,'O_BINARY',0)|getattr(os,'O_NONBLOCK',0)|getattr(os,'O_NOFOLLOW',0)
+    with os.fdopen(os.open(src,flags),'rb') as incoming:
         info=os.fstat(incoming.fileno())
         if source_signature(info)!=expected:
             raise ValueError('Source changed before snapshot')
         count=0
         with dst.open('xb') as outgoing:
             while True:
+                checkpoint()
                 chunk=incoming.read(65536)
                 if not chunk:break
                 count+=len(chunk)
@@ -62,6 +67,7 @@ def copy_source(src,dst,expected):
             raise ValueError('Source changed during snapshot')
         if redirected(src) or source_signature(src.stat())!=expected:
             raise ValueError('Source replaced during snapshot')
+        checkpoint()
         os.chmod(dst,stat.S_IMODE(info.st_mode))
 
 
@@ -77,12 +83,19 @@ def safe_local(root, relative):
 
 def snapshot(root, target):
     """Only shipped source files + lock; never copy live settings or database."""
-    with safe_local(root,'test-source-files.txt').open('rb') as handle:raw=handle.read(262145)
-    if len(raw)>262144:raise ValueError('Source manifest too large')
+    from cancellation import checkpoint
+    from release_verify import read_bounded_file
+    checkpoint()
+    root=Path(root);target=Path(target)
+    manifest=safe_local(root,'test-source-files.txt')
+    manifest_signature=source_signature(manifest.lstat())
+    raw=read_bounded_file(manifest,262144,'Source manifest too large')
+    if source_signature(manifest.lstat())!=manifest_signature:raise ValueError('Source manifest changed')
     files=raw.decode('utf-8').splitlines()
     if not 1<=len(files)<=2000 or len({unicodedata.normalize('NFC',name).casefold() for name in files+['uv.lock']})!=len(files)+1:raise ValueError('Invalid source manifest')
     copies=[];spellings={};total=0
     for name in files+['uv.lock']:
+        checkpoint()
         p=PurePosixPath(name)
         if not p.parts or p.as_posix()!=name or p.is_absolute() or '..' in p.parts or '\\' in name or ':' in name or any(part.endswith((' ','.')) for part in p.parts):raise ValueError('Unsafe source path')
         if any(not part.isprintable() or any(c in '<>"|?*' for c in part) or unicodedata.normalize('NFC',part)!=part or re.fullmatch(r'(?i)(CON|PRN|AUX|NUL|CONIN\$|CONOUT\$|COM[1-9¹²³]|LPT[1-9¹²³])',part.split('.')[0].rstrip(' ')) for part in p.parts):raise ValueError('Unsafe source path')
@@ -94,7 +107,7 @@ def snapshot(root, target):
             spellings[key]=spelling
         src=safe_local(root,name)
         if not src.is_file():raise ValueError(f'Missing source file: {name}')
-        signature=source_signature(src.stat())
+        signature=source_signature(src.lstat())
         size=signature[2]
         total+=size
         if size>MAX_SOURCE_FILE or total>MAX_SOURCE_TOTAL:
@@ -108,7 +121,17 @@ def snapshot(root, target):
     with tempfile.TemporaryDirectory(prefix='.snapshot-',dir=target.parent) as tmp:
         staged=Path(tmp)/'source';staged.mkdir()
         for src,name,signature in copies:
+            checkpoint()
+            if source_signature(safe_local(root,name).lstat())!=signature:raise ValueError('Source changed before copy')
             copy_source(src,staged/name,signature)
+        # Recheck every source after all copies, not just immediately after its
+        # own copy. This detects edits to earlier members during staging.
+        for src,name,signature in copies:
+            checkpoint()
+            if source_signature(safe_local(root,name).lstat())!=signature:raise ValueError('Source changed after copy')
+        if source_signature(safe_local(root,'test-source-files.txt').lstat())!=manifest_signature:
+            raise ValueError('Source manifest changed')
+        checkpoint()
         if redirected(target):
             raise ValueError('Snapshot target redirected')
         if target.exists():

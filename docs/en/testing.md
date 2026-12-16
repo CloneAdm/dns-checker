@@ -1,4 +1,6 @@
-# Isolated testing and CI (42.7.0)
+# Isolated testing and CI (42.8.0)
+
+Candidate 42.8.0: Source snapshot consistency: stable manifest reads, ctime and redirection checks, no-follow opening where available, chunk cancellation and final revalidation of every source. Six regression cases. Minimum 924 tests; native CI and manual Windows verification pending.
 
 Candidate 42.7.0: Evidence manifest schema 2 persists repository, attempt and three portable job IDs; validates uniqueness across all jobs and expected repository. Legacy evidence explicitly lacks portable data. Eight regression cases. Minimum 918 tests; native CI and manual Windows verification pending.
 

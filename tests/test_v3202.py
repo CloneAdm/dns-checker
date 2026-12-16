@@ -263,3 +263,58 @@ def test_snapshot_refuses_multiple_links(tmp_path):
     import stat
     with pytest.raises(ValueError,match='single-link'):
         launcher.source_signature(SimpleNamespace(st_mode=stat.S_IFREG,st_nlink=2))
+
+
+def test_snapshot_cancel_before_manifest(tmp_path):
+    import threading
+    from cancellation import scope,Cancelled
+    stop=threading.Event();stop.set()
+    with scope(stop),pytest.raises(Cancelled):launcher.snapshot(tmp_path/'missing',tmp_path/'target')
+
+
+def test_snapshot_cancel_after_first_copy_preserves_target(tmp_path,monkeypatch):
+    import threading
+    from cancellation import scope,Cancelled
+    root=tmp_path/'source';source(root)
+    target=tmp_path/'target';target.mkdir()
+    stop=threading.Event();original=launcher.copy_source
+    def copy(src,dst,signature):
+        original(src,dst,signature);stop.set()
+    monkeypatch.setattr(launcher,'copy_source',copy)
+    with scope(stop),pytest.raises(Cancelled):launcher.snapshot(root,target)
+    assert not list(target.iterdir()) and not list(tmp_path.glob('.snapshot-*'))
+
+
+def test_snapshot_detects_earlier_file_changed_during_later_copy(tmp_path,monkeypatch):
+    root=tmp_path/'source';source(root)
+    original=launcher.copy_source
+    def copy(src,dst,signature):
+        original(src,dst,signature)
+        if src.name=='uv.lock':(root/'check_dns.py').write_text('edited after first copy')
+    monkeypatch.setattr(launcher,'copy_source',copy)
+    with pytest.raises(ValueError,match='changed after copy'):launcher.snapshot(root,tmp_path/'target')
+    assert not (tmp_path/'target').exists()
+
+
+def test_snapshot_detects_manifest_edit_during_copy(tmp_path,monkeypatch):
+    root=tmp_path/'source';source(root)
+    original=launcher.copy_source
+    def copy(src,dst,signature):
+        original(src,dst,signature)
+        if src.name=='uv.lock':(root/'test-source-files.txt').write_text('edited')
+    monkeypatch.setattr(launcher,'copy_source',copy)
+    with pytest.raises(ValueError,match='manifest changed'):launcher.snapshot(root,tmp_path/'target')
+    assert not (tmp_path/'target').exists()
+
+
+def test_snapshot_direct_copy_cancellation_before_open(tmp_path):
+    import threading
+    from cancellation import scope,Cancelled
+    stop=threading.Event();stop.set()
+    with scope(stop),pytest.raises(Cancelled):launcher.copy_source(tmp_path/'missing',tmp_path/'target',None)
+    assert not (tmp_path/'target').exists()
+
+
+def test_snapshot_manifest_directory_is_refused(tmp_path):
+    root=tmp_path/'source';root.mkdir();(root/'test-source-files.txt').mkdir()
+    with pytest.raises(ValueError,match='regular single-link'):launcher.snapshot(root,tmp_path/'target')
