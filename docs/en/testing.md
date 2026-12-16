@@ -1,4 +1,6 @@
-# Isolated testing and CI (34.7.0)
+# Isolated testing and CI (34.8.0)
+
+Candidate 34.8.0: Strict JSON checks cancellation before reads and while traversing; invalid read limits are rejected. Two regressions. Minimum 485 tests.
 
 Candidate 34.7.0: TUI profile validation preserves a diagnostic ValueError even when CLI stderr is empty. One regression. Minimum 483 tests.
 

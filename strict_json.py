@@ -4,6 +4,8 @@ import math
 
 
 def loads(raw):
+    from cancellation import checkpoint
+    checkpoint()
     def pairs(items):
         result={}
         for key,value in items:
@@ -21,6 +23,7 @@ def loads(raw):
     stack=[(value,0)];nodes=0
     while stack:
         item,depth=stack.pop();nodes+=1
+        if nodes%256==0:checkpoint()
         if depth>24 or nodes>250000:raise ValueError('Слишком сложный JSON')
         if isinstance(item,float) and not math.isfinite(item):raise ValueError('Недопустимое число JSON')
         # Непарные UTF-16 суррогаты недопустимы в последующей UTF-8 записи.
@@ -29,11 +32,15 @@ def loads(raw):
             if any(any(0xD800<=ord(c)<=0xDFFF for c in k) for k in item):raise ValueError('Недопустимый ключ Unicode')
             stack.extend((v,depth+1) for v in item.values())
         elif isinstance(item,list):stack.extend((v,depth+1) for v in item)
+    checkpoint()
     return value
 
 
 def read_file(path, limit=100_000):
     """Ограничиваем чтение до разбора; BOM разрешён для локальных файлов Windows."""
+    from cancellation import checkpoint
+    checkpoint()
+    if type(limit) is not int or limit<1:raise ValueError('Некорректный лимит JSON')
     from pathlib import Path
     with Path(path).open('rb') as handle:
         raw=handle.read(limit+1)

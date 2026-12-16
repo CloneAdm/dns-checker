@@ -119,3 +119,17 @@ def test_cms_rejects_wrong_openssl(tmp_path,monkeypatch,version):
         return SimpleNamespace(returncode=0,stdout=version)
     monkeypatch.setattr(subprocess,'run',execute)
     with pytest.raises(ValueError,match='OpenSSL 3'):load_cms(p,p,p,pin)
+
+def test_strict_json_cancel_before_parse_and_read(tmp_path):
+    import threading
+    from cancellation import scope,Cancelled
+    from strict_json import loads,read_file
+    stop=threading.Event();stop.set()
+    with scope(stop),pytest.raises(Cancelled):loads('{}')
+    with scope(stop),pytest.raises(Cancelled):read_file(tmp_path/'missing')
+
+
+def test_strict_json_rejects_invalid_read_limits(tmp_path):
+    from strict_json import read_file
+    for limit in (-2,0,True,1.5):
+        with pytest.raises(ValueError,match='лимит'):read_file(tmp_path/'missing',limit)
