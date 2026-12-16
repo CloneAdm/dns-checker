@@ -133,3 +133,16 @@ def test_ddr_http_send_consumes_deadline(monkeypatch):
         def recv(self,n):pytest.fail('read after deadline')
     with pytest.raises(TimeoutError):
         ddr_http.post(Conn(),'example.com',443,'/dns-query',b'0'*12,1)
+
+@pytest.mark.parametrize('during',[False,True])
+def test_ddr_doq_cancel_propagates(monkeypatch,during):
+    import threading,ddr_quic
+    from cancellation import scope,checkpoint,Cancelled
+    stop=threading.Event()
+    async def exchange(*args):
+        assert during
+        stop.set();checkpoint()
+    monkeypatch.setattr(ddr_quic,'exchange',exchange)
+    if not during:stop.set()
+    with scope(stop),pytest.raises(Cancelled):
+        ddr_quic.probe({'DnsTimeoutSeconds':1},'127.0.0.1','localhost',853,None)

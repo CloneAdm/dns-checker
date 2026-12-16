@@ -23,12 +23,15 @@ def validate_peer(tls,address,target):
 
 
 async def exchange(cfg,address,target,port,query,result):
+    from cancellation import checkpoint
+    checkpoint()
     from aioquic.asyncio import connect
     from aioquic.quic.configuration import QuicConfiguration
     from cryptography import x509
     import certifi
     configuration=QuicConfiguration(is_client=True,alpn_protocols=['doq'],server_name=target,verify_mode=ssl.CERT_REQUIRED,cafile=cfg.get('TLSCAFile') or certifi.where(),idle_timeout=cfg['DnsTimeoutSeconds'])
     async with connect(address,port,configuration=configuration,wait_connected=True) as protocol:
+        checkpoint()
         tls=getattr(getattr(protocol,'_quic',None),'tls',None)
         try:validate_peer(tls,address,target)
         except x509.ExtensionNotFound as exc:raise ValueError('Нет SAN') from exc
@@ -42,17 +45,23 @@ async def exchange(cfg,address,target,port,query,result):
         r=dns.message.from_wire(await reader.readexactly(size))
         from dns_response import matches
         if await reader.read(1) or not matches(q,r):raise ValueError('Некорректный DoQ ответ')
+        checkpoint()
         result.update(Status='DNS_VERIFIED',DNSStatus=dns.rcode.to_text(r.rcode()),Note='DoQ в том же QUIC соединении; RCODE оценивается отдельно.')
 
 
 def probe(cfg,address,target,port,query):
+    from cancellation import checkpoint,Cancelled
+    checkpoint()
     result={'Resolver':address,'Target':target,'Port':port,'ALPN':'doq','Status':'UNVERIFIED','Note':'Экспериментальная DDR DoQ; настройки ОС не изменены.'}
     if cfg.get('Interface'):return {**result,'Status':'UNSUPPORTED','Error':'Привязка интерфейса для DDR DoQ не поддерживается'}
     try:
         import aioquic
     except ImportError:return {**result,'Status':'UNSUPPORTED','Error':'Требуется uv sync --extra quic'}
     try:asyncio.run(asyncio.wait_for(exchange(cfg,address,target,port,query,result),timeout=cfg['DnsTimeoutSeconds']))
+    except Cancelled:raise
     except Exception as exc:
+        checkpoint()
         if result['Status']=='TLS_VERIFIED':result['Status']='DNS_ERROR'
         result['Error']=type(exc).__name__
+    checkpoint()
     return result

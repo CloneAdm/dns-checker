@@ -1,4 +1,6 @@
-# Тестирование 33.7.0: изолированная среда
+# Тестирование 33.8.0: изолированная среда
+
+Кандидат 33.8.0: DDR DoQ проверяет отмену до сетевой операции, после TLS и перед подтверждением ответа; Cancelled больше не превращается в DNS_ERROR. Две регрессии. Минимум 466 тестов.
 
 Кандидат 33.7.0: DDR HTTP/2 пересчитывает остаток общего бюджета после отправки и не принимает ответ по истечении срока. Регрессия. Минимум 464 тестов.
 
@@ -76,7 +78,7 @@ Docker строит отдельный Linux-образ из снимка фай
 ```powershell
 $img = docker inspect dns-checker-ci-runner-1 --format '{{.Image}}'
 $base = docker image inspect $img --format '{{index .RepoDigests 0}}'
-Get-Content -Raw Dockerfile.runner | docker build --build-arg "RUNNER_BASE=$base" -t dns-checker-runner:33.7.0 -
+Get-Content -Raw Dockerfile.runner | docker build --build-arg "RUNNER_BASE=$base" -t dns-checker-runner:33.8.0 -
 ```
 
 Если контейнер уже удалён, возьмите digest сохранённого исходного образа через `docker image ls --digests`. Если digest отсутствует, укажите проверенный version tag вручную. Образ не содержит кода, конфигурации или токенов проектов. После безопасной перерегистрации, из папки существующего Compose с его фактическим именем файла (здесь `compose.yaml` — пример), используйте `compose.runner.override.yaml` из DNS Checker:

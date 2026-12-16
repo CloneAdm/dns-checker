@@ -1,4 +1,6 @@
-# Isolated testing and CI (33.7.0)
+# Isolated testing and CI (33.8.0)
+
+Candidate 33.8.0: DDR DoQ checks cancellation before network activity, after TLS and before confirming a response; Cancelled no longer becomes DNS_ERROR. Two regressions. Minimum 466 tests.
 
 Candidate 33.7.0: DDR HTTP/2 recomputes the remaining deadline after sending and rejects responses past the deadline. One regression. Minimum 464 tests.
 
