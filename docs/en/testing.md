@@ -1,4 +1,6 @@
-# Isolated testing and CI (33.4.0)
+# Isolated testing and CI (33.5.0)
+
+Candidate 33.5.0: Check explicit and inherited cancellation before scheduled report persistence; stop subsequent delivery after successful persistence. Two regressions. Minimum 459 tests.
 
 Candidate 33.4.0: Isolated test snapshot rejects Windows device names, local caches, SQLite WAL/SHM and ambiguous Unicode paths. Five regressions. Minimum 457 tests.
 

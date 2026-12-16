@@ -6,6 +6,11 @@ import telegram_queue
 
 
 def persist(store,cfg,job,report,stop=None):
+    from cancellation import current as current_stop,Cancelled
+    if stop is None:stop=current_stop.get()
+    def checkpoint():
+        if stop is not None and stop.is_set():raise Cancelled('Проверка остановлена')
+    checkpoint()
     current={**cfg,'NetworkProfile':job['name']}
     allow_notify=job.get('notify',False)
     allow_collector=job.get('collector',False) and bool(cfg.get('CollectorURL'))
@@ -26,6 +31,7 @@ def persist(store,cfg,job,report,stop=None):
     if allow_notify and cfg.get('Telegram'):
         try:telegram_notice=telegram_queue.event(current,report,comparison)
         except ValueError:status['Telegram']='CONFIG_ERROR'
+    checkpoint()
     ident=store.put(report,cfg['AgentName'],job['name'],collector=cfg['CollectorURL'] if allow_collector else None,notification=notification,telegram_notice=telegram_notice)
     def attempt(key,fn):
         if stop is not None and stop.is_set():return

@@ -203,3 +203,19 @@ def test_availability_oversize_payload_is_unknown(tmp_path,monkeypatch):
     result=summarize(store,'pc','direct','example.com',rules=rules)
     assert result['Checks']=={'PASS':0,'FAIL':0,'UNKNOWN':1}
     assert result['ObservedSuccessPercent'] is None
+
+@pytest.mark.parametrize('explicit',[True,False])
+def test_schedule_cancel_before_persistence(tmp_path,monkeypatch,explicit):
+    import threading
+    from cancellation import scope,Cancelled
+    from observability import Store
+    from scheduled_delivery import persist
+    store=Store(tmp_path/'db');stop=threading.Event()
+    def latest(*args):
+        stop.set()
+        return None
+    monkeypatch.setattr(store,'latest',latest)
+    job={'name':'test','domain':'example.com','notify':True}
+    with scope(None if explicit else stop),pytest.raises(Cancelled):
+        persist(store,config(),job,report(),stop=stop if explicit else None)
+    assert store.list()==[]
