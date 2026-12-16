@@ -227,3 +227,28 @@ def test_ci_policy_guards_new_dns_and_snapshot_fixes():
     expected=["test_assessment_divergent_ips","test_assessment_missing_resolver_is_inconclusive","test_assessment_same_resolver_conflict_is_inconclusive","test_assessment_matching_resolvers_with_timeout_is_inconclusive","test_assessment_complete_matching_resolvers_is_good","test_snapshot_windows_ctime_api_disagreement","test_snapshot_windows_still_detects_mtime_and_identity_changes","test_groups_complete_observed_cohort_is_same","test_groups_single_uncompared_family_prevents_full_agreement"]
     for platform in ('linux','win32','darwin'):
         assert set(expected)<=set(required_names(platform))
+
+
+@pytest.mark.parametrize('name',[' a','a ','a&#10;b','a'*4097])
+def test_junit_rejects_noncanonical_identity(tmp_path,name):
+    from ci_require_tests import check
+    path=tmp_path/'r.xml';path.write_text(f'<testsuite><testcase name="{name}"/></testsuite>')
+    with pytest.raises(ValueError,match='идентификатор'):check(path,[])
+
+
+def test_junit_dotted_skip_identity_collision(tmp_path):
+    from ci_require_tests import check
+    path=tmp_path/'r.xml';path.write_text('<testsuite><testcase classname="a.b" name="c"/><testcase classname="a" name="b.c"/></testsuite>')
+    with pytest.raises(ValueError,match='Коллизия'):check(path,[])
+
+
+def test_junit_inventory_digest_order_and_prefix_independent(tmp_path):
+    from ci_require_tests import check
+    path=tmp_path/'r.xml'
+    def run(rows):
+        path.write_text('<testsuite>'+''.join(rows)+'</testsuite>')
+        return check(path,[],details=True)['inventory_sha256']
+    a='<testcase classname="tests.mod" name="a"/>'
+    b='<testcase classname="mod" name="b"/>'
+    assert run([a,b])==run([b,a.replace('tests.mod','mod')])
+    assert run([a,b])!=run([a,b.replace('name="b"','name="c"')])

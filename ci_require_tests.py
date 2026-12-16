@@ -1,5 +1,7 @@
 """CI: обязательные интеграционные проверки не могут быть пропущены."""
 import argparse
+import hashlib
+import json
 import re
 import xml.etree.ElementTree as ET
 from pathlib import Path
@@ -26,11 +28,15 @@ def check(path,required,*,minimum=1,no_skips=False,minimum_passed=0,allowed_skip
         stack.extend((child,depth+1) for child in node)
     if not cases or root.tag not in ('testsuites','testsuite'):raise ValueError('Нет тестов в JUnit')
     parents={child:parent for parent in root.iter() for child in parent}
-    identities=set();by_name={}
+    identities=set();by_name={};skip_keys=set()
     for case in cases:
         checkpoint()
         identity=(case.get('classname','').removeprefix('tests.'),case.get('name'))
-        if not identity[1] or identity in identities:raise ValueError('Неоднозначный идентификатор теста JUnit')
+        if not identity[1] or any(len(v)>4096 or not v.isprintable() and v or v.strip()!=v for v in identity) or identity in identities:
+            raise ValueError('Неоднозначный идентификатор теста JUnit')
+        skip_key='.'.join(identity)
+        if skip_key in skip_keys:raise ValueError('Коллизия идентификатора теста JUnit')
+        skip_keys.add(skip_key)
         identities.add(identity)
         by_name.setdefault(identity[1],[]).append(case)
         if any(child.tag not in ('properties','system-out','system-err','skipped','failure','error') for child in case):raise ValueError('Неизвестный элемент результата JUnit')
@@ -68,7 +74,9 @@ def check(path,required,*,minimum=1,no_skips=False,minimum_passed=0,allowed_skip
         if unexpected:raise ValueError('Unexpected skipped tests: '+', '.join(sorted(unexpected)))
     if sum(c.find('skipped') is None for c in cases)<minimum_passed:raise ValueError('Недостаточно успешных тестов в JUnit')
     checkpoint()
-    if details:return {'total':len(cases),'passed':sum(c.find('skipped') is None for c in cases),'allowed_skips':sorted(skipped)}
+    if details:
+        inventory=json.dumps(sorted(identities),ensure_ascii=False,separators=(',',':')).encode('utf-8')
+        return {'total':len(cases),'passed':sum(c.find('skipped') is None for c in cases),'allowed_skips':sorted(skipped),'inventory_sha256':hashlib.sha256(inventory).hexdigest()}
     return len(cases)
 
 

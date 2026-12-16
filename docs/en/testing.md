@@ -1,4 +1,6 @@
-# Isolated testing and CI (43.8.0)
+# Isolated testing and CI (43.9.0)
+
+Candidate 43.9.0: JUnit canonical identities, skip-policy collision rejection and order-independent test inventory SHA-256. Six regression cases. Minimum 1003 tests; native CI and manual Windows verification pending.
 
 Candidate 43.8.0: Agent matrix validates unique IP counts, excludes scoped resolvers and unknown wire transports, prevents SAME with partial coverage while retaining confirmed divergence. Nine regression cases. Minimum 997 tests; native CI and manual Windows verification pending.
 
