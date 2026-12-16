@@ -12,6 +12,15 @@ ALLOWED = {'linux': set(), 'win32': LINUX_ONLY | BUSYBOX | WINDOWS_ONLY_EXCLUSIO
 
 
 COMMON_REQUIRED = (
+    'test_assessment_divergent_ips',
+    'test_assessment_missing_resolver_is_inconclusive',
+    'test_assessment_same_resolver_conflict_is_inconclusive',
+    'test_assessment_matching_resolvers_with_timeout_is_inconclusive',
+    'test_assessment_complete_matching_resolvers_is_good',
+    'test_snapshot_windows_ctime_api_disagreement',
+    'test_snapshot_windows_still_detects_mtime_and_identity_changes',
+    'test_groups_complete_observed_cohort_is_same',
+    'test_groups_single_uncompared_family_prevents_full_agreement',
     'test_anchor_hash_and_length',
     'test_anchor_stage_no_overwrite',
     'test_atomic_backup_and_db_audit',
@@ -80,7 +89,7 @@ def required_names(platform):
     return tuple(sorted(set(COMMON_REQUIRED) | (set(LINUX_REQUIRED) if platform=='linux' else set())))
 
 
-def verify(path, platform=None, minimum=970, *, require_critical=False):
+def verify(path, platform=None, minimum=973, *, require_critical=False):
     platform = sys.platform if platform is None else platform
     if platform not in ALLOWED:
         raise ValueError('Unsupported release test platform: '+platform)
@@ -91,7 +100,7 @@ def verify(path, platform=None, minimum=970, *, require_critical=False):
 
 def main():
     p=argparse.ArgumentParser();p.add_argument('xml',type=Path);a=p.parse_args()
-    try: print(verify(a.xml))
+    try: print(verify(a.xml,require_critical=True))
     except (ValueError,OSError,ET.ParseError) as exc:p.exit(1,str(exc)+'\n')
 
 

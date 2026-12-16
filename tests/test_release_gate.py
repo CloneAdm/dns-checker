@@ -200,3 +200,30 @@ def test_release_gate_legacy_does_not_claim_portable_evidence(tmp_path,monkeypat
     result=gate.audit(path,COMMIT,write(path,data),VERSION)
     assert result['PortableEvidence']=='NOT_INCLUDED' and result['Repository'] is None
     with pytest.raises(ValueError,match='Репозиторий'):gate.audit(path,COMMIT,write(path,data),VERSION,expected_repo='owner/dns-checker')
+
+
+def test_ci_policy_cli_enforces_named_regressions(monkeypatch,tmp_path,capsys):
+    import sys
+    import ci_skip_policy as policy
+    seen=[]
+    def verify(path,**kwargs):
+        seen.append((path,kwargs));return {'passed':1}
+    monkeypatch.setattr(policy,'verify',verify)
+    monkeypatch.setattr(sys,'argv',['ci_skip_policy.py',str(tmp_path/'results.xml')])
+    policy.main()
+    assert seen==[(tmp_path/'results.xml',{'require_critical':True})]
+
+
+def test_ci_policy_missing_critical_fails_even_with_enough_tests(tmp_path):
+    from ci_skip_policy import verify
+    xml=tmp_path/'results.xml'
+    xml.write_text('<testsuite tests="2"><testcase classname="x" name="a"/><testcase classname="x" name="b"/></testsuite>',encoding='utf-8')
+    assert verify(xml,'linux',minimum=2)['passed']==2
+    with pytest.raises(ValueError):verify(xml,'linux',minimum=2,require_critical=True)
+
+
+def test_ci_policy_guards_new_dns_and_snapshot_fixes():
+    from ci_skip_policy import required_names
+    expected=["test_assessment_divergent_ips","test_assessment_missing_resolver_is_inconclusive","test_assessment_same_resolver_conflict_is_inconclusive","test_assessment_matching_resolvers_with_timeout_is_inconclusive","test_assessment_complete_matching_resolvers_is_good","test_snapshot_windows_ctime_api_disagreement","test_snapshot_windows_still_detects_mtime_and_identity_changes","test_groups_complete_observed_cohort_is_same","test_groups_single_uncompared_family_prevents_full_agreement"]
+    for platform in ('linux','win32','darwin'):
+        assert set(expected)<=set(required_names(platform))

@@ -1,4 +1,6 @@
-# Isolated testing and CI (43.4.0)
+# Isolated testing and CI (43.5.0)
+
+Candidate 43.5.0: Require named critical regressions in local, Docker and hosted CI, including DNS and Windows snapshot fixes. Three policy regression cases. Minimum 973 tests; native CI and manual Windows verification pending.
 
 Candidate 43.4.0: Unify DNS comparison across report and console with observed/requested provenance, unknown Auto and SYSTEM handling, and complete cohort coverage. Nine regression cases. Minimum 970 tests; native CI and manual Windows verification pending.
 
