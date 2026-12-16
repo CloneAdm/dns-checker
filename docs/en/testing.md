@@ -1,4 +1,6 @@
-# Isolated testing and CI (32.7.0)
+# Isolated testing and CI (32.8.0)
+
+Candidate 32.8.0: Scheduled backup propagates explicit cancellation into copy and rotation instead of only inter-cycle waits; one regression. Minimum 444 tests.
 
 Candidate 32.7.0: DDNS loop stops with status 130 and uses interruptible waiting when a stop event exists; two regressions. Minimum 443 tests.
 

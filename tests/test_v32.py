@@ -109,3 +109,15 @@ def test_junit_minimum_passed(tmp_path):
     p=tmp_path/'results.xml';p.write_text('<testsuite tests="2" skipped="1"><testcase name="a"/><testcase name="b"><skipped/></testcase></testsuite>')
     assert check(p,['a'],minimum_passed=1)==2
     with pytest.raises(ValueError,match='успешных'):check(p,['a'],minimum_passed=2)
+
+def test_backup_run_propagates_explicit_stop(monkeypatch):
+    import backup_policy as b,threading
+    from cancellation import current,checkpoint
+    stop=threading.Event();seen=[]
+    def rotate(*args):
+        assert current.get() is stop
+        seen.append(args);stop.set();checkpoint()
+    monkeypatch.setattr(b,'rotate',rotate)
+    result=b.run('source','target',stop=stop)
+    assert result=={'Completed':0,'Cancelled':True,'Last':None}
+    assert len(seen)==1

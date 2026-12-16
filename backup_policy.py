@@ -43,12 +43,17 @@ def rotate(source,directory,keep=7):
 def run(source,directory,keep=7,every=86400,cycles=1,stop=None,emit=lambda _:None):
     if type(every) is not int or not 300<=every<=2592000 or type(cycles) is not int or not 0<=cycles<=10000:raise ValueError('Интервал 300–2592000 секунд; циклы 0–10000')
     if type(keep) is not int or not 1<=keep<=365:raise ValueError('Хранить от 1 до 365 копий')
-    from cancellation import current
+    from cancellation import current,scope,Cancelled
     if stop is None:stop=current.get()
     if stop is None:stop=threading.Event()
     count=0;last=None
     while not stop.is_set() and (not cycles or count<cycles):
-        last=rotate(source,directory,keep);count+=1;emit(last)
+        try:
+            with scope(stop):last=rotate(source,directory,keep)
+        except Cancelled:
+            if stop.is_set():break
+            raise
+        count+=1;emit(last)
         if cycles and count>=cycles:break
         stop.wait(every)
     return {'Completed':count,'Cancelled':stop.is_set(),'Last':last}
