@@ -125,5 +125,5 @@ jobs:
           docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges --cpus 4 --memory 4g --pids-limit 512 --shm-size 512m dns-checker-test:ci
   portable:
     needs: tests
-    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    if: success() && github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/release/'))
     uses: ./.github/workflows/portable.yml

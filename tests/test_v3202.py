@@ -174,3 +174,15 @@ def test_ci_requires_new_critical_regressions():
     line=next(x for x in workflow.splitlines() if 'ci_require_tests.py results.xml test_unexpected_skip_has_priority_over_passed_floor' in x)
     required=["test_unexpected_skip_has_priority_over_passed_floor","test_export_failure_leaves_no_partial_report","test_public_ip_cancel_during_response","test_dns_exchange_cancel_after_response","test_watch_stops_on_cancelled_scan","test_backup_run_propagates_explicit_stop","test_sse_corrupt_database_row_is_not_success","test_availability_oversize_payload_is_unknown","test_router_import_cancel_before_file_access","test_heartbeat_explicit_stop_inside_send","test_ddr_http_send_consumes_deadline","test_webhook_does_not_read_response_body","test_telegram_rate_limit_preserves_retry"]
     assert set(required)<=set(line.split())
+
+
+def test_portable_candidate_requires_successful_hosted_matrix():
+    root=launcher.ROOT
+    ci=(root/'.github/workflows/ci.yml').read_text(encoding='utf-8')
+    gate=ci.split('  portable:',1)[1]
+    assert 'needs: tests' in gate and 'success()' in gate
+    assert "github.event_name != 'pull_request'" in gate
+    assert "startsWith(github.ref, 'refs/heads/release/')" in gate
+    portable=(root/'.github/workflows/portable.yml').read_text(encoding='utf-8')
+    assert 'test "$actual" = "$expected"' in portable and '"$exe" --help' in portable
+    assert 'contents: read' in portable and 'self-hosted' not in portable

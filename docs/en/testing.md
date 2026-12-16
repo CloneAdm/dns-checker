@@ -1,4 +1,6 @@
-# Isolated testing and CI (34.4.0)
+# Isolated testing and CI (34.5.0)
+
+Candidate 34.5.0: portable builds on main and release/* after successful hosted tests, version agreement and --help smoke check; minimum 478 tests.
 
 Candidate 34.4.0: Cross-platform CI explicitly requires key new regressions in addition to the overall count; the list is protected by a test. Minimum 477 tests.
 
@@ -66,6 +68,6 @@ Run `uv lock` first and commit the resulting lock. On Windows run `./test.ps1 -Q
 
 Docker copies the explicit `test-source-files.txt` manifest and current lock into a temporary source directory (update the manifest when adding source files). It does not copy live config, secrets or database. Build fetches dependencies. The test container is unprivileged, network-isolated at runtime with loopback, no host mounts, CPU/memory/PID limits; it is removed after the run and the image remains cached. JUnit reports are saved under `.test-results/`. This is not a security sandbox for arbitrary trusted local Python code.
 
-Hosted Actions run Linux, Windows, macOS on Python 3.10 and 3.13; require current lock, all extras, Chromium, and OpenSSL. Linux requires zero skips; Windows permits only six named POSIX/Linux cases and macOS three Linux cases. Portable builds are triggered after the hosted matrix succeeds on main and are artifacts, not releases. No tag until the checks and real Windows terminal smoke test pass. OS packages and image tags are not fully digest pinned.
+Hosted Actions run Linux, Windows, macOS on Python 3.10 and 3.13; require current lock, all extras, Chromium, and OpenSSL. Linux requires zero skips; Windows permits only six named POSIX/Linux cases and macOS three Linux cases. Portable builds are triggered after the hosted matrix succeeds on main or release/* (not pull requests) and are artifacts, not releases. No tag until the checks and real Windows terminal smoke test pass. OS packages and image tags are not fully digest pinned.
 
 **Never register a persistent self-hosted runner on a public repository.** Stop and remove that registration first; workflow conditions are not a trust boundary. Keep ZEON unchanged. Use a trusted private repository and a fresh registration/volume; label `dns-checker`, repository Actions variable `ENABLE_PRIVATE_RUNNER=1`. `Dockerfile.runner` extends the existing Ubuntu 24.04 runner image with uv, BusyBox and browser runtime libraries outside `/home/runner`. Build using the actual base image digest, then use `compose.runner.override.yaml` with the existing Compose file and a separate project name/volume. Do not mount the Docker socket or use privileged mode. The private workflow runs directly inside the runner container as a supplemental strict Linux check; the hosted matrix remains required. See [Russian setup](../ru/testing.md) for detailed commands. Actual container builds and hosted runs must be validated before claiming release readiness.
