@@ -1,4 +1,6 @@
-# Тестирование 39.2.0: изолированная среда
+# Тестирование 39.3.0: изолированная среда
+
+Кандидат 39.3.0: Комплексная целостность истории SQLite: сверка индекса при повторе UUID и выборе базы инцидента, отмена валидации и чтения, нормализация ошибок сериализации и trusted_schema=OFF. Девять регрессий. Минимум 598 тестов; CI и ручная проверка Windows требуют подтверждения.
 
 Кандидат 39.2.0: Валидация внешнего отчёта проверяет отмену между DNS, ICMP, TCP и сетевыми блоками и перед возвратом. Две регрессии. Минимум 589 тестов; CI и ручная проверка Windows требуют подтверждения.
 
@@ -188,7 +190,7 @@ Docker строит отдельный Linux-образ из снимка фай
 ```powershell
 $img = docker inspect dns-checker-ci-runner-1 --format '{{.Image}}'
 $base = docker image inspect $img --format '{{index .RepoDigests 0}}'
-Get-Content -Raw Dockerfile.runner | docker build --build-arg "RUNNER_BASE=$base" -t dns-checker-runner:39.2.0 -
+Get-Content -Raw Dockerfile.runner | docker build --build-arg "RUNNER_BASE=$base" -t dns-checker-runner:39.3.0 -
 ```
 
 Если контейнер уже удалён, возьмите digest сохранённого исходного образа через `docker image ls --digests`. Если digest отсутствует, укажите проверенный version tag вручную. Образ не содержит кода, конфигурации или токенов проектов. После безопасной перерегистрации, из папки существующего Compose с его фактическим именем файла (здесь `compose.yaml` — пример), используйте `compose.runner.override.yaml` из DNS Checker:

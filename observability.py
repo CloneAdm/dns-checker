@@ -15,6 +15,8 @@ NAME=re.compile(r'[\w.-]{1,64}',re.UNICODE)
 
 
 def validate_report(report):
+    from cancellation import checkpoint
+    checkpoint()
     if not isinstance(report,dict) or not isinstance(report.get('Summary'),dict): raise ValueError('Нет сводки отчёта')
     s=report['Summary']
     if not isinstance(s.get('Domain'),str) or not s['Domain'] or len(s['Domain'])>253 or any(not c.isprintable() or c.isspace() for c in s['Domain']): raise ValueError('Некорректный домен')
@@ -23,6 +25,7 @@ def validate_report(report):
     if s['Successful']>s['Queries']: raise ValueError('Счётчики не согласованы')
     if not isinstance(report.get('Queries'),list) or len(report['Queries'])>10000: raise ValueError('Некорректный список запросов')
     for q in report['Queries']:
+        checkpoint()
         if not isinstance(q,dict) or not isinstance(q.get('Records'),dict) or not all(isinstance(q.get(k),str) for k in ('DNS','Type','Transport','Status')): raise ValueError('Некорректная запись DNS')
         if type(q.get('ResolverPort',53)) is not int or not 1<=q.get('ResolverPort',53)<=65535: raise ValueError('Некорректный порт DNS')
     if 'Network' in report and not isinstance(report['Network'],dict): raise ValueError('Некорректный сетевой блок')
@@ -30,6 +33,7 @@ def validate_report(report):
     stack=[(report,0)];nodes=0
     while stack:
         obj,depth=stack.pop();nodes+=1
+        if nodes%256==0:checkpoint()
         if depth>24 or nodes+len(stack)>250000:raise ValueError('Слишком сложный JSON')
         if isinstance(obj,dict):
             if any(not isinstance(k,str) for k in obj):raise ValueError('Ключи отчёта должны быть строками: недопустимый ключ JSON')
@@ -38,8 +42,12 @@ def validate_report(report):
         elif isinstance(obj,(list,tuple)):
             if nodes+len(stack)+len(obj)>250000:raise ValueError('Слишком сложный JSON')
             stack.extend((v,depth+1) for v in obj)
-    raw=json.dumps(report,ensure_ascii=False,allow_nan=False)
-    if len(raw.encode())>MAX_REPORT: raise ValueError('Отчёт слишком большой')
+    checkpoint()
+    try:
+        raw=json.dumps(report,ensure_ascii=False,allow_nan=False)
+        if len(raw.encode('utf-8'))>MAX_REPORT:raise ValueError('Отчёт слишком большой')
+    except (UnicodeError,TypeError,OverflowError,RecursionError) as exc:
+        raise ValueError('Некорректное представление JSON отчёта') from exc
     # Записанный локально JSON должен читаться тем же строгим декодером истории.
     from strict_json import loads
     loads(raw)
@@ -79,7 +87,7 @@ class Store:
         @contextmanager
         def session():
             with closing(sqlite3.connect(self.path,timeout=10)) as c:
-                c.row_factory=sqlite3.Row; c.execute('PRAGMA foreign_keys=ON')
+                c.row_factory=sqlite3.Row; c.execute('PRAGMA trusted_schema=OFF'); c.execute('PRAGMA foreign_keys=ON')
                 with c: yield c
         return session()
     def put(self, report, agent='local', profile='default', run_id=None, collector=None, notification=None, telegram_notice=None):
@@ -90,24 +98,22 @@ class Store:
         raw=validate_report(report); s=report['Summary']; run_id=str(uuid.UUID(run_id)) if run_id else str(uuid.uuid4())
         with self.connect() as c:
             c.execute('BEGIN IMMEDIATE')
-            old=c.execute('SELECT agent,profile,CASE WHEN length(CAST(payload AS BLOB))<=? THEN payload ELSE NULL END AS payload FROM runs WHERE id=?',(MAX_REPORT,run_id)).fetchone()
+            old=c.execute('SELECT agent,profile,CASE WHEN length(CAST(payload AS BLOB))<=? THEN payload ELSE NULL END AS payload,domain,queries,successful,ips FROM runs WHERE id=?',(MAX_REPORT,run_id)).fetchone()
             # Объекты JSON не зависят от порядка ключей. Списки и числовые типы сохраняются.
             if old:
-                from strict_json import loads
-                try:previous_payload=loads(old['payload'])
+                try:previous_payload=decode_indexed_report(tuple(old[k] for k in ('payload','domain','queries','successful','ips')))
                 except (ValueError,TypeError,OverflowError,RecursionError) as exc:raise ValueError('UUID занят повреждённым отчётом; требуется аудит') from exc
                 if (old['agent'],old['profile'])!=(agent,profile) or json.dumps(previous_payload,sort_keys=True,ensure_ascii=False)!=json.dumps(report,sort_keys=True,ensure_ascii=False):
                     raise ValueError('Идентификатор уже занят другим отчётом')
             if not old:
                 received=dt.datetime.now(dt.timezone.utc).isoformat()
-                prior=c.execute('SELECT CASE WHEN length(CAST(payload AS BLOB))<=? THEN payload ELSE NULL END FROM runs WHERE agent=? AND profile=? AND domain=? ORDER BY received DESC,id DESC LIMIT 1',(MAX_REPORT,agent,profile,s['Domain'])).fetchone()
+                prior=c.execute('SELECT CASE WHEN length(CAST(payload AS BLOB))<=? THEN payload ELSE NULL END,domain,queries,successful,ips FROM runs WHERE agent=? AND profile=? AND domain=? ORDER BY received DESC,id DESC LIMIT 1',(MAX_REPORT,agent,profile,s['Domain'])).fetchone()
                 c.execute('INSERT INTO runs VALUES (?,?,?,?,?,?,?,?,?)',(run_id,received,agent,profile,s['Domain'],s['Queries'],s['Successful'],s['UniqueIPs'],raw))
                 from incidents import insert
                 previous=None
                 if prior:
-                    from strict_json import loads
                     try:
-                        previous=loads(prior[0]);validate_report(previous)
+                        previous=decode_indexed_report(prior)
                     except (ValueError,TypeError,KeyError,OverflowError,RecursionError):previous=None
                 insert(c,run_id,received,agent,profile,s['Domain'],previous,report)
             if collector:
@@ -137,10 +143,14 @@ class Store:
             return [{**dict(r),'detail':json.loads(r['detail'])} for r in c.execute(sql,(*vals,max(1,min(1000,int(limit)))))]
 
     def get(self,id):
+        from cancellation import checkpoint
+        checkpoint()
         with self.connect() as c: row=c.execute('SELECT CASE WHEN length(CAST(payload AS BLOB))<=? THEN payload ELSE NULL END,domain,queries,successful,ips FROM runs WHERE id=?',(MAX_REPORT,id)).fetchone()
         if row is None:return None
         return decode_indexed_report(row)
     def latest(self,agent,profile,domain):
+        from cancellation import checkpoint
+        checkpoint()
         # Один снимок: prune между list и get не может потерять выбранный отчёт.
         with self.connect() as c:
             row=c.execute('SELECT CASE WHEN length(CAST(payload AS BLOB))<=? THEN payload ELSE NULL END,domain,queries,successful,ips FROM runs WHERE agent=? AND profile=? AND domain=? ORDER BY received DESC,id DESC LIMIT 1',(MAX_REPORT,agent,profile,domain)).fetchone()

@@ -1,4 +1,6 @@
-# Isolated testing and CI (39.2.0)
+# Isolated testing and CI (39.3.0)
+
+Candidate 39.3.0: SQLite history integrity: verify indexed UUID replays and incident baselines, cancellable validation and reads, normalized serialization failures, trusted schema disabled; nine regressions. Minimum 598 tests; native CI and manual Windows verification pending.
 
 Candidate 39.2.0: honor cancellation throughout collector report validation. Minimum 589 tests; native CI and manual Windows verification pending.
 

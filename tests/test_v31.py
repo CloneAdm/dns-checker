@@ -381,3 +381,48 @@ def test_collector_validation_cancel_during_ip_processing(monkeypatch):
         result=original(value);stop.set();return result
     monkeypatch.setattr(collector_validation.ipaddress,'ip_address',checked)
     with scope(stop),pytest.raises(Cancelled):collector_validation.validate(report())
+
+@pytest.mark.parametrize('operation',['validate','get','latest'])
+def test_history_read_cancel_before_work(tmp_path,monkeypatch,operation):
+    import threading,observability
+    from cancellation import scope,Cancelled
+    from test_v6 import report
+    store=observability.Store(tmp_path/'db');stop=threading.Event();stop.set()
+    monkeypatch.setattr(store,'connect',lambda:pytest.fail('SQLite accessed after cancellation'))
+    with scope(stop),pytest.raises(Cancelled):
+        if operation=='validate':observability.validate_report(report())
+        elif operation=='get':store.get('missing')
+        else:store.latest('local','default','example.com')
+
+
+@pytest.mark.parametrize('value',[object(),chr(0xd800)])
+def test_report_rejects_unserializable_values(value):
+    from observability import validate_report
+    from test_v6 import report
+    r=report();r['Extra']=value
+    with pytest.raises(ValueError):validate_report(r)
+
+
+@pytest.mark.parametrize('column,value',[('successful',0),('domain','other.example')])
+def test_uuid_replay_rejects_corrupt_index(tmp_path,column,value):
+    from observability import Store
+    from test_v6 import report
+    store=Store(tmp_path/'db');ident=store.put(report())
+    with store.connect() as c:c.execute('UPDATE runs SET '+column+'=? WHERE id=?',(value,ident))
+    with pytest.raises(ValueError,match='повреждённым'):store.put(report(),run_id=ident)
+
+
+def test_corrupt_baseline_never_creates_confirmed_change(tmp_path):
+    from observability import Store
+    from test_v6 import report
+    store=Store(tmp_path/'db');ident=store.put(report())
+    with store.connect() as c:c.execute('UPDATE runs SET successful=0 WHERE id=?',(ident,))
+    store.put(report('192.0.2.2'))
+    assert not store.incidents()
+
+
+def test_history_connection_disables_trusted_schema(tmp_path):
+    from observability import Store
+    with Store(tmp_path/'db').connect() as c:
+        assert c.execute('PRAGMA trusted_schema').fetchone()[0]==0
+        assert c.execute('PRAGMA foreign_keys').fetchone()[0]==1
