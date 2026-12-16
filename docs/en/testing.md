@@ -1,4 +1,6 @@
-# Isolated testing and CI (34.5.9)
+# Isolated testing and CI (34.5.10)
+
+Candidate 34.5.10: Local network snapshots validate timezone and type of an explicit CapturedUTC while retaining compatibility with older snapshots without it. Three regressions. Minimum 497 tests.
 
 Candidate 34.5.9: Local inventory checks cancellation between system commands, DNS and interfaces; no next collection after stop. Two regressions. Minimum 494 tests.
 
