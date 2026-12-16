@@ -22,15 +22,25 @@ def open_readonly(path):
 
 
 def check(conn):
+    from cancellation import checkpoint
+    checkpoint()
     result=conn.execute('PRAGMA quick_check').fetchall()
     if result != [('ok',)]:raise ValueError('Проверка целостности SQLite не пройдена')
+    checkpoint()
     if conn.execute('PRAGMA foreign_key_check').fetchone():raise ValueError('Нарушена ссылочная целостность SQLite')
     tables={r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
     if not {'runs','outbox','incidents'} <= tables:raise ValueError('Не база DNS Checker')
-    return {key:conn.execute('SELECT count(*) FROM '+key).fetchone()[0] for key in ('runs','outbox','incidents','notifications','telegram_outbox','incident_actions','agent_heartbeat') if key in tables}
+    counts={}
+    for key in ('runs','outbox','incidents','notifications','telegram_outbox','incident_actions','agent_heartbeat'):
+        checkpoint()
+        if key in tables:counts[key]=conn.execute('SELECT count(*) FROM '+key).fetchone()[0]
+    checkpoint()
+    return counts
 
 
 def inspect(path):
+    from cancellation import checkpoint
+    checkpoint()
     with closing(open_readonly(path)) as conn:
         conn.execute('BEGIN')
         return {'Status':'OK','Counts':check(conn),'Bytes':Path(path).stat().st_size}
@@ -66,6 +76,8 @@ def backup(source, destination):
 
 def audit(path,limit=1000):
     """Неизменяющая проверка согласованности строк истории и JSON-сводок."""
+    from cancellation import checkpoint
+    checkpoint()
     if type(limit) is not int or not 1<=limit<=10000:raise ValueError('Лимит аудита 1–10000')
     from observability import validate_report,MAX_REPORT
     bad=0;checked=0;examples=[]
@@ -74,6 +86,7 @@ def audit(path,limit=1000):
         conn.execute('BEGIN')
         counts=check(conn)
         for ident,received,domain,queries,successful,ips,payload in conn.execute('SELECT id,received,domain,queries,successful,ips,CASE WHEN length(CAST(payload AS BLOB))<=? THEN payload ELSE NULL END FROM runs ORDER BY received DESC LIMIT ?',(MAX_REPORT,limit)):
+            checkpoint()
             checked+=1
             try:
                 stamp=dt.datetime.fromisoformat(received)
@@ -92,4 +105,5 @@ def audit(path,limit=1000):
             except (ValueError,TypeError,KeyError,RecursionError,OverflowError):
                 bad+=1
                 if len(examples)<20:examples.append(ident)
+    checkpoint()
     return {'Status':'INCONSISTENT' if bad else 'OK','Checked':checked,'Total':counts['runs'],'Truncated':checked<counts['runs'],'Inconsistent':bad,'Examples':examples,'Note':'Аудит не исправляет данные и не меняет базу.'}

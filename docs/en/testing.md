@@ -1,4 +1,6 @@
-# Isolated testing and CI (34.8.0)
+# Isolated testing and CI (34.9.0)
+
+Candidate 34.9.0: SQLite inspection and audit observe cancellation before opening and between checks/rows. Two regressions. Minimum 487 tests.
 
 Candidate 34.8.0: Strict JSON checks cancellation before reads and while traversing; invalid read limits are rejected. Two regressions. Minimum 485 tests.
 

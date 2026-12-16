@@ -133,3 +133,11 @@ def test_strict_json_rejects_invalid_read_limits(tmp_path):
     from strict_json import read_file
     for limit in (-2,0,True,1.5):
         with pytest.raises(ValueError,match='лимит'):read_file(tmp_path/'missing',limit)
+
+@pytest.mark.parametrize('operation',['inspect','audit'])
+def test_database_read_cancel_before_open(tmp_path,operation):
+    import threading,database_tools
+    from cancellation import scope,Cancelled
+    stop=threading.Event();stop.set()
+    with scope(stop),pytest.raises(Cancelled):
+        getattr(database_tools,operation)(tmp_path/'missing')
