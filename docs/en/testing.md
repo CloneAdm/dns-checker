@@ -1,4 +1,6 @@
-# Isolated testing and CI (41.8.0)
+# Isolated testing and CI (41.9.0)
+
+Candidate 41.9.0: Heartbeat and inventory: invalid/future timestamp accounting, cancellable expected-agent sampling, deadline at headers, cancelled acknowledgements never counted. Seven regression cases. Minimum 841 tests; native CI and manual Windows verification pending.
 
 Candidate 41.8.0: Agent matrix: bounded aggregation, validated timestamps and counters, observed versus inferred provenance, unresolved SYSTEM/Auto excluded. Seven regression cases. Minimum 834 tests; native CI and manual Windows verification pending.
 
