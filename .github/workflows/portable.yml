@@ -27,14 +27,21 @@ jobs:
           cp config.json README.md README.en.md CHANGELOG.md uv.lock dist/dns-checker/
           cp -R docs dist/dns-checker/
           uv export --locked --all-extras --no-dev --no-group build --no-group browser --format requirements-txt --output-file dist/dns-checker/requirements-resolved.txt
-          if [ "$RUNNER_OS" = Windows ]; then exe=dist/dns-checker/dns-checker.exe; else exe=dist/dns-checker/dns-checker; fi
+          repo="$PWD"
+          if [ "$RUNNER_OS" = Windows ]; then exe="$repo/dist/dns-checker/dns-checker.exe"; else exe="$repo/dist/dns-checker/dns-checker"; fi
           expected="$(uv run --locked --all-extras --group build python check_dns.py --version | tr -d '\r')"
-          actual="$("$exe" --version | tr -d '\r')"
-          test -n "$expected" && test "$actual" = "$expected"
-          "$exe" --help
-          "$exe" --list --group RU
-          "$exe" tools --help
-          "$exe" tools doctor --config dist/dns-checker/config.json
+          test -n "$expected"
+          smoke_dir="$(mktemp -d)"
+          (
+            cd "$smoke_dir"
+            actual="$("$exe" --version | tr -d '\r')"
+            test "$actual" = "$expected"
+            "$exe" --help
+            "$exe" --list --group RU
+            "$exe" tools --help
+            "$exe" web --help
+            "$exe" tools doctor --config "$repo/dist/dns-checker/config.json"
+          )
       - uses: actions/upload-artifact@v4
         with:
           name: dns-checker-${{ runner.os }}-${{ runner.arch }}

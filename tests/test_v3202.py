@@ -192,3 +192,11 @@ def test_hosted_linux_version_is_explicit():
         workflow=(launcher.ROOT/'.github/workflows'/name).read_text(encoding='utf-8')
         assert 'os: [ubuntu-24.04, windows-latest, macos-latest]' in workflow
         assert 'ubuntu-latest' not in workflow
+
+def test_portable_smoke_checks_version_from_separate_directory():
+    workflow=(launcher.ROOT/'.github/workflows/portable.yml').read_text(encoding='utf-8')
+    assert 'test -n "$expected"\n' in workflow
+    assert '&& test "$actual"' not in workflow
+    assert 'smoke_dir="$(mktemp -d)"' in workflow
+    assert workflow.index('cd "$smoke_dir"')<workflow.index('actual="$("$exe" --version')
+    assert '"$exe" web --help' in workflow

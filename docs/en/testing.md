@@ -1,4 +1,6 @@
-# Isolated testing and CI (34.5.1)
+# Isolated testing and CI (34.5.2)
+
+Candidate 34.5.2: Portable smoke runs from a separate empty working directory, fails immediately for empty or mismatching version and checks web --help. Minimum 480 tests.
 
 Candidate 34.5.1: Hosted Linux and portable Linux builds use explicit Ubuntu 24.04 LTS rather than floating ubuntu-latest after an external apt 403 on 26.04. No weakened tests. Minimum 479 tests.
 

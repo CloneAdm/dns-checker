@@ -1,4 +1,6 @@
-# Тестирование 34.5.1: изолированная среда
+# Тестирование 34.5.2: изолированная среда
+
+Кандидат 34.5.2: Переносимая сборка проверяется из отдельной пустой рабочей папки; пустая или несовпадающая версия немедленно прерывает smoke, добавлена проверка web --help. Минимум 480 тестов.
 
 Кандидат 34.5.1: Hosted Linux и переносимая Linux-сборка используют явный Ubuntu 24.04 LTS вместо плавающего ubuntu-latest после HTTP 403 внешнего apt-репозитория на 26.04. Тесты не ослаблены. Минимум 479 тестов.
 
@@ -94,7 +96,7 @@ Docker строит отдельный Linux-образ из снимка фай
 ```powershell
 $img = docker inspect dns-checker-ci-runner-1 --format '{{.Image}}'
 $base = docker image inspect $img --format '{{index .RepoDigests 0}}'
-Get-Content -Raw Dockerfile.runner | docker build --build-arg "RUNNER_BASE=$base" -t dns-checker-runner:34.5.1 -
+Get-Content -Raw Dockerfile.runner | docker build --build-arg "RUNNER_BASE=$base" -t dns-checker-runner:34.5.2 -
 ```
 
 Если контейнер уже удалён, возьмите digest сохранённого исходного образа через `docker image ls --digests`. Если digest отсутствует, укажите проверенный version tag вручную. Образ не содержит кода, конфигурации или токенов проектов. После безопасной перерегистрации, из папки существующего Compose с его фактическим именем файла (здесь `compose.yaml` — пример), используйте `compose.runner.override.yaml` из DNS Checker:
