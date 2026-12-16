@@ -143,6 +143,7 @@ path_mtu.py
 prometheus.example.yml
 pyproject.toml
 queue_guard.py
+release_artifacts.py
 release_build.py
 release_collection.py
 release_evidence.py
@@ -184,6 +185,7 @@ tests/test_dashboard.py
 tests/test_incident_integrity.py
 tests/test_next.py
 tests/test_queue_integrity.py
+tests/test_release_artifacts.py
 tests/test_release_build.py
 tests/test_release_evidence.py
 tests/test_release_gate.py

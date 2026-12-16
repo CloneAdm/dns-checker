@@ -1,4 +1,8 @@
-# Isolated testing and CI (44.0.0)
+# Isolated testing and CI (44.1.0)
+
+Candidate 44.1.0: Verify downloaded JUnit ZIP size and GitHub SHA-256, single results.xml, exact stream/CRC/content hash, bounded reading and no-overwrite atomic export. Twelve regression cases. Minimum 1018 tests; native CI and manual Windows verification pending.
+
+For verified XML export: `python release_artifacts.py junit.zip --bytes <size_in_bytes> --sha256 <digest without sha256:> --output junit-ubuntu-latest-3.13.xml`. Obtain metadata for the exact run from trusted GitHub REST.
 
 Candidate 44.0.0: Offline gate requires matching Python test inventories within each OS and reports cross-OS differences without disallowing platform-specific collection. Three regression cases. Minimum 1006 tests; native CI and manual Windows verification pending.
 
