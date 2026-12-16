@@ -311,3 +311,16 @@ def test_rules_load_cancel_before_stat(tmp_path):
     from report_rules import load
     stop=threading.Event();stop.set()
     with scope(stop),pytest.raises(Cancelled):load(tmp_path/'missing.json')
+
+@pytest.mark.parametrize('count',[1,2])
+def test_rules_evaluation_cancel_during_rule(monkeypatch,count):
+    import threading,report_rules
+    from cancellation import scope,Cancelled
+    stop=threading.Event();original=report_rules._all;calls=[]
+    def interrupted(states):
+        calls.append(states);stop.set();return original(states)
+    monkeypatch.setattr(report_rules,'_all',interrupted)
+    r=report();r['Network']={'HTTP':[{'HTTPStatus':200}]}
+    rules=[{'name':f'http-{i}','kind':'http-status','status':200} for i in range(count)]
+    with scope(stop),pytest.raises(Cancelled):report_rules.evaluate(r,rules)
+    assert len(calls)==1

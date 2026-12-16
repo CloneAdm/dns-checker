@@ -39,10 +39,13 @@ def _all(states):
 
 
 def evaluate(report,rules):
+    from cancellation import checkpoint
+    checkpoint()
     from observability import validate_report
     validate_report(report);validate_rules(rules)
     results=[]
     for rule in rules:
+        checkpoint()
         name=rule['name'];kind=rule['kind'];observed=None;ok=None
         if kind=='dns-min-percent':
             s=report['Summary']
@@ -97,4 +100,5 @@ def evaluate(report,rules):
                 except (ValueError,TypeError):ok=None
             else:ok=None
         results.append({'Name':name,'Kind':kind,'Status':'UNKNOWN' if ok is None else 'PASS' if ok else 'FAIL','Observed':observed})
+    checkpoint()
     return {'Results':results,'Status':'FAIL' if any(r['Status']=='FAIL' for r in results) else 'UNKNOWN' if any(r['Status']=='UNKNOWN' for r in results) else 'PASS','Note':'Только наблюдения из отчёта, не доказательство причины сбоя.'}

@@ -1,4 +1,6 @@
-# Isolated testing and CI (37.1.0)
+# Isolated testing and CI (37.2.0)
+
+Candidate 37.2.0: propagate cancellation across rule evaluation. Minimum 549 tests; native CI and manual Windows verification pending.
 
 Candidate 37.1.0: honor cancellation before reading rule metadata. Minimum 547 tests; native CI and manual Windows verification pending.
 
