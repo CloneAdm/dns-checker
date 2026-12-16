@@ -29,7 +29,7 @@ import suite
 import network_tools
 
 ROOT = Path(sys.executable if getattr(sys, "frozen", False) else __file__).resolve().parent
-VERSION = '32.5.0'
+VERSION = '32.6.0'
 GROUPS = ('All', 'RU', 'Global', 'ISP', 'System', 'Custom')
 TRANSPORTS = ('Auto', 'UDP', 'TCP', 'DoH', 'DoT', 'All')
 TYPES = ('A', 'AAAA', 'Both')
@@ -206,6 +206,7 @@ def exchange(dns,q,r,transport,timeout,cfg):
     last=None
     deadline=time.monotonic()+timeout
     for address in addresses:
+        cancellation.checkpoint()
         remaining=deadline-time.monotonic()
         if remaining<=0: break
         try:
@@ -213,6 +214,7 @@ def exchange(dns,q,r,transport,timeout,cfg):
             binding={'source':network_tools.source_for(cfg['Interface'],ipaddress.ip_address(address).version)} if cfg.get('Interface') else {}
             if transport=='Auto':
                 response,fallback=dns.query.udp_with_fallback(q,address,timeout=remaining,port=port,**binding)
+                cancellation.checkpoint()
                 return response,address,'TCP' if fallback else 'UDP'
             if transport=='UDP': response=dns.query.udp(q,address,timeout=remaining,port=port,**binding)
             elif transport=='TCP': response=dns.query.tcp(q,address,timeout=remaining,port=port,**binding)
@@ -222,7 +224,9 @@ def exchange(dns,q,r,transport,timeout,cfg):
                 verify=ssl.create_default_context(cafile=cfg['TLSCAFile']) if cfg.get('TLSCAFile') else True
                 response=dns.query.https(q,r['DoH'],timeout=remaining,port=urlsplit(r['DoH']).port or 443,bootstrap_address=address,verify=verify,**binding)
             else:raise ValueError('Неизвестный DNS-транспорт')
+            cancellation.checkpoint()
             return response,address,transport
+        except cancellation.Cancelled:raise
         except Exception as e: last=e
     if last: raise last
     raise TimeoutError('DNS deadline exceeded')
@@ -237,8 +241,10 @@ def query(cfg,r,kind,transport):
             cancellation.checkpoint()
             try:
                 response,endpoint,actual=exchange(dns,q,r,transport,cfg['DnsTimeoutSeconds'],cfg)
+                cancellation.checkpoint()
                 if not q.is_response(response): raise ValueError('DNS response does not match query')
                 status,records,aliases=extract_response(dns,response,kind,cfg['Domain']); ad=bool(response.flags & dns.flags.AD); error=''; break
+            except cancellation.Cancelled:raise
             except (dns.exception.Timeout,TimeoutError,socket.timeout) as e: status='TIMEOUT'; error=str(e)
             except Exception as e:
                 status='ERROR'; error=f'{type(e).__name__}: {e}'[:500]

@@ -132,3 +132,26 @@ def test_cancel_idle_or_finished_does_not_set_stop():
     assert not manager.active() and manager.snapshot()['State']=='FINISHED'
     manager.cancel()
     assert not manager.stop.is_set() and manager.snapshot()['State']=='FINISHED'
+
+def test_dns_exchange_cancel_after_response(monkeypatch):
+    import dns.message,dns.query
+    from cancellation import scope,Cancelled
+    stop=threading.Event()
+    q=dns.message.make_query('example.com','A')
+    def respond(*args,**kwargs):
+        stop.set()
+        return dns.message.make_response(q)
+    monkeypatch.setattr(dns.query,'udp',respond)
+    with scope(stop),pytest.raises(Cancelled):
+        d.exchange(d.load_dns(),q,{'DNS':'127.0.0.1'},'UDP',1,config())
+
+
+def test_dns_query_propagates_cancel(monkeypatch):
+    from cancellation import scope,Cancelled
+    stop=threading.Event()
+    c=config();r=d.select_resolvers(c)[0]
+    def exchange(*args):
+        stop.set()
+        raise Cancelled('stop')
+    monkeypatch.setattr(d,'exchange',exchange)
+    with scope(stop),pytest.raises(Cancelled):d.query(c,r,'A','UDP')

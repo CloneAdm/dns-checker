@@ -1,4 +1,6 @@
-# Isolated testing and CI (32.5.0)
+# Isolated testing and CI (32.6.0)
+
+Candidate 32.6.0: Core DNS exchange checks cancellation before and after each transport, propagates Cancelled and prevents further queries after stop; two regressions. Minimum 441 tests.
 
 Candidate 32.5.0: Public IP probe validates the complete body within 256 bytes, rejects compression and respects cancellation/deadline; three regressions. Minimum 439 tests.
 
