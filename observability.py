@@ -209,18 +209,33 @@ class Store:
         return out
 
 
+def measurement_key(q):
+    import ipaddress
+    resolver=q['DNS'] if q['DNS']=='SYSTEM' else str(ipaddress.ip_address(q['DNS']))
+    return resolver,q['Type'],q['Transport'],q.get('ResolverPort',53)
+
+
+def measurement_addresses(q):
+    import ipaddress
+    addresses=[ipaddress.ip_address(ip) for ip in q['Records']]
+    result=sorted({str(ip) for ip in addresses})
+    if q['Type'] not in ('A','AAAA') or len(result)!=len(addresses) or any(ip.version!=(4 if q['Type']=='A' else 6) for ip in addresses) or bool(addresses)!=(q['Status']=='OK'):
+        raise ValueError('Неоднозначные или некорректные адреса отчёта')
+    return result
+
+
 def compare_reports(left,right):
     def keyed(r):
         rows={}
         for q in r.get('Queries',[]):
-            key=(q['DNS'],q['Type'],q['Transport'],q.get('ResolverPort',53))
+            key=measurement_key(q)
             if key in rows:raise ValueError('Неоднозначные строки отчёта: сравнение невозможно')
-            rows[key]=(q['Status'],sorted(q['Records']))
+            rows[key]=(q['Status'],measurement_addresses(q))
         return rows
     if left['Summary']['Domain']!=right['Summary']['Domain']: raise ValueError('Сравнивайте один и тот же домен')
     a,b=keyed(left),keyed(right)
     def contexts(r):
-        return {(q['DNS'],q['Type'],q['Transport'],q.get('ResolverPort',53)):(q.get('Endpoint',''),q.get('ActualTransport',''),r.get('Network',{}).get('Interface','')) for q in r['Queries']}
+        return {measurement_key(q):(q.get('Endpoint',''),q.get('ActualTransport',''),r.get('Network',{}).get('Interface','')) for q in r['Queries']}
     ca,cb=contexts(left),contexts(right)
     comparable={k for k in a.keys()&b.keys() if ca[k]==cb[k]}
     changes=[dict(Key=list(k),Before=a[k],After=b[k],ConfirmedIPChange=k in comparable and a[k][0] in ('OK','NXDOMAIN','NO_RECORDS') and b[k][0] in ('OK','NXDOMAIN','NO_RECORDS') and a[k][1]!=b[k][1]) for k in sorted(a.keys()&b.keys()) if a[k]!=b[k]]
@@ -228,7 +243,7 @@ def compare_reports(left,right):
         n=r.get('Network',{}); return {k:n.get(k,[]) for k in ('PublicIPs','Routes','HTTP','ASN')}
     def latencies(r):
         import math
-        return {(q['DNS'],q['Type'],q['Transport'],q.get('ResolverPort',53)):q.get('DNS_ms') for q in r['Queries'] if q['Status']=='OK' and type(q.get('DNS_ms')) in (int,float) and 0<=q['DNS_ms']<=1e12 and math.isfinite(q['DNS_ms'])}
+        return {measurement_key(q):q.get('DNS_ms') for q in r['Queries'] if q['Status']=='OK' and type(q.get('DNS_ms')) in (int,float) and 0<=q['DNS_ms']<=1e12 and math.isfinite(q['DNS_ms'])}
     la,lb=latencies(left),latencies(right)
     return dict(Domain=left['Summary']['Domain'],Common=len(a.keys()&b.keys()),Changes=changes,OnlyLeft=[list(k) for k in sorted(a.keys()-b.keys())],OnlyRight=[list(k) for k in sorted(b.keys()-a.keys())],LatencyChanges=[dict(Key=list(k),Before_ms=la[k],After_ms=lb[k],Delta_ms=round(lb[k]-la[k],1)) for k in sorted(la.keys()&lb.keys()&comparable)],NetworkBefore=measurements(left),NetworkAfter=measurements(right),RouteComparison=__import__('operations').routes(left,right),Note='Сравнение наблюдений; не доказывает причинную роль VPN.')
 

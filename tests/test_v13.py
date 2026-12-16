@@ -192,3 +192,18 @@ def test_agent_matrix_marks_truncated_agent_sample(tmp_path):
     for i in range(51):store.put(report(),f'agent-{i:02}')
     result=latest_matrix(store,'example.com','default')
     assert len(result['Agents'])==50 and result['Truncated']
+
+def test_history_comparison_normalizes_ipv6():
+    from observability import compare_reports
+    a,b=report('2001:0db8::1'),report('2001:db8::1')
+    a['Queries'][0].update(DNS='2001:0db8::53',Type='AAAA')
+    b['Queries'][0].update(DNS='2001:db8::53',Type='AAAA')
+    result=compare_reports(a,b)
+    assert result['Common']==1 and result['Changes']==[] and len(result['LatencyChanges'])==1
+
+
+@pytest.mark.parametrize('records',[{'2001:0db8::1':30,'2001:db8::1':30},{'192.0.2.1':30}])
+def test_history_comparison_invalid_ipv6_records(records):
+    from observability import compare_reports
+    a=report('2001:db8::1');a['Queries'][0].update(Type='AAAA',Records=records)
+    with pytest.raises(ValueError):compare_reports(a,a)

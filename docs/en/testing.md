@@ -1,4 +1,6 @@
-# Isolated testing and CI (34.5.10)
+# Isolated testing and CI (34.5.11)
+
+Candidate 34.5.11: Historical comparison canonicalizes resolver and answer addresses and rejects ambiguous addresses or wrong address family. Three regressions. Minimum 500 tests.
 
 Candidate 34.5.10: Local network snapshots validate timezone and type of an explicit CapturedUTC while retaining compatibility with older snapshots without it. Three regressions. Minimum 497 tests.
 
