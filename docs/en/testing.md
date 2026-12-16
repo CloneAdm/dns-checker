@@ -1,4 +1,6 @@
-# Isolated testing and CI (32.0.7)
+# Isolated testing and CI (32.0.8)
+
+Candidate 32.0.8: Isolated snapshot validates the entire manifest before copying and rejects noncanonical names, case collisions and duplicate uv.lock; five regression cases. Minimum 426 tests; new CI required.
 
 Candidate 32.0.7: CMS checks the actual OpenSSL 3 executable and bounds verified XML reads to the input length; two regression cases. Minimum 421 tests; new CI required.
 

@@ -127,3 +127,10 @@ def test_container_suite_disables_cache_but_keeps_release_gate(monkeypatch):
     calls.clear()
     monkeypatch.setattr(launcher,'run',lambda args,**kwargs:calls.append(list(map(str,args))) or 1)
     assert launcher.container_suite()==1 and len(calls)==1
+
+@pytest.mark.parametrize('entry',['./check_dns.py','check_dns.py.','check_dns.py ','CHECK_DNS.PY','uv.lock'])
+def test_snapshot_rejects_alias_before_copy(tmp_path,entry):
+    root=tmp_path/'source';source(root,'check_dns.py\n'+entry+'\n')
+    target=tmp_path/'target'
+    with pytest.raises(ValueError):launcher.snapshot(root,target)
+    assert not target.exists()

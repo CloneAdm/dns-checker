@@ -9,7 +9,7 @@ import tempfile
 import uuid
 
 ROOT=Path(__file__).resolve().parent
-IMAGE='dns-checker-test:32.0.7'
+IMAGE='dns-checker-test:32.0.8'
 
 
 def run(args, *, cwd=None, env=None):
@@ -34,16 +34,19 @@ def safe_local(root, relative):
 
 def snapshot(root, target):
     """Only shipped source files + lock; never copy live settings or database."""
-    files=(root/'test-source-files.txt').read_text(encoding='utf-8').splitlines()
-    if len(files)!=len(set(files)) or not files:raise ValueError('Invalid source manifest')
+    files=safe_local(root,'test-source-files.txt').read_text(encoding='utf-8').splitlines()
+    if not files or len({name.casefold() for name in files+['uv.lock']})!=len(files)+1:raise ValueError('Invalid source manifest')
+    copies=[]
     for name in files+['uv.lock']:
         p=PurePosixPath(name)
-        if p.is_absolute() or '..' in p.parts or '\\' in name or ':' in name:raise ValueError('Unsafe source path')
+        if not p.parts or p.as_posix()!=name or p.is_absolute() or '..' in p.parts or '\\' in name or ':' in name or any(part.endswith((' ','.')) for part in p.parts):raise ValueError('Unsafe source path')
         if any(part.casefold() in {'.git','.venv','.venv-test','.tools','.test-results','data','reports','config.local.json','.env'} or part.casefold().startswith('.env.') for part in p.parts):raise ValueError('Private path in source manifest')
         if p.suffix.lower() in {'.key','.pem','.sqlite','.sqlite3','.db','.pfx','.p12'}:raise ValueError('Private file in source manifest')
         src=safe_local(root,name)
         if not src.is_file():raise ValueError(f'Missing source file: {name}')
-        dst=target/name;dst.parent.mkdir(parents=True,exist_ok=True);shutil.copy2(src,dst)
+        copies.append((src,target/name))
+    for src,dst in copies:
+        dst.parent.mkdir(parents=True,exist_ok=True);shutil.copy2(src,dst)
 
 
 def test_env(root):
