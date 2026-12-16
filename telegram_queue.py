@@ -46,7 +46,7 @@ def deliver(store,cfg,force=False,client_factory=httpx.Client):
         if stop is not None and stop.is_set():break
         with store.connect() as c:
             c.execute('BEGIN IMMEDIATE')
-            row=c.execute('SELECT * FROM telegram_outbox WHERE id=?',(ident,)).fetchone()
+            row=c.execute('SELECT id,state,next_try,last_error,attempts,CASE WHEN length(CAST(body AS BLOB))<=16384 THEN body ELSE NULL END AS body FROM telegram_outbox WHERE id=?',(ident,)).fetchone()
             now=time.time()
             if not row or row['state']!='PENDING' or row['next_try']>now+(3600 if force else 0) or row['last_error'] in ('IN_FLIGHT','RATE_LIMIT') and row['next_try']>now:continue
             c.execute("UPDATE telegram_outbox SET attempts=attempts+1,next_try=?,last_error='IN_FLIGHT' WHERE id=?",(now+120,ident))

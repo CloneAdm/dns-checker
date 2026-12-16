@@ -172,3 +172,18 @@ def test_scheduler_rejects_invalid_runtime_jobs(parallel,jobs):
     run=parallel_schedule.run if parallel else scheduler.run
     with pytest.raises(ValueError):
         run(jobs,lambda _:pytest.fail('invalid job executed'))
+
+@pytest.mark.parametrize('telegram',[False,True])
+def test_oversize_notification_never_sent(tmp_path,monkeypatch,telegram):
+    import telegram_queue as t,notification_queue as n
+    from observability import Store
+    monkeypatch.setenv('DNS_CHECKER_WEBHOOK_URL','https://hook.example')
+    monkeypatch.setenv('DNS_CHECKER_WEBHOOK_SECRET','s'*32)
+    monkeypatch.setenv('DNS_CHECKER_TELEGRAM_TOKEN','123:abc')
+    monkeypatch.setenv('DNS_CHECKER_TELEGRAM_CHAT_ID','42')
+    store=Store(tmp_path/'db')
+    ident=store.put(report(),telegram_notice=(t.destination()[2],'test') if telegram else None,notification=None if telegram else (n.destination()[2],{}))
+    table='telegram_outbox' if telegram else 'notifications'
+    with store.connect() as c:c.execute('UPDATE '+table+' SET body=? WHERE id=?',('x'*70000,ident))
+    result=(t if telegram else n).deliver(store,config(),client_factory=lambda **kw:pytest.fail('oversize notification sent'))
+    assert result['Pending']==1 and result['Attempts'][0]['Status']=='PENDING'

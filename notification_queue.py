@@ -49,12 +49,13 @@ def deliver(store, cfg, force=False, client_factory=httpx.Client):
         if stop is not None and stop.is_set():break
         with store.connect() as c:
             c.execute('BEGIN IMMEDIATE')
-            row = c.execute('SELECT * FROM notifications WHERE id=?', (ident,)).fetchone()
+            row = c.execute('SELECT id,state,next_try,last_error,attempts,CASE WHEN length(CAST(body AS BLOB))<=65536 THEN body ELSE NULL END AS body FROM notifications WHERE id=?', (ident,)).fetchone()
             if not row or row['state'] != 'PENDING' or row['next_try'] > time.time() + (3600 if force else 0) or row['last_error'] == 'IN_FLIGHT' and row['next_try'] > time.time():
                 continue
             c.execute('UPDATE notifications SET attempts=attempts+1,next_try=?,last_error=? WHERE id=?', (time.time()+120, 'IN_FLIGHT', ident))
         try:
             from strict_json import loads
+            if not isinstance(row['body'],str):raise ValueError('Повреждённое или слишком большое уведомление')
             body = row['body'].encode()
             if len(body)>65536:raise ValueError('Слишком большое уведомление')
             payload=loads(body.decode('utf-8'))

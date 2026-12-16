@@ -1,4 +1,6 @@
-# Isolated testing and CI (33.8.0)
+# Isolated testing and CI (33.9.0)
+
+Candidate 33.9.0: Webhook and Telegram queues bound SQLite body retrieval before decoding and refuse corrupt or oversized records. Two regressions. Minimum 468 tests.
 
 Candidate 33.8.0: DDR DoQ checks cancellation before network activity, after TLS and before confirming a response; Cancelled no longer becomes DNS_ERROR. Two regressions. Minimum 466 tests.
 
