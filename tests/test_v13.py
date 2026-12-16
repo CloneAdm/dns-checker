@@ -192,3 +192,62 @@ def test_agent_matrix_marks_truncated_agent_sample(tmp_path):
     for i in range(51):store.put(report(),f'agent-{i:02}')
     result=latest_matrix(store,'example.com','default')
     assert len(result['Agents'])==50 and result['Truncated']
+
+def test_history_comparison_normalizes_ipv6():
+    from observability import compare_reports
+    a,b=report('2001:0db8::1'),report('2001:db8::1')
+    a['Queries'][0].update(DNS='2001:0db8::53',Type='AAAA')
+    b['Queries'][0].update(DNS='2001:db8::53',Type='AAAA')
+    result=compare_reports(a,b)
+    assert result['Common']==1 and result['Changes']==[] and len(result['LatencyChanges'])==1
+
+
+@pytest.mark.parametrize('records',[{'2001:0db8::1':30,'2001:db8::1':30},{'192.0.2.1':30}])
+def test_history_comparison_invalid_ipv6_records(records):
+    from observability import compare_reports
+    a=report('2001:db8::1');a['Queries'][0].update(Type='AAAA',Records=records)
+    with pytest.raises(ValueError):compare_reports(a,a)
+
+def test_incidents_do_not_report_equivalent_ipv6():
+    from incidents import events
+    a,b=report('2001:0db8::1'),report('2001:db8::1')
+    a['Queries'][0].update(Type='AAAA',DNS='2001:0db8::53')
+    b['Queries'][0].update(Type='AAAA',DNS='2001:db8::53')
+    assert events(a,b)==[]
+
+
+def test_incidents_do_not_alert_on_ambiguous_failed_rows():
+    from incidents import events
+    a=report(status='TIMEOUT')
+    a['Queries'].append(a['Queries'][0].copy());a['Summary']['Queries']=2
+    assert events(None,a)==[]
+
+def test_report_complexity_rejected_before_json_serialization(monkeypatch):
+    import observability
+    r=report();r['Extra']=[0]*250001
+    monkeypatch.setattr(observability.json,'dumps',lambda *a,**kw:pytest.fail('oversized structure serialized'))
+    with pytest.raises(ValueError,match='сложный'):observability.validate_report(r)
+
+@pytest.mark.parametrize('latest',[False,True])
+def test_history_reads_reject_index_mismatch(tmp_path,latest):
+    from observability import Store
+    store=Store(tmp_path/'db');ident=store.put(report())
+    with store.connect() as c:c.execute('UPDATE runs SET successful=0 WHERE id=?',(ident,))
+    with pytest.raises(ValueError,match='Индекс'):
+        store.latest('local','default','example.com') if latest else store.get(ident)
+
+@pytest.mark.parametrize('days',[True,-1,3651])
+def test_prune_invalid_retention_preserves_history(tmp_path,days):
+    from observability import Store
+    store=Store(tmp_path/'db');ident=store.put(report())
+    with pytest.raises(ValueError):store.prune(days)
+    assert store.get(ident)==report()
+
+def test_history_tied_timestamps_have_stable_order(tmp_path):
+    from observability import Store
+    store=Store(tmp_path/'db')
+    a=store.put(report('192.0.2.1'),run_id='00000000-0000-4000-8000-000000000001')
+    b=store.put(report('192.0.2.2'),run_id='00000000-0000-4000-8000-000000000002')
+    with store.connect() as c:c.execute('UPDATE runs SET received=?',('2026-01-01T00:00:00+00:00',))
+    assert [r['id'] for r in store.list()]==[b,a]
+    assert store.latest('local','default','example.com')==store.get(b)

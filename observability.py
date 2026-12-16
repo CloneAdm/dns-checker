@@ -27,20 +27,33 @@ def validate_report(report):
         if type(q.get('ResolverPort',53)) is not int or not 1<=q.get('ResolverPort',53)<=65535: raise ValueError('Некорректный порт DNS')
     if 'Network' in report and not isinstance(report['Network'],dict): raise ValueError('Некорректный сетевой блок')
     # Не допускаем скрытого преобразования ключей в строки.
-    stack=[(report,0)]
+    stack=[(report,0)];nodes=0
     while stack:
-        obj,depth=stack.pop()
-        if depth>24:raise ValueError('Слишком сложный JSON')
+        obj,depth=stack.pop();nodes+=1
+        if depth>24 or nodes+len(stack)>250000:raise ValueError('Слишком сложный JSON')
         if isinstance(obj,dict):
             if any(not isinstance(k,str) for k in obj):raise ValueError('Ключи отчёта должны быть строками: недопустимый ключ JSON')
+            if nodes+len(stack)+len(obj)>250000:raise ValueError('Слишком сложный JSON')
             stack.extend((v,depth+1) for v in obj.values())
-        elif isinstance(obj,(list,tuple)):stack.extend((v,depth+1) for v in obj)
+        elif isinstance(obj,(list,tuple)):
+            if nodes+len(stack)+len(obj)>250000:raise ValueError('Слишком сложный JSON')
+            stack.extend((v,depth+1) for v in obj)
     raw=json.dumps(report,ensure_ascii=False,allow_nan=False)
     if len(raw.encode())>MAX_REPORT: raise ValueError('Отчёт слишком большой')
     # Записанный локально JSON должен читаться тем же строгим декодером истории.
     from strict_json import loads
     loads(raw)
     return raw
+
+
+def decode_indexed_report(row):
+    from strict_json import loads
+    if row[0] is None:raise ValueError('Повреждённый или слишком большой отчёт')
+    result=loads(row[0]);validate_report(result)
+    summary=result['Summary']
+    if (summary['Domain'],summary['Queries'],summary['Successful'],summary['UniqueIPs'])!=tuple(row)[1:]:
+        raise ValueError('Индекс и отчёт не согласованы')
+    return result
 
 
 class Store:
@@ -110,7 +123,7 @@ class Store:
         where=[]; vals=[]
         for key,val in [('agent',agent),('profile',profile),('domain',domain)]:
             if val is not None: where.append(key+'=?'); vals.append(val)
-        sql='SELECT id,received,agent,profile,domain,queries,successful,ips FROM runs'+(' WHERE '+' AND '.join(where) if where else '')+' ORDER BY received DESC LIMIT ?'
+        sql='SELECT id,received,agent,profile,domain,queries,successful,ips FROM runs'+(' WHERE '+' AND '.join(where) if where else '')+' ORDER BY received DESC,id DESC LIMIT ?'
         with self.connect() as c: return [dict(r) for r in c.execute(sql,(*vals,max(1,min(1000,int(limit)))))]
     def incidents(self,limit=100,agent=None,profile=None,domain=None):
         where=[]; vals=[]
@@ -121,20 +134,17 @@ class Store:
             return [{**dict(r),'detail':json.loads(r['detail'])} for r in c.execute(sql,(*vals,max(1,min(1000,int(limit)))))]
 
     def get(self,id):
-        with self.connect() as c: row=c.execute('SELECT CASE WHEN length(CAST(payload AS BLOB))<=? THEN payload ELSE NULL END FROM runs WHERE id=?',(MAX_REPORT,id)).fetchone()
+        with self.connect() as c: row=c.execute('SELECT CASE WHEN length(CAST(payload AS BLOB))<=? THEN payload ELSE NULL END,domain,queries,successful,ips FROM runs WHERE id=?',(MAX_REPORT,id)).fetchone()
         if row is None:return None
-        from strict_json import loads
-        if row[0] is None:raise ValueError('Повреждённый или слишком большой отчёт')
-        result=loads(row[0]);validate_report(result);return result
+        return decode_indexed_report(row)
     def latest(self,agent,profile,domain):
         # Один снимок: prune между list и get не может потерять выбранный отчёт.
         with self.connect() as c:
-            row=c.execute('SELECT CASE WHEN length(CAST(payload AS BLOB))<=? THEN payload ELSE NULL END FROM runs WHERE agent=? AND profile=? AND domain=? ORDER BY received DESC,id DESC LIMIT 1',(MAX_REPORT,agent,profile,domain)).fetchone()
+            row=c.execute('SELECT CASE WHEN length(CAST(payload AS BLOB))<=? THEN payload ELSE NULL END,domain,queries,successful,ips FROM runs WHERE agent=? AND profile=? AND domain=? ORDER BY received DESC,id DESC LIMIT 1',(MAX_REPORT,agent,profile,domain)).fetchone()
         if row is None:return None
-        from strict_json import loads
-        if row[0] is None:raise ValueError('Повреждённый или слишком большой отчёт')
-        result=loads(row[0]);validate_report(result);return result
+        return decode_indexed_report(row)
     def prune(self,days):
+        if type(days) is not int or not 1<=days<=3650:raise ValueError('Срок хранения 1–3650 дней')
         cutoff=(dt.datetime.now(dt.timezone.utc)-dt.timedelta(days=days)).isoformat()
         with self.connect() as c: return c.execute("DELETE FROM runs WHERE received<? AND id NOT IN (SELECT id FROM outbox) AND id NOT IN (SELECT id FROM notifications WHERE state='PENDING') AND id NOT IN (SELECT id FROM telegram_outbox WHERE state='PENDING')",(cutoff,)).rowcount
     def pending(self):
@@ -209,18 +219,33 @@ class Store:
         return out
 
 
+def measurement_key(q):
+    import ipaddress
+    resolver=q['DNS'] if q['DNS']=='SYSTEM' else str(ipaddress.ip_address(q['DNS']))
+    return resolver,q['Type'],q['Transport'],q.get('ResolverPort',53)
+
+
+def measurement_addresses(q):
+    import ipaddress
+    addresses=[ipaddress.ip_address(ip) for ip in q['Records']]
+    result=sorted({str(ip) for ip in addresses})
+    if q['Type'] not in ('A','AAAA') or len(result)!=len(addresses) or any(ip.version!=(4 if q['Type']=='A' else 6) for ip in addresses) or bool(addresses)!=(q['Status']=='OK'):
+        raise ValueError('Неоднозначные или некорректные адреса отчёта')
+    return result
+
+
 def compare_reports(left,right):
     def keyed(r):
         rows={}
         for q in r.get('Queries',[]):
-            key=(q['DNS'],q['Type'],q['Transport'],q.get('ResolverPort',53))
+            key=measurement_key(q)
             if key in rows:raise ValueError('Неоднозначные строки отчёта: сравнение невозможно')
-            rows[key]=(q['Status'],sorted(q['Records']))
+            rows[key]=(q['Status'],measurement_addresses(q))
         return rows
     if left['Summary']['Domain']!=right['Summary']['Domain']: raise ValueError('Сравнивайте один и тот же домен')
     a,b=keyed(left),keyed(right)
     def contexts(r):
-        return {(q['DNS'],q['Type'],q['Transport'],q.get('ResolverPort',53)):(q.get('Endpoint',''),q.get('ActualTransport',''),r.get('Network',{}).get('Interface','')) for q in r['Queries']}
+        return {measurement_key(q):(q.get('Endpoint',''),q.get('ActualTransport',''),r.get('Network',{}).get('Interface','')) for q in r['Queries']}
     ca,cb=contexts(left),contexts(right)
     comparable={k for k in a.keys()&b.keys() if ca[k]==cb[k]}
     changes=[dict(Key=list(k),Before=a[k],After=b[k],ConfirmedIPChange=k in comparable and a[k][0] in ('OK','NXDOMAIN','NO_RECORDS') and b[k][0] in ('OK','NXDOMAIN','NO_RECORDS') and a[k][1]!=b[k][1]) for k in sorted(a.keys()&b.keys()) if a[k]!=b[k]]
@@ -228,7 +253,7 @@ def compare_reports(left,right):
         n=r.get('Network',{}); return {k:n.get(k,[]) for k in ('PublicIPs','Routes','HTTP','ASN')}
     def latencies(r):
         import math
-        return {(q['DNS'],q['Type'],q['Transport'],q.get('ResolverPort',53)):q.get('DNS_ms') for q in r['Queries'] if q['Status']=='OK' and type(q.get('DNS_ms')) in (int,float) and 0<=q['DNS_ms']<=1e12 and math.isfinite(q['DNS_ms'])}
+        return {measurement_key(q):q.get('DNS_ms') for q in r['Queries'] if q['Status']=='OK' and type(q.get('DNS_ms')) in (int,float) and 0<=q['DNS_ms']<=1e12 and math.isfinite(q['DNS_ms'])}
     la,lb=latencies(left),latencies(right)
     return dict(Domain=left['Summary']['Domain'],Common=len(a.keys()&b.keys()),Changes=changes,OnlyLeft=[list(k) for k in sorted(a.keys()-b.keys())],OnlyRight=[list(k) for k in sorted(b.keys()-a.keys())],LatencyChanges=[dict(Key=list(k),Before_ms=la[k],After_ms=lb[k],Delta_ms=round(lb[k]-la[k],1)) for k in sorted(la.keys()&lb.keys()&comparable)],NetworkBefore=measurements(left),NetworkAfter=measurements(right),RouteComparison=__import__('operations').routes(left,right),Note='Сравнение наблюдений; не доказывает причинную роль VPN.')
 
