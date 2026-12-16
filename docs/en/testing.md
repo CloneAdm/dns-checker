@@ -1,4 +1,6 @@
-# Isolated testing and CI (36.2.0)
+# Isolated testing and CI (36.3.0)
+
+Candidate 36.3.0: bound pending strict JSON nodes before expansion. Minimum 533 tests; native CI and manual Windows verification pending.
 
 Candidate 36.2.0: honor cancellation throughout agent matrix aggregation. Minimum 532 tests; native CI and manual Windows verification pending.
 

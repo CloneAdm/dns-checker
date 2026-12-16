@@ -151,3 +151,11 @@ def test_local_report_rejects_invalid_domain(tmp_path,domain):
     store=Store(tmp_path/'db');r=report();r['Summary']['Domain']=domain
     with pytest.raises(ValueError,match='домен'):store.put(r)
     assert not store.list()
+
+def test_strict_json_bounds_pending_nodes_before_expansion(monkeypatch):
+    import strict_json
+    class Wide(list):
+        def __len__(self):return 250001
+        def __iter__(self):pytest.fail('oversized children expanded')
+    monkeypatch.setattr(strict_json.json,'loads',lambda *a,**kw:Wide())
+    with pytest.raises(ValueError,match='сложный'):strict_json.loads('[]')

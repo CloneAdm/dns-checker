@@ -28,6 +28,7 @@ def loads(raw):
         if isinstance(item,float) and not math.isfinite(item):raise ValueError('Недопустимое число JSON')
         # Непарные UTF-16 суррогаты недопустимы в последующей UTF-8 записи.
         if isinstance(item,str) and any(0xD800<=ord(c)<=0xDFFF for c in item):raise ValueError('Недопустимая строка Unicode')
+        if isinstance(item,(dict,list)) and nodes+len(stack)+len(item)>250000:raise ValueError('Слишком сложный JSON')
         if isinstance(item,dict):
             if any(any(0xD800<=ord(c)<=0xDFFF for c in k) for k in item):raise ValueError('Недопустимый ключ Unicode')
             stack.extend((v,depth+1) for v in item.values())
