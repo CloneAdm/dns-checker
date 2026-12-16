@@ -195,6 +195,8 @@ class Store:
 
     def metrics(self):
         # Метки ограничены последним запуском: домены и IP не попадают в Prometheus.
+        def valid_counts(values):
+            return all(type(v) is int and 0<=v<=100000 for v in values) and values[1]<=values[0]
         def timestamp(value):
             if value is None:return 0
             try:
@@ -212,14 +214,16 @@ class Store:
             telegram_pending=c.execute("SELECT count(*) FROM telegram_outbox WHERE state='PENDING'").fetchone()[0]
             heartbeat_count=c.execute('SELECT count(*) FROM agent_heartbeat').fetchone()[0]
             rows=c.execute('SELECT agent,profile,queries,successful,ips,received FROM (SELECT *,row_number() OVER (PARTITION BY agent,profile ORDER BY received DESC,id DESC) AS n FROM runs) WHERE n=1 ORDER BY received DESC,id DESC LIMIT 100').fetchall()
-        values={'webhook_pending':webhook_pending,'telegram_pending':telegram_pending,'agents_heartbeat_seen':heartbeat_count,'stored_runs':count,'outbox_pending':pending,'outbox_oldest_timestamp_seconds':timestamp(oldest),'last_queries':row[0] if row else 0,'last_successful':row[1] if row else 0,'last_unique_ips':row[2] if row else 0,'last_timestamp_seconds':timestamp(row[3]) if row else 0}
+        latest_counts=tuple(row)[:3] if row else (0,0,0)
+        if not valid_counts(latest_counts):latest_counts=('NaN',)*3
+        values={'webhook_pending':webhook_pending,'telegram_pending':telegram_pending,'agents_heartbeat_seen':heartbeat_count,'stored_runs':count,'outbox_pending':pending,'outbox_oldest_timestamp_seconds':timestamp(oldest),'last_queries':latest_counts[0],'last_successful':latest_counts[1],'last_unique_ips':latest_counts[2],'last_timestamp_seconds':timestamp(row[3]) if row else 0}
         out=''.join(f'# TYPE dns_checker_{k} gauge\ndns_checker_{k} {v}\n' for k,v in values.items())
         for metric,index in [('queries',2),('successful',3),('unique_ips',4),('timestamp_seconds',5)]:
             name='dns_checker_profile_'+metric; out+=f'# TYPE {name} gauge\n'
             for r in rows:
                 # SQLite может содержать повреждённые имена после внешнего редактирования.
                 if not all(isinstance(v,str) and NAME.fullmatch(v) for v in (r[0],r[1])):continue
-                value=timestamp(r[index]) if index==5 else r[index]
+                value=timestamp(r[index]) if index==5 else r[index] if valid_counts(tuple(r)[2:5]) else 'NaN'
                 out+=f'{name}{{agent="{r[0]}",profile="{r[1]}"}} {value}\n'
         return out
 

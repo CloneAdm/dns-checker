@@ -1,4 +1,6 @@
-# Isolated testing and CI (38.6.0)
+# Isolated testing and CI (38.7.0)
+
+Candidate 38.7.0: mark corrupt Prometheus counters unknown. Minimum 581 tests; native CI and manual Windows verification pending.
 
 Candidate 38.6.0: exclude invalid Prometheus label identities. Minimum 579 tests; native CI and manual Windows verification pending.
 

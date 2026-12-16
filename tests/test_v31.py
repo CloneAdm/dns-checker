@@ -308,3 +308,14 @@ def test_metrics_excludes_corrupt_label_names(tmp_path):
     with store.connect() as c:c.execute('UPDATE runs SET agent=? WHERE id=?',('broken"\nforged_metric 1',ident))
     result=store.metrics()
     assert 'forged_metric' not in result and 'agent="good"' in result
+
+@pytest.mark.parametrize('value',['broken\nforged_metric 1',-1])
+def test_metrics_marks_corrupt_counts_unknown(tmp_path,value):
+    from observability import Store
+    from test_v6 import report
+    store=Store(tmp_path/'db');ident=store.put(report())
+    with store.connect() as c:c.execute('UPDATE runs SET queries=? WHERE id=?',(value,ident))
+    metrics=store.metrics()
+    assert 'dns_checker_last_queries NaN\n' in metrics
+    assert 'dns_checker_profile_queries{agent="local",profile="default"} NaN\n' in metrics
+    assert 'forged_metric' not in metrics
