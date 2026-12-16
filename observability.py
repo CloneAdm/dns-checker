@@ -283,7 +283,7 @@ def agent_send(cfg, report, run_id, require_ack=False):
                     raw.extend(chunk)
                     if len(raw)>16384 or time.monotonic()>=deadline:raise ValueError('Превышен бюджет подтверждения коллектора')
                 if time.monotonic()>=deadline:raise ValueError('Превышен бюджет подтверждения коллектора')
-                ack=loads(bytes(raw))
+                ack=loads(raw.decode('utf-8'))
                 if not isinstance(ack,dict) or ack.get('id')!=run_id or ack.get('status')!='stored':raise ValueError('Нет подтверждения UUID от коллектора')
 
 

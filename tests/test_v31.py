@@ -251,3 +251,17 @@ def test_telegram_cancel_after_queue_claim(tmp_path,monkeypatch):
 def test_collector_rejects_ambiguous_destination(url):
     from observability import collector_address
     with pytest.raises(ValueError):collector_address(url)
+
+@pytest.mark.parametrize('encoding',['utf-8','utf-16'])
+def test_collector_ack_requires_utf8(monkeypatch,encoding):
+    import json,uuid,httpx,observability
+    from test_v6 import config,report
+    ident=str(uuid.uuid4());cfg={**config(),'CollectorURL':'https://collector.example'}
+    monkeypatch.setenv('DNS_CHECKER_AGENT_TOKEN','t'*32)
+    factory=httpx.Client
+    data=json.dumps({'id':ident,'status':'stored'}).encode(encoding)
+    monkeypatch.setattr(observability.httpx,'Client',lambda **kw:factory(transport=httpx.MockTransport(lambda r:httpx.Response(200,content=data)),**kw))
+    if encoding=='utf-8':
+        observability.agent_send(cfg,report(),ident,require_ack=True)
+    else:
+        with pytest.raises(ValueError):observability.agent_send(cfg,report(),ident,require_ack=True)
