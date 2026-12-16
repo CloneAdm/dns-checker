@@ -341,3 +341,15 @@ def test_database_audit_rejects_corrupt_identity(tmp_path,column):
     with store.connect() as c:c.execute('UPDATE runs SET '+column+'=? WHERE id=?',('bad\nname',ident))
     result=audit(store.path)
     assert result['Status']=='INCONSISTENT' and result['Examples']==[ident]
+
+def test_database_audit_tied_timestamps_are_deterministic(tmp_path):
+    from database_tools import audit
+    from observability import Store
+    from test_v6 import report
+    store=Store(tmp_path/'db')
+    a=store.put(report(),run_id='00000000-0000-4000-8000-000000000001')
+    b=store.put(report(),run_id='00000000-0000-4000-8000-000000000002')
+    with store.connect() as c:
+        c.execute('UPDATE runs SET received=?,successful=0',('2026-01-01T00:00:00+00:00',))
+    result=audit(store.path,limit=1)
+    assert result['Truncated'] and result['Examples']==[b] and a!=b

@@ -85,7 +85,7 @@ def audit(path,limit=1000):
     with closing(open_readonly(path)) as conn:
         conn.execute('BEGIN')
         counts=check(conn)
-        for ident,received,agent,profile,domain,queries,successful,ips,payload in conn.execute('SELECT id,received,agent,profile,domain,queries,successful,ips,CASE WHEN length(CAST(payload AS BLOB))<=? THEN payload ELSE NULL END FROM runs ORDER BY received DESC LIMIT ?',(MAX_REPORT,limit)):
+        for ident,received,agent,profile,domain,queries,successful,ips,payload in conn.execute('SELECT id,received,agent,profile,domain,queries,successful,ips,CASE WHEN length(CAST(payload AS BLOB))<=? THEN payload ELSE NULL END FROM runs ORDER BY received DESC,id DESC LIMIT ?',(MAX_REPORT,limit)):
             checkpoint()
             checked+=1
             try:

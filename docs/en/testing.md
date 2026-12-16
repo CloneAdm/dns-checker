@@ -1,4 +1,6 @@
-# Isolated testing and CI (38.9.0)
+# Isolated testing and CI (39.0.0)
+
+Candidate 39.0.0: make limited SQLite audit order deterministic. Minimum 585 tests; native CI and manual Windows verification pending.
 
 Candidate 38.9.0: audit persisted agent and profile identities. Minimum 584 tests; native CI and manual Windows verification pending.
 
