@@ -189,3 +189,10 @@ def test_heartbeat_record_cancel_before_open():
         def connect(self):pytest.fail('heartbeat opened SQLite after cancellation')
     stop=threading.Event();stop.set()
     with scope(stop),pytest.raises(Cancelled):record(NoStore(),'pc')
+
+@pytest.mark.parametrize('url',['https://@hook.example','https://hook.example:0','https://hook.example:99999','https://hook.example/\npath','https://hook.example/#'])
+def test_webhook_rejects_ambiguous_destination(monkeypatch,url):
+    from notification_queue import destination
+    monkeypatch.setenv('DNS_CHECKER_WEBHOOK_URL',url)
+    monkeypatch.setenv('DNS_CHECKER_WEBHOOK_SECRET','s'*32)
+    with pytest.raises(ValueError):destination()

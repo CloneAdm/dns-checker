@@ -11,8 +11,10 @@ import httpx
 def destination():
     url = os.environ.get('DNS_CHECKER_WEBHOOK_URL', '')
     secret = os.environ.get('DNS_CHECKER_WEBHOOK_SECRET', '')
+    if any(not c.isprintable() or c.isspace() for c in url):raise ValueError('Некорректный URL Webhook')
     parsed = urlsplit(url)
-    if parsed.scheme != 'https' or not parsed.hostname or parsed.username or parsed.password or parsed.fragment or len(secret) < 32:
+    port=parsed.port
+    if parsed.scheme != 'https' or not parsed.hostname or parsed.username is not None or parsed.password is not None or '#' in url or port==0 or len(secret) < 32:
         raise ValueError('Webhook: HTTPS URL и секрет от 32 символов в окружении')
     return url, secret, hashlib.sha256(url.encode()).hexdigest()
 

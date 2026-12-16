@@ -1,4 +1,6 @@
-# Isolated testing and CI (37.4.0)
+# Isolated testing and CI (37.5.0)
+
+Candidate 37.5.0: reject ambiguous webhook destinations. Minimum 559 tests; native CI and manual Windows verification pending.
 
 Candidate 37.4.0: validate snapshot comparison envelopes and cancellation. Minimum 554 tests; native CI and manual Windows verification pending.
 
