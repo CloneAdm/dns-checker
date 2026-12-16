@@ -265,3 +265,17 @@ def test_collector_ack_requires_utf8(monkeypatch,encoding):
         observability.agent_send(cfg,report(),ident,require_ack=True)
     else:
         with pytest.raises(ValueError):observability.agent_send(cfg,report(),ident,require_ack=True)
+
+@pytest.mark.parametrize('corruption',['oversize','index'])
+def test_collector_outbox_rejects_corrupt_report(tmp_path,monkeypatch,corruption):
+    import observability
+    from test_v6 import report,config
+    cfg={**config(),'CollectorURL':'https://collector.example'}
+    monkeypatch.setenv('DNS_CHECKER_AGENT_TOKEN','t'*32)
+    store=observability.Store(tmp_path/'db');ident=store.put(report(),agent=cfg['AgentName'],collector=cfg['CollectorURL'])
+    with store.connect() as c:
+        if corruption=='oversize':c.execute('UPDATE runs SET payload=? WHERE id=?',(' '*(observability.MAX_REPORT+1),ident))
+        else:c.execute('UPDATE runs SET successful=0 WHERE id=?',(ident,))
+    monkeypatch.setattr(observability,'agent_send',lambda *a,**kw:pytest.fail('corrupt report sent'))
+    result=store.deliver(cfg)
+    assert result['Pending']==1 and result['Attempts'][0]['Status']=='PENDING'

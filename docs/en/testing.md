@@ -1,4 +1,6 @@
-# Isolated testing and CI (38.2.0)
+# Isolated testing and CI (38.3.0)
+
+Candidate 38.3.0: bound and cross-check collector outbox report reads. Minimum 575 tests; native CI and manual Windows verification pending.
 
 Candidate 38.2.0: require UTF-8 collector acknowledgement. Minimum 573 tests; native CI and manual Windows verification pending.
 

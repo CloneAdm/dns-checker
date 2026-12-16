@@ -169,14 +169,13 @@ class Store:
             if stop is not None and stop.is_set():break
             with self.connect() as c:
                 c.execute('BEGIN IMMEDIATE')
-                row=c.execute('SELECT o.*,r.profile,r.payload FROM outbox o JOIN runs r USING(id) WHERE o.id=? AND o.collector=? AND r.agent=?',(id,url,cfg['AgentName'])).fetchone()
+                row=c.execute('SELECT o.*,r.profile,r.domain,r.queries,r.successful,r.ips,CASE WHEN length(CAST(r.payload AS BLOB))<=? THEN r.payload ELSE NULL END AS payload FROM outbox o JOIN runs r USING(id) WHERE o.id=? AND o.collector=? AND r.agent=?',(MAX_REPORT,id,url,cfg['AgentName'])).fetchone()
                 if not row or row['next_try']>time.time()+(3600 if force else 0):continue
                 # Активная аренда предотвращает повтор другим процессом до её истечения.
                 if row['last_error']=='IN_FLIGHT' and row['next_try']>time.time():continue
                 c.execute('UPDATE outbox SET attempts=attempts+1,next_try=?,last_error=? WHERE id=?',(time.time()+120,'IN_FLIGHT',id))
             try:
-                from strict_json import loads
-                payload=loads(row['payload']);validate_report(payload)
+                payload=decode_indexed_report(tuple(row[k] for k in ('payload','domain','queries','successful','ips')))
                 agent_send({**cfg,'CollectorURL':url,'NetworkProfile':row['profile']},payload,id,require_ack=True)
             except Exception as exc:
                 delay=min(3600, 5*2**min(row['attempts'],10)); error=type(exc).__name__
