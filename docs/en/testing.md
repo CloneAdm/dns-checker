@@ -1,4 +1,6 @@
-# Isolated testing and CI (43.9.0)
+# Isolated testing and CI (44.0.0)
+
+Candidate 44.0.0: Offline gate requires matching Python test inventories within each OS and reports cross-OS differences without disallowing platform-specific collection. Three regression cases. Minimum 1006 tests; native CI and manual Windows verification pending.
 
 Candidate 43.9.0: JUnit canonical identities, skip-policy collision rejection and order-independent test inventory SHA-256. Six regression cases. Minimum 1003 tests; native CI and manual Windows verification pending.
 

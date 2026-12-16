@@ -32,7 +32,7 @@ def test_release_gate_complete_matrix(tmp_path,monkeypatch):
     def verify(path,platform):
         calls.append(platform)
         assert path.read_bytes().startswith(b'<testsuite>')
-        return {'platform':platform,'total':900,'passed':900,'allowed_skips':[]}
+        return {'platform':platform,'total':900,'passed':900,'allowed_skips':[],'inventory_sha256':'c'*64}
     monkeypatch.setattr(gate,'verify',verify)
     result=gate.audit(path,COMMIT,write(path,data),VERSION)
     assert result['Status']=='EVIDENCE_CONSISTENT' and len(result['Jobs'])==6
@@ -174,7 +174,7 @@ def schema2(data):
 
 def test_release_gate_schema2_preserves_portable_jobs(tmp_path,monkeypatch):
     path,data=fixture(tmp_path);schema2(data)
-    monkeypatch.setattr(gate,'verify',lambda p,platform:{'platform':platform})
+    monkeypatch.setattr(gate,'verify',lambda p,platform:{'platform':platform,'inventory_sha256':'c'*64})
     result=gate.audit(path,COMMIT,write(path,data),VERSION,expected_repo='owner/dns-checker')
     assert result['EvidenceSchema']==2 and result['RunAttempt']==1 and result['PortableEvidence']=='INCLUDED'
     assert result['PortableJobIDs']==data['portable_jobs']
@@ -196,7 +196,7 @@ def test_release_gate_schema2_preflight(tmp_path,monkeypatch,mutation):
 
 def test_release_gate_legacy_does_not_claim_portable_evidence(tmp_path,monkeypatch):
     path,data=fixture(tmp_path)
-    monkeypatch.setattr(gate,'verify',lambda p,platform:{'platform':platform})
+    monkeypatch.setattr(gate,'verify',lambda p,platform:{'platform':platform,'inventory_sha256':'c'*64})
     result=gate.audit(path,COMMIT,write(path,data),VERSION)
     assert result['PortableEvidence']=='NOT_INCLUDED' and result['Repository'] is None
     with pytest.raises(ValueError,match='Репозиторий'):gate.audit(path,COMMIT,write(path,data),VERSION,expected_repo='owner/dns-checker')
@@ -252,3 +252,22 @@ def test_junit_inventory_digest_order_and_prefix_independent(tmp_path):
     b='<testcase classname="mod" name="b"/>'
     assert run([a,b])==run([b,a.replace('tests.mod','mod')])
     assert run([a,b])!=run([a,b.replace('name="b"','name="c"')])
+
+
+def test_release_gate_inventory_mismatch_same_os(tmp_path,monkeypatch):
+    path,data=fixture(tmp_path)
+    monkeypatch.setattr(gate,'verify',lambda p,platform:{'platform':platform,'inventory_sha256':('c' if '3.10' in p.name else 'd')*64})
+    with pytest.raises(ValueError,match='Наборы тестов'):gate.audit(path,COMMIT,write(path,data),VERSION)
+
+
+def test_release_gate_inventory_difference_between_os_reported(tmp_path,monkeypatch):
+    path,data=fixture(tmp_path);hashes={'win32':'c'*64,'linux':'d'*64,'darwin':'e'*64}
+    monkeypatch.setattr(gate,'verify',lambda p,platform:{'platform':platform,'inventory_sha256':hashes[platform]})
+    result=gate.audit(path,COMMIT,write(path,data),VERSION)
+    assert not result['CrossPlatformInventoryEqual'] and len(result['TestInventories'])==3
+
+
+def test_release_gate_requires_test_inventory_digest(tmp_path,monkeypatch):
+    path,data=fixture(tmp_path)
+    monkeypatch.setattr(gate,'verify',lambda p,platform:{'platform':platform})
+    with pytest.raises(ValueError,match='хеш'):gate.audit(path,COMMIT,write(path,data),VERSION)

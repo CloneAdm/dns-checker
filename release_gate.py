@@ -106,7 +106,7 @@ def audit(manifest,expected_commit,expected_hash,expected_version,*,now=None,exp
     now=dt.datetime.now(dt.timezone.utc) if now is None else now
     if not isinstance(now,dt.datetime) or now.utcoffset() is None:raise ValueError('Требуется время проверки с часовым поясом')
     if dt.datetime.fromisoformat(checked)>now+dt.timedelta(minutes=5):raise ValueError('Ручная проверка датирована будущим')
-    results=[];total_bytes=0
+    results=[];total_bytes=0;inventories={}
     # Validate all metadata before opening any report. Verify the same immutable
     # bytes whose hash was checked, rather than reopening the source path.
     with tempfile.TemporaryDirectory(prefix='dns-checker-evidence-') as temp:
@@ -118,10 +118,14 @@ def audit(manifest,expected_commit,expected_hash,expected_version,*,now=None,exp
                 raise ValueError('SHA256 JUnit не совпадает: '+name)
             path=Path(temp)/name;path.write_bytes(xml)
             result=verify(path,PLATFORMS[pair[0]])
+            inventory=digest(result.get('inventory_sha256'))
+            if pair[0] in inventories and inventories[pair[0]]!=inventory:
+                raise ValueError('Наборы тестов Python на одной ОС различаются: '+pair[0])
+            inventories[pair[0]]=inventory
             results.append({'OS':pair[0],'Python':pair[1],'JobID':ident,'ReportSHA256':expected,**result})
     checkpoint()
     return {'Status':'EVIDENCE_CONSISTENT','Version':expected_version,'Commit':expected_commit,'RunID':run,'ManifestSHA256':observed,
-            'Jobs':results,'TotalJUnitBytes':total_bytes,'ManualWindowsUTC':checked,'EvidenceSchema':schema,
+            'Jobs':results,'TestInventories':inventories,'CrossPlatformInventoryEqual':len(set(inventories.values()))==1,'TotalJUnitBytes':total_bytes,'ManualWindowsUTC':checked,'EvidenceSchema':schema,
             'Repository':repository,'RunAttempt':attempt,'PortableJobIDs':portable,'PortableEvidence':'INCLUDED' if schema==2 else 'NOT_INCLUDED',
             'Note':'Проверена согласованность локальных свидетельств. Подлинность CI, доверие к SHA256 и реальность ручной проверки подтверждаются отдельно; теги не создаются.'}
 
