@@ -1,4 +1,6 @@
-# Isolated testing and CI (32.1.0)
+# Isolated testing and CI (32.2.0)
+
+Candidate 32.2.0: DNS row CSV export publishes atomically without overwrite, cleans up on failure and preserves the explicit domain; two regressions. Minimum 431 tests.
 
 Candidate 32.1.0: Restore unexpected-skip diagnostic priority without weakening passing-test floor; one regression. Minimum 429 tests.
 

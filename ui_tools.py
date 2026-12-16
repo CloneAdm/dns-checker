@@ -50,10 +50,17 @@ def export_query(root, row, domain, engine):
     """Экспорт только выбранной строки; новый файл без перезаписи."""
     folder = Path(root)/'reports'; folder.mkdir(parents=True, exist_ok=True)
     name = folder/f'dns-row-{uuid.uuid4().hex}.csv'
-    data = {'Domain': domain, **row}
-    with name.open('x', encoding='utf-8-sig', newline='') as f:
-        writer = csv.DictWriter(f, fieldnames=list(data)); writer.writeheader()
-        writer.writerow({k: engine.safe_csv(json.dumps(v, ensure_ascii=False) if isinstance(v,(list,dict)) else v) for k,v in data.items()})
+    data = {**row, 'Domain': domain}
+    fields = ['Domain'] + [k for k in data if k!='Domain']
+    fd, temporary = tempfile.mkstemp(prefix='.dns-row-',suffix='.partial',dir=folder)
+    try:
+        with os.fdopen(fd,'w',encoding='utf-8-sig',newline='') as f:
+            writer = csv.DictWriter(f, fieldnames=fields); writer.writeheader()
+            writer.writerow({k: engine.safe_csv(json.dumps(v, ensure_ascii=False) if isinstance(v,(list,dict)) else v) for k,v in data.items()})
+            f.flush();os.fsync(f.fileno())
+        os.link(temporary,name)
+    finally:
+        Path(temporary).unlink(missing_ok=True)
     return name
 
 

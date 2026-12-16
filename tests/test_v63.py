@@ -117,3 +117,15 @@ def test_right_click_row_action_real_terminal_event():
                 if not task.done():app.exit(result='quit')
                 await task
     asyncio.run(scenario())
+
+def test_export_failure_leaves_no_partial_report(tmp_path,monkeypatch):
+    import pytest
+    monkeypatch.setattr(u.os,'fsync',lambda fd:(_ for _ in ()).throw(OSError('disk error')))
+    with pytest.raises(OSError):u.export_query(tmp_path,{'Provider':'test'},'example.net',d)
+    assert not list((tmp_path/'reports').iterdir())
+
+
+def test_export_uses_explicit_domain(tmp_path):
+    path=u.export_query(tmp_path,{'Domain':'wrong.example','Provider':'test'},'example.net',d)
+    with path.open(encoding='utf-8-sig',newline='') as f:
+        assert next(csv.DictReader(f))['Domain']=='example.net'
