@@ -1,4 +1,6 @@
-# Isolated testing and CI (33.2.0)
+# Isolated testing and CI (33.3.0)
+
+Candidate 33.3.0: ZIP and release collection verification cooperates with cancellation, including streamed CRC verification. Two regressions. Minimum 452 tests.
 
 Candidate 33.2.0: Heartbeat loop propagates explicit stop to send and does not count an interrupted send as completed. One regression. Minimum 450 tests.
 

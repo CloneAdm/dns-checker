@@ -113,3 +113,13 @@ def test_release_collection_manifest(tmp_path):
     assert check(m)['Verified']==1
     row['sha256']='0'*64;m.write_text(json.dumps(data))
     with pytest.raises(ValueError):check(m)
+
+@pytest.mark.parametrize('collection',[False,True])
+def test_release_verification_cancel_before_io(tmp_path,collection):
+    import threading
+    from cancellation import scope,Cancelled
+    from release_collection import check
+    from release_verify import verify
+    stop=threading.Event();stop.set()
+    with scope(stop),pytest.raises(Cancelled):
+        (check if collection else verify)(tmp_path/'missing')

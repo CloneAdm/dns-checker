@@ -41,6 +41,8 @@ def check_headers(raw,item):
 
 
 def verify(path,expected=None):
+    from cancellation import checkpoint
+    checkpoint()
     path=Path(path)
     with path.open('rb') as f:raw=f.read(50_000_001)
     if len(raw)>50_000_000:raise ValueError('Слишком большой архив')
@@ -51,6 +53,7 @@ def verify(path,expected=None):
         infos=z.infolist()
         if not 1<=len(infos)<=2000:raise ValueError('Некорректное число файлов')
         for item in infos:
+            checkpoint()
             if item.compress_type not in (zipfile.ZIP_STORED,zipfile.ZIP_DEFLATED):raise ValueError('Неподдерживаемое сжатие ZIP')
             check_headers(raw,item)
             name=item.filename;parts=PurePosixPath(name).parts
@@ -81,7 +84,14 @@ def verify(path,expected=None):
             total+=item.file_size
             if total>100_000_000:raise ValueError('Превышен размер распакованных файлов')
         if not {'dns-checker/check_dns.py','dns-checker/pyproject.toml','dns-checker/config.json','dns-checker/README.md'}<={i.filename for i in infos if not i.is_dir()}:raise ValueError('Нет основных файлов')
-        if z.testzip() is not None:raise ValueError('Ошибка CRC ZIP')
+        for item in infos:
+            checkpoint()
+            try:
+                with z.open(item) as member:
+                    while member.read(65536):
+                        checkpoint()
+            except zipfile.BadZipFile as exc:
+                raise ValueError('Ошибка CRC ZIP') from exc
         text=z.read('dns-checker/check_dns.py').decode('utf-8');project=z.read('dns-checker/pyproject.toml').decode('utf-8')
         versions=re.findall(r"(?m)^VERSION[ \t]*=[ \t]*'([0-9]+\.[0-9]+\.[0-9]+)'[ \t]*\r?$",text)
         declared=re.findall(r'(?m)^version[ \t]*=[ \t]*"([0-9]+\.[0-9]+\.[0-9]+)"[ \t]*\r?$',project)
