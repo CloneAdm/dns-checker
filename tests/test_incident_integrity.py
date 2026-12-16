@@ -48,3 +48,56 @@ def test_incident_boolean_count_is_not_integer():
     from incidents import events
     r=report(status='TIMEOUT');r['Summary']['Queries']=True
     assert events(None,r)==[]
+
+
+def incident_store(tmp_path):
+    from observability import Store
+    store=Store(tmp_path/'history.db');ident=store.put(report(status='TIMEOUT'))
+    return store,ident,'DNS_NO_POSITIVE'
+
+
+def test_incident_revision_guard_and_history(tmp_path):
+    from incident_center import change,status,history
+    store,ident,kind=incident_store(tmp_path)
+    assert status(store,ident,kind)['Revision']==0
+    ack=change(store,ident,kind,'ACK',expected_revision=0)
+    assert ack['Revision']>0 and ack['PreviousRevision']==0
+    with pytest.raises(ValueError,match='ревизию'):change(store,ident,kind,'CLOSED',expected_revision=0)
+    closed=change(store,ident,kind,'CLOSED',expected_revision=ack['Revision'])
+    assert closed['Revision']>ack['Revision'] and history(store,ident,kind,1)[0]['revision']==closed['Revision']
+
+
+def test_incident_idempotent_does_not_advance_revision(tmp_path):
+    from incident_center import change
+    store,ident,kind=incident_store(tmp_path)
+    first=change(store,ident,kind,'ACK')
+    again=change(store,ident,kind,'ACK',expected_revision=first['Revision'])
+    assert not again['Changed'] and again['Revision']==first['Revision']
+
+
+@pytest.mark.parametrize('revision',[True,-1,2**63,'1'])
+def test_incident_revision_type_guard(tmp_path,revision):
+    from incident_center import change
+    store,ident,kind=incident_store(tmp_path)
+    with pytest.raises(ValueError,match='ревизия'):change(store,ident,kind,'ACK',expected_revision=revision)
+
+
+def test_incident_change_rollback_on_cancel(tmp_path,monkeypatch):
+    import cancellation
+    from incident_center import change,history
+    store,ident,kind=incident_store(tmp_path)
+    calls=[]
+    def stop():
+        calls.append(1)
+        if len(calls)==3:raise cancellation.Cancelled('stop')
+    with monkeypatch.context() as patch:
+        patch.setattr(cancellation,'checkpoint',stop)
+        with pytest.raises(cancellation.Cancelled):change(store,ident,kind,'ACK')
+    assert history(store,ident,kind)==[]
+
+
+@pytest.mark.parametrize('limit',[True,0,101])
+def test_incident_history_limit(tmp_path,limit):
+    from incident_center import history
+    store,ident,kind=incident_store(tmp_path)
+    with pytest.raises(ValueError,match='Лимит'):history(store,ident,kind,limit)

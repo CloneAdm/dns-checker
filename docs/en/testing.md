@@ -1,4 +1,6 @@
-# Isolated testing and CI (41.6.0)
+# Isolated testing and CI (41.7.0)
+
+Candidate 41.7.0: Incident lifecycle: state snapshots, optimistic revision guard within a transaction, idempotent no-op, cancellation rollback and bounded revision-aware history. Ten regression cases. Minimum 827 tests; native CI and manual Windows verification pending.
 
 Candidate 41.6.0: DNS incident evidence integrity: domain, context, counters and canonical addresses checked; determinate versus unknown responses separated; no false recovery from incomparable baselines; cancellation before persistence. Ten regression cases. Minimum 817 tests; native CI and manual Windows verification pending.
 
