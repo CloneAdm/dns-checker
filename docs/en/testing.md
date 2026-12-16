@@ -1,4 +1,6 @@
-# Isolated testing and CI (35.9.0)
+# Isolated testing and CI (36.0.0)
+
+Candidate 36.0.0: integrate incident notes and lifecycle validation. Minimum 528 tests; native CI and manual Windows verification pending.
 
 Candidate 35.9.0: integrate network snapshot timestamp validation. Minimum 525 tests; native CI and manual Windows verification pending.
 

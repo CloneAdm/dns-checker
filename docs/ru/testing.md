@@ -1,4 +1,6 @@
-# Тестирование 35.9.0: изолированная среда
+# Тестирование 36.0.0: изолированная среда
+
+Кандидат 36.0.0: Интегрированы из ветки 34.5.x запрет управляющих символов в примечаниях к инцидентам и отказ при повреждённом состоянии инцидента. Три регрессии. Минимум 528 тестов; CI и ручная проверка Windows требуют подтверждения.
 
 Кандидат 35.9.0: Интегрирована из ветки 34.5.x проверка явно заданного времени сетевого снимка, обязательный часовой пояс и ограничение длины. Три регрессии. Минимум 525 тестов; CI и ручная проверка Windows требуют подтверждения.
 
@@ -122,7 +124,7 @@ Docker строит отдельный Linux-образ из снимка фай
 ```powershell
 $img = docker inspect dns-checker-ci-runner-1 --format '{{.Image}}'
 $base = docker image inspect $img --format '{{index .RepoDigests 0}}'
-Get-Content -Raw Dockerfile.runner | docker build --build-arg "RUNNER_BASE=$base" -t dns-checker-runner:35.9.0 -
+Get-Content -Raw Dockerfile.runner | docker build --build-arg "RUNNER_BASE=$base" -t dns-checker-runner:36.0.0 -
 ```
 
 Если контейнер уже удалён, возьмите digest сохранённого исходного образа через `docker image ls --digests`. Если digest отсутствует, укажите проверенный version tag вручную. Образ не содержит кода, конфигурации или токенов проектов. После безопасной перерегистрации, из папки существующего Compose с его фактическим именем файла (здесь `compose.yaml` — пример), используйте `compose.runner.override.yaml` из DNS Checker:
