@@ -1,4 +1,6 @@
-# Isolated testing and CI (34.9.0)
+# Isolated testing and CI (35.0.0)
+
+Candidate 35.0.0: Availability aggregation respects cancellation before SQL and between observations, rejecting bool and fractional periods. Two regressions. Minimum 489 tests.
 
 Candidate 34.9.0: SQLite inspection and audit observe cancellation before opening and between checks/rows. Two regressions. Minimum 487 tests.
 

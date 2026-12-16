@@ -5,9 +5,11 @@ import math
 
 
 def summarize(store,agent,profile,domain,days=1,minimum=75,rules=None,interval=None,now=None):
+    from cancellation import checkpoint
+    checkpoint()
     from observability import NAME,MAX_REPORT
     if not all(isinstance(x,str) and NAME.fullmatch(x) for x in (agent,profile)) or not isinstance(domain,str) or not domain or len(domain)>253:raise ValueError('Укажите одного агента, профиль и домен')
-    if days not in (1,7,30) or type(minimum) is not int or not 0<=minimum<=100:raise ValueError('Период 1/7/30 дней, порог 0–100')
+    if type(days) is not int or days not in (1,7,30) or type(minimum) is not int or not 0<=minimum<=100:raise ValueError('Период 1/7/30 дней, порог 0–100')
     if interval is not None and (type(interval) is not int or not 30<=interval<=86400):raise ValueError('Интервал 30–86400 секунд')
     if rules is not None:
         from report_rules import validate_rules
@@ -32,6 +34,7 @@ def summarize(store,agent,profile,domain,days=1,minimum=75,rules=None,interval=N
             from report_rules import evaluate
             from strict_json import loads
             for row in c.execute('SELECT CASE WHEN length(CAST(payload AS BLOB))<=? THEN payload ELSE NULL END,domain,queries,successful,ips FROM runs'+where+' ORDER BY received DESC,id DESC LIMIT 10000',(MAX_REPORT,*params)):
+                checkpoint()
                 try:
                     report=loads(row[0]);summary=report['Summary']
                     if (summary['Domain'],summary['Queries'],summary['Successful'],summary['UniqueIPs'])!=tuple(row)[1:]:raise ValueError('Индекс и JSON не согласованы')
@@ -41,6 +44,7 @@ def summarize(store,agent,profile,domain,days=1,minimum=75,rules=None,interval=N
             truncated=total>10000
         if interval:
             for row in c.execute('SELECT received FROM runs'+where+' ORDER BY received',params):
+                checkpoint()
                 try:
                     stamp=dt.datetime.fromisoformat(row[0]);elapsed=(stamp-cutoff).total_seconds()
                     if not 0<=elapsed<=days*86400:raise ValueError('Вне окна')
@@ -50,6 +54,7 @@ def summarize(store,agent,profile,domain,days=1,minimum=75,rules=None,interval=N
                 slots.add(min(math.ceil(days*86400/interval)-1,int(elapsed//interval)))
                 if last is not None:max_gap=max(max_gap,elapsed-last)
                 last=elapsed
+    checkpoint()
     known=counts['PASS']+counts['FAIL']
     result={'Agent':agent,'Profile':profile,'Domain':domain,'Days':days,'FromUTC':cutoff.isoformat(),'ToUTC':now.isoformat(),'Reports':total,'DNSQueries':queries,'DNSPositive':ok,'DNSPositivePercent':round(100*ok/queries,2) if queries else None,'Checks':counts,'ObservedSuccessPercent':round(100*counts['PASS']/known,2) if known else None,'RuleSamplesTruncated':truncated,'Criterion':'Пользовательские правила' if rules is not None else f'Доля положительных DNS >= {minimum}%','Note':'Доля успешных сохранённых измерений по времени получения. UNKNOWN и пропуски не являются доступностью; это не временной SLA.'}
     if interval:

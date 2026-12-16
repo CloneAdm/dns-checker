@@ -255,3 +255,18 @@ def test_availability_index_mismatch_is_unknown(tmp_path,field,value):
     domain=value if field=='domain' else r['Summary']['Domain']
     result=summarize(store,'pc','direct',domain,rules=[{'name':'http','kind':'http-status','status':200}])
     assert result['Checks']=={'PASS':0,'FAIL':0,'UNKNOWN':1}
+
+def test_availability_cancel_before_connect():
+    import threading
+    from cancellation import scope,Cancelled
+    from availability import summarize
+    stop=threading.Event();stop.set()
+    with scope(stop),pytest.raises(Cancelled):
+        summarize(None,'pc','direct','example.com')
+
+
+def test_availability_rejects_noninteger_days():
+    from availability import summarize
+    for value in (True,1.0,7.0):
+        with pytest.raises(ValueError,match='Период'):
+            summarize(None,'pc','direct','example.com',days=value)
