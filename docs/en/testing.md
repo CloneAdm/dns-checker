@@ -1,4 +1,6 @@
-# Isolated testing and CI (39.1.0)
+# Isolated testing and CI (39.2.0)
+
+Candidate 39.2.0: honor cancellation throughout collector report validation. Minimum 589 tests; native CI and manual Windows verification pending.
 
 Candidate 39.1.0: validate incoming network interface metadata. Minimum 587 tests; native CI and manual Windows verification pending.
 

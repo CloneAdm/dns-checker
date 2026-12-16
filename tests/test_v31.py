@@ -362,3 +362,22 @@ def test_collector_rejects_corrupt_interface_metadata(interface):
     with pytest.raises(ValueError,match='интерфейс'):validate(r)
     r['Network']['Interface']='Local Area Connection'
     assert validate(r)==r
+
+def test_collector_validation_cancel_before_processing(monkeypatch):
+    import threading,observability
+    from cancellation import scope,Cancelled
+    from collector_validation import validate
+    stop=threading.Event();stop.set()
+    monkeypatch.setattr(observability,'validate_report',lambda r:pytest.fail('validation after cancellation'))
+    with scope(stop),pytest.raises(Cancelled):validate({})
+
+
+def test_collector_validation_cancel_during_ip_processing(monkeypatch):
+    import threading,collector_validation
+    from cancellation import scope,Cancelled
+    from test_v6 import report
+    stop=threading.Event();original=collector_validation.ipaddress.ip_address
+    def checked(value):
+        result=original(value);stop.set();return result
+    monkeypatch.setattr(collector_validation.ipaddress,'ip_address',checked)
+    with scope(stop),pytest.raises(Cancelled):collector_validation.validate(report())
