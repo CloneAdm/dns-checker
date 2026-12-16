@@ -11,7 +11,7 @@ from queue_guard import claim,restore_unsent,retry_delay
 def destination():
     token=os.environ.get('DNS_CHECKER_TELEGRAM_TOKEN','')
     chat=os.environ.get('DNS_CHECKER_TELEGRAM_CHAT_ID','')
-    if not re.fullmatch(r'\d+:[A-Za-z0-9_-]+',token) or not re.fullmatch(r'-?\d+|@[A-Za-z0-9_]{5,}',chat):
+    if len(token)>256 or len(chat)>128 or not re.fullmatch(r'\d+:[A-Za-z0-9_-]+',token) or not re.fullmatch(r'-?\d+|@[A-Za-z0-9_]{5,}',chat):
         raise ValueError('Telegram: задайте токен и идентификатор чата в окружении')
     return token,chat,hashlib.sha256((token+'\0'+chat).encode()).hexdigest()
 
@@ -85,7 +85,7 @@ def deliver(store,cfg,force=False,client_factory=httpx.Client):
                             if type(retry) is int and retry>0:delay=max(delay,min(86400,retry))
                         except (ValueError,TypeError,KeyError,httpx.HTTPError):pass
                     response.raise_for_status()
-                    if read_response(response,deadline).get('ok') is not True:raise ValueError('Telegram не подтвердил сообщение')
+                    if response.status_code!=200 or read_response(response,deadline).get('ok') is not True:raise ValueError('Telegram не подтвердил сообщение')
         except Cancelled:
             if not sent:
                 with store.connect() as c:changed=restore_unsent(c,'telegram_outbox',row)

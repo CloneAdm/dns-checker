@@ -30,3 +30,19 @@ def restore_unsent(c,table,row):
 
 def retry_delay(attempts):
     return min(3600,5*2**min(attempts,10))
+
+
+
+def retry_after(value,now=None):
+    """Accept bounded delta-seconds or HTTP-date, never a negative delay."""
+    import datetime as dt
+    from email.utils import parsedate_to_datetime
+    if not isinstance(value,str) or not value or len(value)>128:return 0
+    if value.isascii() and value.isdecimal():
+        return min(86400,int(value))
+    try:
+        stamp=parsedate_to_datetime(value)
+        if stamp.tzinfo is None:return 0
+        current=dt.datetime.now(dt.timezone.utc) if now is None else now
+        return min(86400,max(0,math.ceil((stamp-current).total_seconds())))
+    except (ValueError,TypeError,OverflowError):return 0

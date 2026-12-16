@@ -56,3 +56,44 @@ def test_notification_claim_rechecks_destination(tmp_path,monkeypatch,telegram):
     monkeypatch.setattr(db,'connect',connect)
     result=mod.deliver(db,cfg,client_factory=lambda **kw:pytest.fail('changed target sent'))
     assert result['Pending']==1 and result['Attempts']==[]
+
+
+
+@pytest.mark.parametrize('value,expected',[('300',300),('999999',86400),('-10',0),('bad',0)])
+def test_queue_retry_after_seconds(value,expected):
+    from queue_guard import retry_after
+    assert retry_after(value)==expected
+
+
+def test_queue_retry_after_http_date():
+    import datetime as dt
+    from queue_guard import retry_after
+    now=dt.datetime(2026,1,1,tzinfo=dt.timezone.utc)
+    assert retry_after('Thu, 01 Jan 2026 00:05:00 GMT',now)==300
+
+
+def test_webhook_retry_after_cannot_be_forced(tmp_path,monkeypatch):
+    import httpx,time
+    db,mod,table,ident,cfg=queued(tmp_path,monkeypatch,False)
+    def client(**kw):
+        return httpx.Client(transport=httpx.MockTransport(lambda req:httpx.Response(429,headers={'Retry-After':'300'})),**kw)
+    assert mod.deliver(db,cfg,client_factory=client)['Pending']==1
+    entry=mod.status(db)['Entries'][0]
+    assert entry['last_error']=='RATE_LIMIT' and entry['next_try']>=time.time()+290
+    assert mod.deliver(db,cfg,force=True,client_factory=lambda **kw:pytest.fail('rate limit bypass'))['Attempts']==[]
+
+
+@pytest.mark.parametrize('extra',[{'private':'secret'},{'schema':True},{'schema':2,'event':'dns_change','changes':10,'queries':1,'successful':1}])
+def test_webhook_invalid_schema_never_transmitted(tmp_path,monkeypatch,extra):
+    import json
+    db,mod,table,ident,cfg=queued(tmp_path,monkeypatch,False)
+    with db.connect() as c:c.execute('UPDATE notifications SET body=? WHERE id=?',(json.dumps({'id':ident,**extra}),ident))
+    assert mod.deliver(db,cfg,client_factory=lambda **kw:pytest.fail('corrupt body sent'))['Pending']==1
+
+
+def test_telegram_non_200_ack_not_delivered(tmp_path,monkeypatch):
+    import httpx
+    db,mod,table,ident,cfg=queued(tmp_path,monkeypatch,True)
+    def client(**kw):
+        return httpx.Client(transport=httpx.MockTransport(lambda req:httpx.Response(201,json={'ok':True})),**kw)
+    assert mod.deliver(db,cfg,client_factory=client)['Pending']==1

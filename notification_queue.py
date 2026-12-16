@@ -6,16 +6,16 @@ import os
 import time
 from urllib.parse import urlsplit
 import httpx
-from queue_guard import claim,restore_unsent,retry_delay
+from queue_guard import claim,restore_unsent,retry_delay,retry_after
 
 
 def destination():
     url = os.environ.get('DNS_CHECKER_WEBHOOK_URL', '')
     secret = os.environ.get('DNS_CHECKER_WEBHOOK_SECRET', '')
-    if any(not c.isprintable() or c.isspace() for c in url):raise ValueError('Некорректный URL Webhook')
+    if not 1<=len(url)<=4096 or '\\' in url or any(not c.isprintable() or c.isspace() for c in url):raise ValueError('Некорректный URL Webhook')
     parsed = urlsplit(url)
     port=parsed.port
-    if parsed.scheme != 'https' or not parsed.hostname or parsed.username is not None or parsed.password is not None or '#' in url or port==0 or len(secret) < 32:
+    if parsed.scheme != 'https' or not parsed.hostname or parsed.username is not None or parsed.password is not None or '#' in url or port==0 or not 32<=len(secret)<=4096:
         raise ValueError('Webhook: HTTPS URL и секрет от 32 символов в окружении')
     return url, secret, hashlib.sha256(url.encode()).hexdigest()
 
@@ -56,7 +56,7 @@ def deliver(store, cfg, force=False, client_factory=httpx.Client):
         if state=='INVALID':
             results.append({'ID':ident,'Status':'INVALID'});continue
         if row is None:continue
-        sent=False
+        sent=False;delay=retry_delay(row['attempts']);error=''
         try:
             from strict_json import loads
             if not isinstance(row['body'],str):raise ValueError('Повреждённое или слишком большое уведомление')
@@ -64,6 +64,10 @@ def deliver(store, cfg, force=False, client_factory=httpx.Client):
             if len(body)>65536:raise ValueError('Слишком большое уведомление')
             payload=loads(body.decode('utf-8'))
             if not isinstance(payload,dict) or payload.get('id')!=ident:raise ValueError('Повреждённое уведомление')
+            if set(payload)!={'id'}:
+                fields={'schema','event','changes','queries','successful','id'}
+                if set(payload)!=fields or type(payload.get('schema')) is not int or payload['schema']!=2 or payload['event']!='dns_change' or any(type(payload.get(k)) is not int for k in ('changes','queries','successful')) or not 1<=payload['changes']<=payload['queries']<=100000 or not 0<=payload['successful']<=payload['queries']:
+                    raise ValueError('Повреждённая схема Webhook')
             stamp = str(int(time.time()))
             signature = hmac.new(secret.encode(), stamp.encode()+b'.'+body, hashlib.sha256).hexdigest()
             checkpoint()
@@ -71,6 +75,9 @@ def deliver(store, cfg, force=False, client_factory=httpx.Client):
                 checkpoint()
                 sent=True
                 with client.stream('POST',url,content=body,headers={'Content-Type':'application/json', 'X-DNS-Checker-Timestamp':stamp, 'X-DNS-Checker-Signature':'sha256='+signature, 'Idempotency-Key':ident}) as response:
+                    if getattr(response,'status_code',None)==429:
+                        delay=max(delay,retry_after(response.headers.get('Retry-After')))
+                        error='RATE_LIMIT'
                     response.raise_for_status()
         except Cancelled:
             if not sent:
@@ -83,7 +90,7 @@ def deliver(store, cfg, force=False, client_factory=httpx.Client):
             break
         except Exception as exc:
             with store.connect() as c:
-                changed=c.execute('UPDATE notifications SET next_try=?,last_error=? WHERE id=? AND attempts=? AND last_error=?', (time.time()+retry_delay(row['attempts']), type(exc).__name__, ident,row['attempts']+1,'IN_FLIGHT')).rowcount
+                changed=c.execute('UPDATE notifications SET next_try=?,last_error=? WHERE id=? AND attempts=? AND last_error=?', (time.time()+delay, error or type(exc).__name__, ident,row['attempts']+1,'IN_FLIGHT')).rowcount
             results.append({'ID':ident,'Status':'PENDING' if changed else 'SUPERSEDED'})
         else:
             with store.connect() as c:

@@ -1,4 +1,6 @@
-# Isolated testing and CI (42.0.0)
+# Isolated testing and CI (42.1.0)
+
+Candidate 42.1.0: HTTP notification reliability: strict aggregate webhook schema, bounded configuration, Retry-After delta/date and no forced bypass, Telegram requires HTTP 200. Ten regression cases. Minimum 861 tests; native CI and manual Windows verification pending.
 
 Candidate 42.0.0: Shared durable notification guard: agent and destination rechecked within claim transaction, retry metadata validation, stable ordering, cancelled unsent claims restored without losing messages. Ten regression cases. Minimum 851 tests; native CI and manual Windows verification pending.
 
