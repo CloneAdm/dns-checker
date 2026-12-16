@@ -1,4 +1,6 @@
-# Isolated testing and CI (41.5.0)
+# Isolated testing and CI (41.6.0)
+
+Candidate 41.6.0: DNS incident evidence integrity: domain, context, counters and canonical addresses checked; determinate versus unknown responses separated; no false recovery from incomparable baselines; cancellation before persistence. Ten regression cases. Minimum 817 tests; native CI and manual Windows verification pending.
 
 Candidate 41.5.0: Collector HTTP boundary: bounded URL length, reject ambiguous paths and repeated encoding, preserve base prefixes, cancellation and total deadline checked at response headers with or without acknowledgement. Nine regression cases. Minimum 807 tests; native CI and manual Windows verification pending.
 
