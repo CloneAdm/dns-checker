@@ -186,3 +186,43 @@ def test_schedule_rejects_compressed_write(tmp_path):
         headers={'X-DNS-Checker-Schedule-Token':'w'*32,'If-Match':read(p,check_dns)['Revision'],'Content-Type':'application/json','Content-Encoding':'gzip'}
         assert c.put('/api/v1/schedule',headers=headers,auth=('checker','r'*32),content=b'[]').status_code==415
         assert not p.exists()
+
+def test_history_keyset_pagination_ties_and_filters(tmp_path):
+    from observability import Store
+    from test_v6 import report
+    store=Store(tmp_path/'db');ids=[]
+    for i in range(1,7):
+        ident=f'00000000-0000-4000-8000-{i:012d}'
+        store.put(report(),'pc' if i<6 else 'other',run_id=ident);ids.append(ident)
+    with store.connect() as c:c.execute('UPDATE runs SET received=?',('2026-01-01T00:00:00+00:00',))
+    first=store.history_page(2,agent='pc');second=store.history_page(2,agent='pc',**first['NextCursor']);third=store.history_page(2,agent='pc',**second['NextCursor'])
+    assert [r['id'] for p in (first,second,third) for r in p['Rows']]==list(reversed(ids[:5]))
+    assert first['HasMore'] and second['HasMore'] and not third['HasMore'] and third['NextCursor'] is None
+
+
+@pytest.mark.parametrize('kw',[{'limit':True},{'limit':0},{'limit':1001},{'before_id':'bad'},{'before_received':'2026-01-01','before_id':'bad'},{'agent':'bad name'},{'domain':'example .com'}])
+def test_history_page_rejects_invalid_parameters(tmp_path,kw):
+    from observability import Store
+    with pytest.raises(ValueError):Store(tmp_path/'db').history_page(**kw)
+
+
+def test_history_api_requires_auth_and_returns_cursor(tmp_path):
+    from observability import Store
+    from web_dashboard import create_app
+    from fastapi.testclient import TestClient
+    from test_v6 import report
+    store=Store(tmp_path/'db');store.put(report());store.put(report())
+    with TestClient(create_app(store.path,'r'*32)) as c:
+        assert c.get('/api/v1/history').status_code==401
+        auth=('checker','r'*32);first=c.get('/api/v1/history',params={'limit':1},auth=auth).json()
+        second=c.get('/api/v1/history',params={'limit':1,**first['NextCursor']},auth=auth).json()
+        assert first['Rows'][0]['id']!=second['Rows'][0]['id'] and not second['HasMore']
+
+
+def test_history_page_cursor_corruption_is_explicit(tmp_path):
+    from observability import Store
+    from test_v6 import report
+    store=Store(tmp_path/'db');ident=store.put(report());store.put(report())
+    with store.connect() as c:c.execute('UPDATE runs SET received=? WHERE id=?',('zzzz',ident))
+    page=store.history_page(1)
+    assert page['HasMore'] and page['CursorInvalid'] and page['NextCursor'] is None

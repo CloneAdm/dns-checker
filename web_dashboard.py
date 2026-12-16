@@ -33,8 +33,11 @@ def create_app(database, read_token=None, agent_tokens=None, schedule_file=None,
         response.headers['Content-Security-Policy']="default-src 'none'; style-src 'unsafe-inline'; script-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
         return response
     @app.get('/',response_class=HTMLResponse)
-    def index(request:Request,agent:str='',profile:str='',domain:str='',refresh:int=0):
-        authorize(request); rows=store.list(100,agent or None,profile or None,domain or None); esc=lambda v:html.escape(str(v),quote=True)
+    def index(request:Request,agent:str='',profile:str='',domain:str='',refresh:int=0,before_received:str|None=None,before_id:str|None=None):
+        authorize(request);esc=lambda v:html.escape(str(v),quote=True)
+        try:page=store.history_page(100,agent or None,profile or None,domain or None,before_received,before_id)
+        except ValueError as exc:raise HTTPException(400,str(exc))
+        rows=page['Rows']
         def usable(row):
             import uuid
             try:uuid.UUID(row['id'])
@@ -46,9 +49,10 @@ def create_app(database, read_token=None, agent_tokens=None, schedule_file=None,
         if invalid:out[0]=out[0].replace('<h1>DNS Checker · Центр мониторинга</h1>','<h1>DNS Checker · Центр мониторинга</h1><p>Исключены повреждённые строки: '+str(invalid)+'. Выполните аудит SQLite.</p>',1)
         if refresh not in (0,5,15,30,60):raise HTTPException(400,'Обновление: 0, 5, 15, 30 или 60 секунд')
         query={'agent':agent,'profile':profile,'domain':domain}
+        page_query={**query,**({'before_received':before_received,'before_id':before_id} if before_id is not None else {})}
         # URL обновления относительный, значения фильтров экранированы.
-        links=' · '.join('<a href="/?'+esc(urlencode({**query,'refresh':n}))+'">'+('Выкл.' if n==0 else str(n)+' с')+'</a>' for n in (0,5,15,30,60))
-        auto=('<meta http-equiv="refresh" content="'+str(refresh)+';url=/?'+esc(urlencode({**query,'refresh':refresh}))+'">') if refresh else ''
+        links=' · '.join('<a href="/?'+esc(urlencode({**page_query,'refresh':n}))+'">'+('Выкл.' if n==0 else str(n)+' с')+'</a>' for n in (0,5,15,30,60))
+        auto=('<meta http-equiv="refresh" content="'+str(refresh)+';url=/?'+esc(urlencode({**page_query,'refresh':refresh}))+'">') if refresh else ''
         out[0]=out[0].replace('<title>DNS Checker</title>',auto+'<title>DNS Checker</title>').replace('<form method="get">','<section>Автообновление: '+links+' · '+('ВКЛ' if refresh else 'ВЫКЛ')+'</section><form method="get"><input type="hidden" name="refresh" value="'+str(refresh)+'">',1)
         from web_charts import timeline
         out[0]=out[0].replace("<section><h2>История</h2>",timeline(rows)+'<form action="/matrix" method="get">Матрица агентов: домен <input name="domain" required value="'+esc(domain)+'"> профиль <input name="profile" value="'+esc(profile or "default")+'"><button>Сравнить</button></form><section><h2>История</h2>')
@@ -56,7 +60,10 @@ def create_app(database, read_token=None, agent_tokens=None, schedule_file=None,
         out.extend([options,'</select></label> <label>После <select name="right">',options,'</select></label> <button>Сравнить</button></form><table><tr><th>Время UTC</th><th>Агент</th><th>Профиль</th><th>Домен</th><th>DNS</th><th>IP</th></tr>'])
         for r in rows:
             out.append('<tr><td><a href="/report/'+esc(r['id'])+'">'+esc(r['received'][:19])+'</a></td>'+''.join('<td>'+esc(r[k])+'</td>' for k in ('agent','profile','domain'))+f'<td><meter min="0" max="{max(1,r["queries"])}" value="{r["successful"]}"></meter> {r["successful"]}/{r["queries"]}</td><td>{r["ips"]}</td></tr>')
-        return ''.join(out)+'</table></section><a href="/live">Живая сводка SSE</a> · <a href="/incidents">События DNS</a> · <a href="/agents">Агенты</a> · <a href="/operations">Эксплуатация</a>'+(' · <a href="/schedule">Расписание</a>' if schedule_file is not None else '')+' · <a href="/metrics">Метрики Prometheus</a> · <a href="/api/v1/runs">JSON</a></html>'
+        nav='<p><a href="/?'+esc(urlencode({**query,'refresh':refresh}))+'">Первая страница</a>'
+        if page['NextCursor']:nav+=' · <a href="/?'+esc(urlencode({**query,**page['NextCursor'],'refresh':refresh}))+'">Более ранние записи</a>'
+        if page['CursorInvalid']:nav+=' · Повреждён курсор; выполните аудит SQLite.'
+        return ''.join(out)+'</table>'+nav+'</p></section><a href="/live">Живая сводка SSE</a> · <a href="/incidents">События DNS</a> · <a href="/agents">Агенты</a> · <a href="/operations">Эксплуатация</a>'+(' · <a href="/schedule">Расписание</a>' if schedule_file is not None else '')+' · <a href="/metrics">Метрики Prometheus</a> · <a href="/api/v1/runs">JSON</a></html>'
     def display(title,data):
         return '<!doctype html><html lang="ru"><meta charset="utf-8"><style>body{font:16px system-ui;background:#111b29;color:#e3edf6;margin:2rem}a{color:#8ddce9}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#1b293c;padding:1rem}</style><a href="/">← История</a><h1>'+html.escape(title)+'</h1><pre>'+html.escape(json.dumps(data,ensure_ascii=False,indent=2))+'</pre></html>'
     def saved_report(run_id):
@@ -94,6 +101,11 @@ def create_app(database, read_token=None, agent_tokens=None, schedule_file=None,
     @app.get('/api/v1/runs')
     def runs(request:Request,limit:int=100,agent:str|None=None,profile:str|None=None,domain:str|None=None):
         authorize(request); return store.list(limit,agent,profile,domain)
+    @app.get('/api/v1/history')
+    def history_api(request:Request,limit:int=100,agent:str|None=None,profile:str|None=None,domain:str|None=None,before_received:str|None=None,before_id:str|None=None):
+        authorize(request)
+        try:return store.history_page(limit,agent,profile,domain,before_received,before_id)
+        except ValueError as exc:raise HTTPException(400,str(exc))
     @app.get('/api/v1/runs/{run_id}')
     def detail(request:Request,run_id:str):
         authorize(request); r=saved_report(run_id)

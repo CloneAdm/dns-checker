@@ -71,6 +71,7 @@ class Store:
             c.execute('PRAGMA journal_mode=WAL')
             c.execute('CREATE TABLE IF NOT EXISTS runs (id TEXT PRIMARY KEY, received TEXT NOT NULL, agent TEXT NOT NULL, profile TEXT NOT NULL, domain TEXT NOT NULL, queries INTEGER NOT NULL, successful INTEGER NOT NULL, ips INTEGER NOT NULL, payload TEXT NOT NULL)')
             c.execute('CREATE INDEX IF NOT EXISTS runs_lookup ON runs(agent,profile,domain,received DESC)')
+            c.execute('CREATE INDEX IF NOT EXISTS runs_time ON runs(received DESC,id DESC)')
             c.execute('CREATE TABLE IF NOT EXISTS incidents (run_id TEXT NOT NULL REFERENCES runs(id) ON DELETE CASCADE, kind TEXT NOT NULL, received TEXT NOT NULL, agent TEXT NOT NULL, profile TEXT NOT NULL, domain TEXT NOT NULL, detail TEXT NOT NULL, PRIMARY KEY(run_id,kind))')
             c.execute('CREATE INDEX IF NOT EXISTS incidents_time ON incidents(received DESC)')
             # Очередь хранит только идентификатор, адрес назначения и служебные поля.
@@ -134,6 +135,40 @@ class Store:
             if val is not None: where.append(key+'=?'); vals.append(val)
         sql='SELECT id,received,agent,profile,domain,queries,successful,ips FROM runs'+(' WHERE '+' AND '.join(where) if where else '')+' ORDER BY received DESC,id DESC LIMIT ?'
         with self.connect() as c: return [dict(r) for r in c.execute(sql,(*vals,max(1,min(1000,int(limit)))))]
+    @staticmethod
+    def history_cursor(received,ident):
+        if not isinstance(received,str) or len(received)>64 or not isinstance(ident,str):raise ValueError('Некорректный курсор истории')
+        try:
+            stamp=dt.datetime.fromisoformat(received)
+            if stamp.utcoffset()!=dt.timedelta(0) or str(uuid.UUID(ident))!=ident:raise ValueError('Некорректный курсор истории')
+        except (ValueError,TypeError,OverflowError) as exc:raise ValueError('Некорректный курсор истории') from exc
+        return received,ident
+
+    def history_page(self,limit=100,agent=None,profile=None,domain=None,before_received=None,before_id=None):
+        """Ключевая пагинация без OFFSET; не держит транзакцию между страницами."""
+        from cancellation import checkpoint
+        checkpoint()
+        if type(limit) is not int or not 1<=limit<=1000:raise ValueError('Размер страницы 1–1000')
+        if (before_received is None)!=(before_id is None):raise ValueError('Курсор требует время и UUID')
+        where=[];params=[]
+        for key,val in (('agent',agent),('profile',profile),('domain',domain)):
+            if val is None:continue
+            if not isinstance(val,str) or not val or len(val)>(253 if key=='domain' else 64) or any(not c.isprintable() or c.isspace() for c in val) or key!='domain' and not NAME.fullmatch(val):raise ValueError('Некорректный фильтр истории')
+            where.append(key+'=?');params.append(val)
+        if before_id is not None:
+            received,ident=self.history_cursor(before_received,before_id)
+            where.append('(received<? OR (received=? AND id<?))');params.extend((received,received,ident))
+        sql='SELECT id,received,agent,profile,domain,queries,successful,ips FROM runs'+(' WHERE '+' AND '.join(where) if where else '')+' ORDER BY received DESC,id DESC LIMIT ?'
+        with self.connect() as c:rows=[dict(r) for r in c.execute(sql,(*params,limit+1))]
+        checkpoint()
+        has_more=len(rows)>limit;rows=rows[:limit];cursor=None
+        if has_more:
+            try:
+                received,ident=self.history_cursor(rows[-1]['received'],rows[-1]['id'])
+                cursor={'before_received':received,'before_id':ident}
+            except ValueError:pass
+        return {'Rows':rows,'HasMore':has_more,'NextCursor':cursor,'CursorInvalid':has_more and cursor is None}
+
     def incidents(self,limit=100,agent=None,profile=None,domain=None):
         where=[]; vals=[]
         for key,val in [('agent',agent),('profile',profile),('domain',domain)]:

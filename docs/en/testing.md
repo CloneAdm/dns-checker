@@ -1,4 +1,6 @@
-# Isolated testing and CI (39.6.0)
+# Isolated testing and CI (39.7.0)
+
+Candidate 39.7.0: Keyset-paginated history: indexed time/UUID cursor, filters, history API and HTML navigation, explicit corrupt cursor handling; ten regressions. Minimum 638 tests; native CI and manual Windows verification pending.
 
 Candidate 39.6.0: Scheduler resilience: isolated serial and parallel plans, strict modes and opt-in probes, cancellable load and persistence, no retention cleanup after cancellation; ten regressions. Minimum 628 tests; native CI and manual Windows verification pending.
 
