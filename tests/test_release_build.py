@@ -154,3 +154,51 @@ def test_collection_builder_budget(tmp_path,monkeypatch):
 
 def test_collection_builder_empty(tmp_path):
     with pytest.raises(ValueError,match='1–100'):build.collection('41.0.0',[],tmp_path/'manifest.json')
+
+
+def source_zip(path,compression=zipfile.ZIP_STORED,mutation=None):
+    files={'check_dns.py':"VERSION = '43.0.0'",'pyproject.toml':'version = "43.0.0"','README.md':'ok','config.json':'{}','uv.lock':'lock'}
+    declared=sorted((set(files)-{'uv.lock'})|{'test-source-files.txt'})
+    if mutation=='duplicate':declared.append('README.md')
+    elif mutation=='extra':files['extra.txt']='not declared'
+    elif mutation=='missing':declared.append('missing.txt')
+    elif mutation=='lock':files['uv.lock']=''
+    elif mutation=='changed':files['README.md']='changed'
+    files['test-source-files.txt']='\n'.join(declared)+'\n'
+    if mutation=='manifest':files.pop('test-source-files.txt')
+    with zipfile.ZipFile(path,'w',compression=compression) as z:
+        for name,value in sorted(files.items()):z.writestr('dns-checker/'+name,value)
+
+
+def test_source_inventory_independent_of_zip_compression(tmp_path):
+    from release_verify import verify
+    a=tmp_path/'a.zip';b=tmp_path/'b.zip'
+    source_zip(a);source_zip(b,zipfile.ZIP_DEFLATED)
+    left=verify(a,source=True);right=verify(b,source=True)
+    assert left['SHA256']!=right['SHA256']
+    assert left['SourceTreeSHA256']==right['SourceTreeSHA256']
+    assert left['SourceManifestSHA256']==right['SourceManifestSHA256']
+
+
+@pytest.mark.parametrize('mutation',['duplicate','extra','missing','lock','manifest'])
+def test_source_inventory_rejects_incomplete_manifest(tmp_path,mutation):
+    from release_verify import verify
+    path=tmp_path/'source.zip';source_zip(path,mutation=mutation)
+    assert verify(path)['Status']=='OK'
+    with pytest.raises(ValueError):verify(path,source=True)
+
+
+def test_source_inventory_digest_tracks_member_content(tmp_path):
+    from release_verify import verify
+    a=tmp_path/'a.zip';b=tmp_path/'b.zip'
+    source_zip(a);source_zip(b,mutation='changed')
+    left=verify(a,source=True);right=verify(b,source=True)
+    assert left['SourceManifestSHA256']==right['SourceManifestSHA256']
+    assert left['SourceTreeSHA256']!=right['SourceTreeSHA256']
+
+
+def test_public_builder_returns_verified_source_inventory(tmp_path):
+    root,out=source_fixture(tmp_path)
+    result=build.public(root,out)
+    assert result['SourceManifestVerified'] and result['SourceFiles']==7
+    assert len(result['SourceTreeSHA256'])==64

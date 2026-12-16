@@ -89,7 +89,7 @@ def check_member(raw,item,start,end):
     """Validate the exact compressed byte range, including stream termination."""
     import zlib
     from cancellation import checkpoint
-    count=0;crc=0
+    count=0;crc=0;digest=hashlib.sha256()
     def consume(chunk):
         nonlocal count,crc
         checkpoint()
@@ -97,6 +97,7 @@ def check_member(raw,item,start,end):
         if count>item.file_size:
             raise ValueError('Размер распакованного потока ZIP превышен')
         crc=zlib.crc32(chunk,crc)
+        digest.update(chunk)
     if end-start!=item.compress_size:
         raise ValueError('Несогласованная длина сжатых данных ZIP')
     if item.compress_type==zipfile.ZIP_STORED:
@@ -130,6 +131,7 @@ def check_member(raw,item,start,end):
         raise ValueError('Неподдерживаемое сжатие ZIP')
     if count!=item.file_size or crc!=item.CRC:
         raise ValueError('Несогласованный размер или CRC ZIP')
+    return digest.hexdigest()
 
 
 def file_signature(info):
@@ -167,9 +169,37 @@ def read_bounded_file(path,limit,oversize='Превышен размер фай�
     return bytes(raw)
 
 
-def verify(path,expected=None):
+def source_inventory(z,infos,hashes):
+    """Verify exact source-manifest membership; hash names, lengths and contents."""
+    import json
+    from cancellation import checkpoint
+    prefix='dns-checker/'
+    members={i.filename[len(prefix):]:i for i in infos if not i.is_dir()}
+    manifest=members.get('test-source-files.txt')
+    if manifest is None or manifest.file_size>262144 or 'uv.lock' not in members:
+        raise ValueError('Нет манифеста исходников или uv.lock')
+    if not members['uv.lock'].file_size:raise ValueError('Пустой uv.lock')
+    raw=z.read(manifest)
+    declared=raw.decode('utf-8').splitlines()
+    if not declared or len(declared)>1999 or len(set(declared))!=len(declared) or 'uv.lock' in declared or 'test-source-files.txt' not in declared:
+        raise ValueError('Некорректный манифест исходников')
+    if set(declared)|{'uv.lock'}!=set(members):
+        raise ValueError('Манифест исходников не соответствует файлам ZIP')
+    records=[]
+    for name,info in sorted(members.items()):
+        checkpoint()
+        if unicodedata.normalize('NFC',name)!=name:raise ValueError('Неканоническое имя исходника')
+        records.append([name,info.file_size,hashes[info.filename]])
+    encoded=json.dumps(records,ensure_ascii=False,separators=(',',':')).encode('utf-8')
+    checkpoint()
+    return {'SourceManifestVerified':True,'SourceManifestSHA256':hashlib.sha256(raw).hexdigest(),
+            'SourceTreeSHA256':hashlib.sha256(encoded).hexdigest(),'SourceFiles':len(records)}
+
+
+def verify(path,expected=None,*,source=False):
     from cancellation import checkpoint
     checkpoint()
+    if type(source) is not bool:raise ValueError('source must be bool')
     path=Path(path)
     raw=read_bounded_file(path,50_000_000,'Слишком большой архив')
     digest=hashlib.sha256(raw).hexdigest()
@@ -211,20 +241,23 @@ def verify(path,expected=None):
             total+=item.file_size
             if total>100_000_000:raise ValueError('Превышен размер распакованных файлов')
         if not {'dns-checker/check_dns.py','dns-checker/pyproject.toml','dns-checker/config.json','dns-checker/README.md'}<={i.filename for i in infos if not i.is_dir()}:raise ValueError('Нет основных файлов')
+        hashes={}
         for item in infos:
             checkpoint()
-            check_member(raw,item,*bounds[item.header_offset])
+            hashes[item.filename]=check_member(raw,item,*bounds[item.header_offset])
         text=z.read('dns-checker/check_dns.py').decode('utf-8');project=z.read('dns-checker/pyproject.toml').decode('utf-8')
         versions=re.findall(r"(?m)^VERSION[ \t]*=[ \t]*'([0-9]+\.[0-9]+\.[0-9]+)'[ \t]*\r?$",text)
         declared=re.findall(r'(?m)^version[ \t]*=[ \t]*"([0-9]+\.[0-9]+\.[0-9]+)"[ \t]*\r?$',project)
         if len(versions)!=1 or len(declared)!=1 or versions!=declared or not re.fullmatch(r'(?:0|[1-9][0-9]{0,4})\.(?:0|[1-9][0-9]{0,4})\.(?:0|[1-9][0-9]{0,4})',versions[0]):raise ValueError('Несовпадение или неоднозначность версий')
-    return {'Status':'OK','Version':versions[0],'SHA256':digest,'Entries':len(infos),'Bytes':len(raw),'UncompressedBytes':total,'HashVerified':expected is not None}
+        inventory=source_inventory(z,infos,hashes) if source else {}
+    checkpoint()
+    return {'Status':'OK','Version':versions[0],'SHA256':digest,'Entries':len(infos),'Bytes':len(raw),'UncompressedBytes':total,'HashVerified':expected is not None,**inventory}
 
 
 def main():
     import json
-    p=argparse.ArgumentParser(description=__doc__);p.add_argument('zip',type=Path);p.add_argument('--sha256');a=p.parse_args()
-    try:print(json.dumps(verify(a.zip,a.sha256),ensure_ascii=False,indent=2))
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument('zip',type=Path);p.add_argument('--sha256');p.add_argument('--source',action='store_true');a=p.parse_args()
+    try:print(json.dumps(verify(a.zip,a.sha256,source=a.source),ensure_ascii=False,indent=2))
     except (OSError,ValueError,KeyError,RuntimeError,NotImplementedError,zipfile.BadZipFile) as exc:p.exit(1,str(exc)+'\n')
 
 

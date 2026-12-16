@@ -1,4 +1,8 @@
-# Isolated testing and CI (42.9.0)
+# Isolated testing and CI (43.0.0)
+
+Candidate 43.0.0: Verifiable public source ZIP inventory: exact source manifest and uv.lock membership, streaming member SHA-256, canonical tree digest independent of compression. Public builder uses strict source verification. Eight regression cases. Minimum 942 tests; native CI and manual Windows verification pending.
+
+Strict source verification: `python release_verify.py archive.zip --source --sha256 <trusted SHA256>`. Tree digest covers paths, lengths and content hashes; it does not authenticate provenance or validate lock semantics.
 
 Candidate 42.9.0: Strict JSON boundary: UTF-8 bytes only, explicit input types and pre-parse bounds, stable regular-file reads without redirection, local UTF-8 BOM preserved. Ten regression cases. Minimum 934 tests; native CI and manual Windows verification pending.
 

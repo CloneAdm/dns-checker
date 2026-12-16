@@ -78,7 +78,7 @@ def public(root,output_dir):
                     entry.external_attr=(stat.S_IFREG|(0o755 if name.endswith('.sh') else 0o644))<<16
                     entry.compress_type=zipfile.ZIP_DEFLATED
                     archive.writestr(entry,read_bounded_file(staged/name,MAX_SOURCE_FILE),compress_type=zipfile.ZIP_DEFLATED,compresslevel=9)
-            result=verify(temp)
+            result=verify(temp,source=True)
             if result['Version']!=version:raise ValueError('Архив и версия проекта не совпадают')
             publish_file(temp,target)
             return {**result,'Path':str(target),'Note':'Локальный кандидат; тестирование и релизные теги отдельно. Повторяемость байтов зависит от одинаковых исходников и zlib.'}
