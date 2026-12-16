@@ -1,4 +1,6 @@
-# Isolated testing and CI (34.3.0)
+# Isolated testing and CI (34.4.0)
+
+Candidate 34.4.0: Cross-platform CI explicitly requires key new regressions in addition to the overall count; the list is protected by a test. Minimum 477 tests.
 
 Candidate 34.3.0: Rule-based availability cross-checks JSON domain and counters against the SQLite index; inconsistent reports become UNKNOWN. Two regressions. Minimum 476 tests.
 
