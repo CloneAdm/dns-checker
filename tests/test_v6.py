@@ -251,3 +251,19 @@ def test_public_ip_cancel_during_response(monkeypatch):
     monkeypatch.setattr(n,'client',fake)
     with scope(stop),pytest.raises(Cancelled):n.public_ips(config())
     assert len(calls)==1
+
+def test_http_failed_binding_never_connects(monkeypatch):
+    c=config();c['Interface']='missing'
+    def fail(*args):raise ValueError('missing')
+    monkeypatch.setattr(n,'source_for',fail)
+    monkeypatch.setattr(n,'client',lambda *a:pytest.fail('unbound HTTP'))
+    monkeypatch.setattr(n.socket,'create_connection',lambda *a,**kw:pytest.fail('unbound TLS'))
+    result=n.web_check(c,'https://example.com')
+    assert result['Status']=='ERROR' and result['TLS']['Status']=='SKIP'
+
+
+def test_http_cancel_before_network(monkeypatch):
+    from cancellation import scope,Cancelled
+    stop=threading.Event();stop.set()
+    monkeypatch.setattr(n,'client',lambda *a:pytest.fail('network after cancellation'))
+    with scope(stop),pytest.raises(Cancelled):n.web_check(config(),'https://example.com')

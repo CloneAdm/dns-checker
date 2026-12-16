@@ -1,4 +1,6 @@
-# Isolated testing and CI (35.1.0)
+# Isolated testing and CI (35.2.0)
+
+Candidate 35.2.0: HTTP/TLS probes do not fall back to an unbound connection when interface binding fails and respect cancellation. Two regressions. Minimum 493 tests.
 
 Candidate 35.1.0: Agent inventory respects cancellation, excludes malformed agent names and reports how many sampled names were rejected. Two regressions. Minimum 491 tests.
 

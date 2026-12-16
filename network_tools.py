@@ -89,17 +89,27 @@ def nat_assessment(wan, public):
 
 
 def web_check(cfg, url):
+    from cancellation import checkpoint,Cancelled
+    checkpoint()
     from urllib.parse import urlsplit
     u=urlsplit(url); result=dict(URL=url); start=time.monotonic()
     source=None
+    if cfg.get('Interface'):
+        try:source=source_for(cfg['Interface'],cfg['InterfaceFamily'])
+        except Cancelled:raise
+        except Exception as e:
+            result.update(Status='ERROR',Error=str(e)[:400],Elapsed_ms=round((time.monotonic()-start)*1000,1))
+            if u.scheme=='https':result['TLS']=dict(Status='SKIP',Error='Не удалось привязать интерфейс')
+            return result
+    checkpoint()
     try:
-        if cfg.get('Interface'):
-            source=source_for(cfg['Interface'], cfg['InterfaceFamily'])
         with client(cfg['NetworkTimeout'], source, cfg.get('TLSCAFile')) as c:
             with c.stream('GET',url,headers={'User-Agent':'DNS-Checker/6'}) as r:
                 result.update(Status='OK' if r.status_code<400 else 'HTTP_ERROR', HTTPStatus=r.status_code, Location=r.headers.get('location'), HTTPVersion=r.http_version)
+    except Cancelled:raise
     except Exception as e:
         result.update(Status='ERROR', Error=str(e)[:400])
+    checkpoint()
     result['Elapsed_ms']=round((time.monotonic()-start)*1000,1)
     if u.scheme=='https':
         try:
@@ -108,7 +118,9 @@ def web_check(cfg, url):
                 with ctx.wrap_socket(s,server_hostname=u.hostname) as tls:
                     cert=tls.getpeercert(); end=ssl.cert_time_to_seconds(cert['notAfter']); days=math.floor((end-time.time())/86400)
                     result['TLS']=dict(Status='EXPIRING' if days<cfg['TLSWarnDays'] else 'OK', Expires=dt.datetime.fromtimestamp(end,dt.timezone.utc).isoformat(), Days=days, Version=tls.version(), Issuer=cert.get('issuer'), Subject=cert.get('subject'))
+        except Cancelled:raise
         except Exception as e: result['TLS']=dict(Status='ERROR',Error=str(e)[:400])
+    checkpoint()
     return result
 
 
