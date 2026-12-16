@@ -186,3 +186,9 @@ def test_portable_candidate_requires_successful_hosted_matrix():
     portable=(root/'.github/workflows/portable.yml').read_text(encoding='utf-8')
     assert 'test "$actual" = "$expected"' in portable and '"$exe" --help' in portable
     assert 'contents: read' in portable and 'self-hosted' not in portable
+
+def test_hosted_linux_version_is_explicit():
+    for name in ('ci.yml','portable.yml'):
+        workflow=(launcher.ROOT/'.github/workflows'/name).read_text(encoding='utf-8')
+        assert 'os: [ubuntu-24.04, windows-latest, macos-latest]' in workflow
+        assert 'ubuntu-latest' not in workflow

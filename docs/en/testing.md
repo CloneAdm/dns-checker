@@ -1,4 +1,6 @@
-# Isolated testing and CI (34.5.0)
+# Isolated testing and CI (34.5.1)
+
+Candidate 34.5.1: Hosted Linux and portable Linux builds use explicit Ubuntu 24.04 LTS rather than floating ubuntu-latest after an external apt 403 on 26.04. No weakened tests. Minimum 479 tests.
 
 Candidate 34.5.0: portable builds on main and release/* after successful hosted tests, version agreement and --help smoke check; minimum 478 tests.
 
