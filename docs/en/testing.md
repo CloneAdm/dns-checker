@@ -1,4 +1,6 @@
-# Isolated testing and CI (34.0.0)
+# Isolated testing and CI (34.1.0)
+
+Candidate 34.1.0: Telegram reads at most 64 KiB of uncompressed UTF-8 JSON with duplicate-key and deadline checks; HTTP 429 retains bounded retry_after. Three regressions. Minimum 472 tests.
 
 Candidate 34.0.0: Webhook checks HTTP status without downloading an unbounded response body; signature and idempotency preserved. One regression. Minimum 469 tests.
 

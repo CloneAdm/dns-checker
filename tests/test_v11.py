@@ -47,10 +47,12 @@ def test_telegram_durable_queue(tmp_path,monkeypatch):
         def __init__(self,**kw):pass
         def __enter__(self):return self
         def __exit__(self,*a):pass
-        def post(self,url,**kw):
+        def stream(self,method,url,**kw):
+            import httpx
+            from contextlib import nullcontext
             calls.append(kw['json'])
             if len(calls)==1:raise OSError('123:abc')
-            return type('Response',(),{'raise_for_status':lambda self:None,'json':lambda self:{'ok':True}})()
+            return nullcontext(httpx.Response(200,json={'ok':True},request=httpx.Request(method,url)))
     assert tq.deliver(store,cfg,client_factory=Client)['Pending']==1
     monkeypatch.setenv('DNS_CHECKER_TELEGRAM_CHAT_ID','43');assert not tq.deliver(store,cfg,True,Client)['Attempts']
     monkeypatch.setenv('DNS_CHECKER_TELEGRAM_CHAT_ID','42');assert tq.deliver(Store(store.path),cfg,True,Client)['Pending']==0
@@ -219,3 +221,25 @@ def test_schedule_cancel_before_persistence(tmp_path,monkeypatch,explicit):
     with scope(None if explicit else stop),pytest.raises(Cancelled):
         persist(store,config(),job,report(),stop=stop if explicit else None)
     assert store.list()==[]
+
+@pytest.mark.parametrize('raw',[b'{"ok":false,"ok":true}',b'{"ok":true}'+b' '*65536])
+def test_telegram_invalid_ack_stays_pending(tmp_path,monkeypatch,raw):
+    import httpx,telegram_queue as t
+    from observability import Store
+    monkeypatch.setenv('DNS_CHECKER_TELEGRAM_TOKEN','123:abc')
+    monkeypatch.setenv('DNS_CHECKER_TELEGRAM_CHAT_ID','42')
+    store=Store(tmp_path/'db');store.put(report(),telegram_notice=(t.destination()[2],'test'))
+    def client(**kw):return httpx.Client(transport=httpx.MockTransport(lambda req:httpx.Response(200,content=raw)),**kw)
+    assert t.deliver(store,config(),client_factory=client)['Pending']==1
+
+
+def test_telegram_rate_limit_preserves_retry(tmp_path,monkeypatch):
+    import httpx,time,telegram_queue as t
+    from observability import Store
+    monkeypatch.setenv('DNS_CHECKER_TELEGRAM_TOKEN','123:abc')
+    monkeypatch.setenv('DNS_CHECKER_TELEGRAM_CHAT_ID','42')
+    store=Store(tmp_path/'db');store.put(report(),telegram_notice=(t.destination()[2],'test'))
+    def client(**kw):return httpx.Client(transport=httpx.MockTransport(lambda req:httpx.Response(429,json={'parameters':{'retry_after':300}})),**kw)
+    assert t.deliver(store,config(),client_factory=client)['Pending']==1
+    entry=t.status(store)['Entries'][0]
+    assert entry['last_error']=='RATE_LIMIT' and entry['next_try']>=time.time()+290
