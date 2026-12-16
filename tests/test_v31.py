@@ -331,3 +331,13 @@ def test_store_put_rolls_back_on_cancel_before_commit(tmp_path,monkeypatch):
     monkeypatch.setattr(incidents,'insert',interrupted)
     with scope(stop),pytest.raises(Cancelled):store.put(report(status='TIMEOUT'))
     assert store.list()==[] and store.incidents()==[]
+
+@pytest.mark.parametrize('column',['agent','profile'])
+def test_database_audit_rejects_corrupt_identity(tmp_path,column):
+    from database_tools import audit
+    from observability import Store
+    from test_v6 import report
+    store=Store(tmp_path/'db');ident=store.put(report())
+    with store.connect() as c:c.execute('UPDATE runs SET '+column+'=? WHERE id=?',('bad\nname',ident))
+    result=audit(store.path)
+    assert result['Status']=='INCONSISTENT' and result['Examples']==[ident]

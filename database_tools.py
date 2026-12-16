@@ -79,16 +79,17 @@ def audit(path,limit=1000):
     from cancellation import checkpoint
     checkpoint()
     if type(limit) is not int or not 1<=limit<=10000:raise ValueError('Лимит аудита 1–10000')
-    from observability import validate_report,MAX_REPORT
+    from observability import validate_report,MAX_REPORT,NAME
     bad=0;checked=0;examples=[]
     from strict_json import loads
     with closing(open_readonly(path)) as conn:
         conn.execute('BEGIN')
         counts=check(conn)
-        for ident,received,domain,queries,successful,ips,payload in conn.execute('SELECT id,received,domain,queries,successful,ips,CASE WHEN length(CAST(payload AS BLOB))<=? THEN payload ELSE NULL END FROM runs ORDER BY received DESC LIMIT ?',(MAX_REPORT,limit)):
+        for ident,received,agent,profile,domain,queries,successful,ips,payload in conn.execute('SELECT id,received,agent,profile,domain,queries,successful,ips,CASE WHEN length(CAST(payload AS BLOB))<=? THEN payload ELSE NULL END FROM runs ORDER BY received DESC LIMIT ?',(MAX_REPORT,limit)):
             checkpoint()
             checked+=1
             try:
+                if not all(isinstance(v,str) and NAME.fullmatch(v) for v in (agent,profile)):raise ValueError('Некорректное имя агента или профиля')
                 stamp=dt.datetime.fromisoformat(received)
                 if stamp.tzinfo is None or stamp.utcoffset() is None:raise ValueError('Время отчёта без часового пояса')
                 r=loads(payload);validate_report(r);summary=r['Summary']

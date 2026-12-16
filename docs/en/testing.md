@@ -1,4 +1,6 @@
-# Isolated testing and CI (38.8.0)
+# Isolated testing and CI (38.9.0)
+
+Candidate 38.9.0: audit persisted agent and profile identities. Minimum 584 tests; native CI and manual Windows verification pending.
 
 Candidate 38.8.0: roll back report persistence when cancelled before commit. Minimum 582 tests; native CI and manual Windows verification pending.
 
