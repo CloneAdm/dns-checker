@@ -61,6 +61,7 @@ def test_stale_delivery_cannot_overwrite_new_lease(tmp_path,monkeypatch):
             def __enter__(self):return self
             def __exit__(self,*a):pass
             def post(self,*a,**k):supersede(table);raise OSError('late')
+            stream=post
         return Client
     assert n.deliver(store,cfg,client_factory=client('notifications'))['Attempts'][0]['Status']=='SUPERSEDED'
     assert t.deliver(store,cfg,client_factory=client('telegram_outbox'))['Attempts'][0]['Status']=='SUPERSEDED'

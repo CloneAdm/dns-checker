@@ -63,8 +63,8 @@ def deliver(store, cfg, force=False, client_factory=httpx.Client):
             stamp = str(int(time.time()))
             signature = hmac.new(secret.encode(), stamp.encode()+b'.'+body, hashlib.sha256).hexdigest()
             with client_factory(timeout=cfg['NetworkTimeout'], trust_env=False, follow_redirects=False) as client:
-                response = client.post(url, content=body, headers={'Content-Type':'application/json', 'X-DNS-Checker-Timestamp':stamp, 'X-DNS-Checker-Signature':'sha256='+signature, 'Idempotency-Key':ident})
-                response.raise_for_status()
+                with client.stream('POST',url,content=body,headers={'Content-Type':'application/json', 'X-DNS-Checker-Timestamp':stamp, 'X-DNS-Checker-Signature':'sha256='+signature, 'Idempotency-Key':ident}) as response:
+                    response.raise_for_status()
         except Exception as exc:
             with store.connect() as c:
                 changed=c.execute('UPDATE notifications SET next_try=?,last_error=? WHERE id=? AND attempts=? AND last_error=?', (time.time()+min(3600,5*2**min(row['attempts'],10)), type(exc).__name__, ident,row['attempts']+1,'IN_FLIGHT')).rowcount

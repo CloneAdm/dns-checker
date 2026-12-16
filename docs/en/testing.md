@@ -1,4 +1,6 @@
-# Isolated testing and CI (33.9.0)
+# Isolated testing and CI (34.0.0)
+
+Candidate 34.0.0: Webhook checks HTTP status without downloading an unbounded response body; signature and idempotency preserved. One regression. Minimum 469 tests.
 
 Candidate 33.9.0: Webhook and Telegram queues bound SQLite body retrieval before decoding and refuse corrupt or oversized records. Two regressions. Minimum 468 tests.
 

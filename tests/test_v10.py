@@ -45,10 +45,12 @@ def test_notification_retry(tmp_path, monkeypatch):
         def __init__(self,**kw):pass
         def __enter__(self):return self
         def __exit__(self,*args):pass
-        def post(self,url,**kw):
+        def stream(self,method,url,**kw):
+            from contextlib import nullcontext
+            assert method=='POST'
             calls.append(kw)
             if len(calls)==1:raise OSError('secret')
-            return type('Response',(),{'raise_for_status':lambda self:None})()
+            return nullcontext(type('Response',(),{'raise_for_status':lambda self:None})())
     assert n.deliver(store,cfg,client_factory=Client)['Pending']==1
     monkeypatch.setenv('DNS_CHECKER_WEBHOOK_URL','https://other.example/hook')
     assert not n.deliver(store,cfg,True,Client)['Attempts']
@@ -187,3 +189,15 @@ def test_oversize_notification_never_sent(tmp_path,monkeypatch,telegram):
     with store.connect() as c:c.execute('UPDATE '+table+' SET body=? WHERE id=?',('x'*70000,ident))
     result=(t if telegram else n).deliver(store,config(),client_factory=lambda **kw:pytest.fail('oversize notification sent'))
     assert result['Pending']==1 and result['Attempts'][0]['Status']=='PENDING'
+
+def test_webhook_does_not_read_response_body(tmp_path,monkeypatch):
+    import httpx,notification_queue as n
+    from observability import Store
+    monkeypatch.setenv('DNS_CHECKER_WEBHOOK_URL','https://hook.example')
+    monkeypatch.setenv('DNS_CHECKER_WEBHOOK_SECRET','s'*32)
+    store=Store(tmp_path/'db');store.put(report(),notification=(n.destination()[2],{}))
+    class NeverRead(httpx.SyncByteStream):
+        def __iter__(self):pytest.fail('response body read')
+    def client(**kw):
+        return httpx.Client(transport=httpx.MockTransport(lambda req:httpx.Response(200,stream=NeverRead())),**kw)
+    assert n.deliver(store,config(),client_factory=client)['Pending']==0
