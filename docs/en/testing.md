@@ -1,4 +1,6 @@
-# Isolated testing and CI (43.7.0)
+# Isolated testing and CI (43.8.0)
+
+Candidate 43.8.0: Agent matrix validates unique IP counts, excludes scoped resolvers and unknown wire transports, prevents SAME with partial coverage while retaining confirmed divergence. Nine regression cases. Minimum 997 tests; native CI and manual Windows verification pending.
 
 Candidate 43.7.0: Align collector wire IP validation with DNS analyzer, reject empty transports and inconsistent optional status counts. Eleven regression cases. Minimum 988 tests; native CI and manual Windows verification pending.
 

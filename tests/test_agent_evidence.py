@@ -84,3 +84,46 @@ def test_heartbeat_does_not_count_cancelled_response(monkeypatch):
     monkeypatch.setattr(agent_health,'send',send)
     result=agent_health.run({},stop=stop,emit=lambda x:pytest.fail('cancelled response emitted'))
     assert result=={'Completed':0,'Errors':0,'Last':None}
+
+
+@pytest.mark.parametrize('actual',['','unknown','Auto','All'])
+def test_matrix_invalid_actual_wire_transport_is_unknown(tmp_path,actual):
+    db=Store(tmp_path/'db');r=report();r['Queries'][0]['ActualTransport']=actual
+    db.put(r,'one');db.put(r,'two')
+    row=latest_matrix(db,'example.com','default')['Rows'][0]
+    assert row['Comparable']==0 and row['Status']=='INCONCLUSIVE'
+
+
+def test_matrix_unique_ip_count_mismatch_excluded(tmp_path):
+    db=Store(tmp_path/'db');r=report();r['Summary']['UniqueIPs']=2
+    db.put(r,'bad')
+    result=latest_matrix(db,'example.com','default')
+    assert result['InvalidAgents']==['bad'] and not result['Rows']
+
+
+def test_matrix_scoped_resolver_excluded(tmp_path):
+    db=Store(tmp_path/'db');r=report();r['Queries'][0]['DNS']='fe80::1%eth0'
+    db.put(r,'bad')
+    result=latest_matrix(db,'example.com','default')
+    assert result['InvalidAgents']==['bad'] and not result['Rows']
+
+
+def test_matrix_matching_agents_with_unknown_third_not_same(tmp_path):
+    db=Store(tmp_path/'db')
+    db.put(report(),'one');db.put(report(),'two');db.put(report(status='TIMEOUT'),'three')
+    row=latest_matrix(db,'example.com','default')['Rows'][0]
+    assert row['Partial'] and row['Status']=='INCONCLUSIVE'
+
+
+def test_matrix_matching_agents_with_missing_third_not_same(tmp_path):
+    db=Store(tmp_path/'db');db.put(report(),'one');db.put(report(),'two')
+    r=report();r['Queries'][0]['DNS']='1.1.1.1';db.put(r,'three')
+    row=next(r for r in latest_matrix(db,'example.com','default')['Rows'] if r['DNS']=='8.8.8.8')
+    assert row['MissingAgents']==['three'] and row['Partial'] and row['Status']=='INCONCLUSIVE'
+
+
+def test_matrix_confirmed_difference_with_unknown_third(tmp_path):
+    db=Store(tmp_path/'db')
+    db.put(report(),'one');db.put(report('192.0.2.2'),'two');db.put(report(status='TIMEOUT'),'three')
+    row=latest_matrix(db,'example.com','default')['Rows'][0]
+    assert row['Partial'] and row['Status']=='DIFFERENT'

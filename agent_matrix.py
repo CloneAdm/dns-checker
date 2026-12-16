@@ -18,7 +18,7 @@ def latest_matrix(store,domain,profile,max_age=3600):
     # Один последний отчёт на агента; время получения, а не произвольная дата агента.
     from strict_json import loads
     from observability import validate_report,MAX_REPORT
-    from answer_groups import canonical_signature,DETERMINATE
+    from answer_groups import canonical_signature,DETERMINATE,WIRE_TRANSPORTS
     matrix={};provenance={};agents=[];invalid=[];invalid_names=0;sampled=0;agents_truncated=False;omitted_observations=0
     with store.connect() as c:
         # Один запрос, одна read-транзакция; читаем по строке, не 50 больших JSON сразу.
@@ -39,19 +39,25 @@ def latest_matrix(store,domain,profile,max_age=3600):
             except (ValueError,TypeError,KeyError,OverflowError,RecursionError):
                 invalid.append(m['agent']);continue
             try:
+                unique_ips=set()
+                valid_records=True
                 for q in payload['Queries']:
                     checkpoint()
+                    if '%' in q['DNS']:raise ValueError('Некорректная область IPv6')
                     resolver=q['DNS'] if q['DNS']=='SYSTEM' else str(ipaddress.ip_address(q['DNS']))
                     key=(resolver,q['Type'],q['Transport'],q.get('ResolverPort',53))
                     if not isinstance(key[2],str) or not key[2] or len(key[2])>64 or not key[2].isprintable():raise ValueError('Некорректный транспорт')
-                    try:value=canonical_signature(q)
-                    except (ValueError,TypeError,KeyError):value=('AMBIGUOUS',())
+                    try:
+                        value=canonical_signature(q);unique_ips.update(value[1])
+                    except (ValueError,TypeError,KeyError):
+                        valid_records=False;value=('AMBIGUOUS',())
                     evidence='OBSERVED' if 'ActualTransport' in q else 'REQUESTED_ONLY'
                     actual=q.get('ActualTransport',q['Transport']);endpoint=q.get('Endpoint','')
-                    if not isinstance(actual,str) or not isinstance(endpoint,str) or len(actual)>64 or len(endpoint)>2048 or not actual.isprintable() or (endpoint and not endpoint.isprintable()) or actual=='Auto' or (resolver=='SYSTEM' and not endpoint):
+                    if not isinstance(actual,str) or not isinstance(endpoint,str) or len(actual)>64 or len(endpoint)>2048 or not actual.isprintable() or (endpoint and not endpoint.isprintable()) or actual not in WIRE_TRANSPORTS or (resolver=='SYSTEM' and not endpoint):
                         value=('AMBIGUOUS',());actual='';endpoint='';evidence='UNKNOWN'
                     per.setdefault(key,[]).append(value)
                     per_provenance.setdefault(key,[]).append((actual,endpoint,evidence))
+                if valid_records and len(unique_ips)!=summary['UniqueIPs']:raise ValueError('Число IP не согласовано')
             except (ValueError,TypeError,KeyError):
                 invalid.append(m['agent']);continue
             for key,answers in sorted(per.items()):
@@ -76,8 +82,9 @@ def latest_matrix(store,domain,profile,max_age=3600):
             variants=len(set(members.values()))
             groups.append({'ActualTransport':actual,'Endpoint':endpoint,'Evidence':evidence,'Agents':list(members),'Variants':variants,'Status':'DIFFERENT' if variants>1 else 'SAME' if len(members)>1 else 'INCONCLUSIVE'})
         matched=sum(len(g['Agents']) for g in groups if len(g['Agents'])>1)
-        status='DIFFERENT' if any(g['Status']=='DIFFERENT' for g in groups) else 'SAME' if len(groups)==1 and matched>=2 else 'INCONCLUSIVE'
         missing=sorted(a['agent'] for a in agents if a['agent'] not in values)
-        rows.append({'DNS':key[0],'Type':key[1],'Transport':key[2],'Port':key[3],'Agents':values,'Comparable':len(comparable),'Groups':len(counts),'MatchedAgents':matched,'ProvenanceGroups':groups,'MissingAgents':missing,'Partial':bool(missing) or len(comparable)!=len(values) or len(groups)>1,'Status':status})
+        partial=bool(missing or invalid_names or agents_truncated or omitted_observations) or len(comparable)!=len(values) or len(groups)!=1
+        status='DIFFERENT' if any(g['Status']=='DIFFERENT' for g in groups) else 'SAME' if not partial and matched>=2 else 'INCONCLUSIVE'
+        rows.append({'DNS':key[0],'Type':key[1],'Transport':key[2],'Port':key[3],'Agents':values,'Comparable':len(comparable),'Groups':len(counts),'MatchedAgents':matched,'ProvenanceGroups':groups,'MissingAgents':missing,'Partial':partial,'Status':status})
     checkpoint()
     return {'Domain':domain,'Profile':profile,'MaxAgeSeconds':max_age,'Agents':agents,'InvalidAgents':invalid,'InvalidSampledNames':invalid_names,'Rows':rows,'Truncated':agents_truncated or omitted_observations>0,'OmittedObservations':omitted_observations,'Note':'Максимум 50 агентов и 2000 строк; сравнение последних полученных отчётов, не синхронное измерение. Различие не доказывает блокировку.'}
