@@ -159,3 +159,20 @@ def test_agent_matrix_excludes_corrupt_payload(tmp_path,corruption):
         else:c.execute('UPDATE runs SET successful=0 WHERE id=?',(ident,))
     result=latest_matrix(store,'example.com','default')
     assert result['InvalidAgents']==['pc'] and result['Rows']==[]
+
+def test_agent_matrix_normalizes_ipv6(tmp_path):
+    from observability import Store
+    from agent_matrix import latest_matrix
+    store=Store(tmp_path/'db')
+    for agent,resolver,answer in [('one','2001:0db8::53','2001:0db8::1'),('two','2001:db8::53','2001:db8::1')]:
+        r=report(answer);r['Queries'][0].update(DNS=resolver,Type='AAAA');store.put(r,agent)
+    rows=latest_matrix(store,'example.com','default')['Rows']
+    assert len(rows)==1 and rows[0]['Status']=='SAME' and rows[0]['Comparable']==2
+
+
+def test_agent_matrix_wrong_family_is_ambiguous(tmp_path):
+    from observability import Store
+    from agent_matrix import latest_matrix
+    store=Store(tmp_path/'db');store.put(report('2001:db8::1'),'bad')
+    result=latest_matrix(store,'example.com','default')['Rows'][0]
+    assert result['Agents']['bad'][0]=='AMBIGUOUS' and result['Status']=='INCONCLUSIVE'

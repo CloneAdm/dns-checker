@@ -1,5 +1,6 @@
 """Сравнение последних измерений нескольких агентов для одной задачи."""
 import datetime as dt
+import ipaddress
 from collections import Counter
 from observability import NAME
 
@@ -24,9 +25,18 @@ def latest_matrix(store,domain,profile,max_age=3600):
                 if (summary['Domain'],summary['Queries'],summary['Successful'],summary['UniqueIPs'])!=(domain,m['queries'],m['successful'],m['ips']):raise ValueError('Индекс и отчёт не согласованы')
             except (ValueError,TypeError,KeyError,OverflowError,RecursionError):
                 invalid.append(m['agent']);continue
-            for q in payload['Queries']:
-                key=(q['DNS'],q['Type'],q['Transport'],q.get('ResolverPort',53))
-                per.setdefault(key,[]).append((q['Status'],tuple(sorted(q['Records']))))
+            try:
+                for q in payload['Queries']:
+                    resolver=q['DNS'] if q['DNS']=='SYSTEM' else str(ipaddress.ip_address(q['DNS']))
+                    key=(resolver,q['Type'],q['Transport'],q.get('ResolverPort',53))
+                    addresses=[ipaddress.ip_address(ip) for ip in q['Records']]
+                    normalized={str(ip) for ip in addresses}
+                    if q['Type'] not in ('A','AAAA') or any(ip.version!=(4 if q['Type']=='A' else 6) for ip in addresses) or len(normalized)!=len(addresses) or bool(addresses)!=(q['Status']=='OK'):
+                        value=('AMBIGUOUS',())
+                    else:value=(q['Status'],tuple(sorted(normalized)))
+                    per.setdefault(key,[]).append(value)
+            except (ValueError,TypeError,KeyError):
+                invalid.append(m['agent']);continue
             for key,answers in per.items():
                 # Даже одинаковые повторные строки неоднозначны по идентичности измерения.
                 value=answers[0] if len(answers)==1 else ('AMBIGUOUS',())
