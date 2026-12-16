@@ -7,12 +7,16 @@ from leak_lab import challenge, reply
 
 
 def read_exact(sock,n,deadline):
+    from cancellation import checkpoint
+    checkpoint()
     data=bytearray()
     while len(data)<n:
         remaining=deadline-time.monotonic()
         if remaining<=0:raise TimeoutError('Истекло окно TCP')
         sock.settimeout(remaining)
         chunk=sock.recv(n-len(data))
+        checkpoint()
+        if time.monotonic()>=deadline:raise TimeoutError('Истекло окно TCP')
         if not chunk:raise EOFError('Неполный DNS-пакет')
         data.extend(chunk)
     return bytes(data)

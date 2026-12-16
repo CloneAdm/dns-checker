@@ -1,4 +1,6 @@
-# Isolated testing and CI (34.5.6)
+# Isolated testing and CI (34.5.7)
+
+Candidate 34.5.7: Shared TCP DNS reading checks cancellation and deadline after each recv, including the final chunk; two regressions. Minimum 490 tests.
 
 Candidate 34.5.6: Agent matrix excludes future timestamps and explicitly reports truncation beyond 50 agents. Two regressions. Minimum 488 tests.
 
