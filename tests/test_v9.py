@@ -121,3 +121,14 @@ def test_lab_result_persists_and_task_panel():
     assert ui.tasks.snapshot()['State']=='FINISHED'
     ui.edit('task_status');assert 'FINISHED' in ui.workspace_text()
     ui.edit('lab_result');assert 'строка' in ui.workspace_text()
+
+def test_cancel_idle_or_finished_does_not_set_stop():
+    from task_manager import TaskManager
+    manager=TaskManager()
+    manager.cancel()
+    assert not manager.stop.is_set() and manager.snapshot()['State']=='IDLE'
+    manager.start('Done',lambda:None)
+    manager.thread.join(3)
+    assert not manager.active() and manager.snapshot()['State']=='FINISHED'
+    manager.cancel()
+    assert not manager.stop.is_set() and manager.snapshot()['State']=='FINISHED'

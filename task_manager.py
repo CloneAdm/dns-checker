@@ -57,7 +57,9 @@ class TaskManager:
             self.error = type(exc).__name__
 
     def cancel(self):
-        self.stop.set()
+        with self.lock:
+            if self.state == 'RUNNING':
+                self.stop.set()
 
     def snapshot(self):
         with self.lock:
