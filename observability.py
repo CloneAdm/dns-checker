@@ -123,7 +123,7 @@ class Store:
         where=[]; vals=[]
         for key,val in [('agent',agent),('profile',profile),('domain',domain)]:
             if val is not None: where.append(key+'=?'); vals.append(val)
-        sql='SELECT id,received,agent,profile,domain,queries,successful,ips FROM runs'+(' WHERE '+' AND '.join(where) if where else '')+' ORDER BY received DESC LIMIT ?'
+        sql='SELECT id,received,agent,profile,domain,queries,successful,ips FROM runs'+(' WHERE '+' AND '.join(where) if where else '')+' ORDER BY received DESC,id DESC LIMIT ?'
         with self.connect() as c: return [dict(r) for r in c.execute(sql,(*vals,max(1,min(1000,int(limit)))))]
     def incidents(self,limit=100,agent=None,profile=None,domain=None):
         where=[]; vals=[]

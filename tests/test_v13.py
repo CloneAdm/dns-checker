@@ -242,3 +242,12 @@ def test_prune_invalid_retention_preserves_history(tmp_path,days):
     store=Store(tmp_path/'db');ident=store.put(report())
     with pytest.raises(ValueError):store.prune(days)
     assert store.get(ident)==report()
+
+def test_history_tied_timestamps_have_stable_order(tmp_path):
+    from observability import Store
+    store=Store(tmp_path/'db')
+    a=store.put(report('192.0.2.1'),run_id='00000000-0000-4000-8000-000000000001')
+    b=store.put(report('192.0.2.2'),run_id='00000000-0000-4000-8000-000000000002')
+    with store.connect() as c:c.execute('UPDATE runs SET received=?',('2026-01-01T00:00:00+00:00',))
+    assert [r['id'] for r in store.list()]==[b,a]
+    assert store.latest('local','default','example.com')==store.get(b)

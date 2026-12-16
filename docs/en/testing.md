@@ -1,4 +1,6 @@
-# Isolated testing and CI (34.5.15)
+# Isolated testing and CI (34.5.16)
+
+Candidate 34.5.16: History uses deterministic UTC and UUID ordering on tied timestamps, consistent with latest report selection. One regression. Minimum 509 tests.
 
 Candidate 34.5.15: History pruning validates retention type and range before DELETE; three regressions. Minimum 508 tests.
 
