@@ -1,4 +1,6 @@
-# Isolated testing and CI (34.5.16)
+# Isolated testing and CI (34.5.17)
+
+Candidate 34.5.17: SSE bounds text metadata and projects only allowed row fields, excluding arbitrary data. Two regressions. Minimum 511 tests.
 
 Candidate 34.5.16: History uses deterministic UTC and UUID ordering on tied timestamps, consistent with latest report selection. One regression. Minimum 509 tests.
 

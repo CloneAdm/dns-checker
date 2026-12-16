@@ -255,3 +255,15 @@ def test_availability_index_mismatch_is_unknown(tmp_path,field,value):
     domain=value if field=='domain' else r['Summary']['Domain']
     result=summarize(store,'pc','direct',domain,rules=[{'name':'http','kind':'http-status','status':200}])
     assert result['Checks']=={'PASS':0,'FAIL':0,'UNKNOWN':1}
+
+def test_sse_snapshot_drops_unapproved_fields():
+    from web_live import snapshot
+    row={'received':'2026-01-01','agent':'pc','profile':'direct','domain':'example.com','queries':1,'successful':1,'secret':'not for SSE'}
+    result=snapshot([row])
+    assert 'secret' not in result['RecentRuns'][0] and result['Successful']==1
+
+
+def test_sse_snapshot_rejects_oversize_text():
+    from web_live import snapshot
+    row={'received':'2026-01-01','agent':'pc','profile':'direct','domain':'x'*254,'queries':1,'successful':1}
+    assert snapshot([row])=={'Error':'INVALID_SNAPSHOT'}

@@ -1,4 +1,4 @@
-# DNS Checker 34.5.16
+# DNS Checker 34.5.17
 
 [Isolated testing and CI](docs/en/testing.md)
 
