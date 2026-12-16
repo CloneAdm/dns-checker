@@ -1,4 +1,6 @@
-# Isolated testing and CI (40.1.0)
+# Isolated testing and CI (40.2.0)
+
+Candidate 40.2.0: Availability evidence mode: CLI/API verification, payload and index checks, separate verified DNS totals and unassessed reports, verified slots and observation-window edges without SLA extrapolation; eight regressions. Minimum 683 tests; native CI and manual Windows verification pending.
 
 Candidate 40.1.0: Fix CI-detected dashboard filter regression: bounded escaped literal search preserves compatibility, strict API remains; canonical cursors and stable pages under new inserts; nine regressions. Minimum 675 tests; native CI and manual Windows verification pending.
 

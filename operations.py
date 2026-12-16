@@ -19,7 +19,7 @@ def add(sub):
     p=sub.add_parser('heartbeat',help='Передать heartbeat текущего агента; 0 циклов — непрерывно');p.add_argument('--cycles',type=int,default=1);p.add_argument('--interval',type=int,default=60);p.add_argument('--config',type=Path)
     p=sub.add_parser('agent-health',help='Свежесть heartbeat и отчётов');p.add_argument('--threshold',type=int,default=180);p.add_argument('--config',type=Path)
     p=sub.add_parser('db-maintain',help='Ротация проверенных резервных копий; 0 циклов — до Ctrl+C');p.add_argument('source',type=Path);p.add_argument('directory',type=Path);p.add_argument('--keep',type=int,default=7);p.add_argument('--every',type=int,default=86400);p.add_argument('--cycles',type=int,default=1)
-    p=sub.add_parser('availability',help='Доля успешных наблюдений за 1/7/30 дней, не SLA по времени');p.add_argument('domain');p.add_argument('--agent',required=True);p.add_argument('--profile',required=True);p.add_argument('--days',type=int,choices=(1,7,30),default=1);p.add_argument('--minimum',type=int,default=75);p.add_argument('--interval',type=int);p.add_argument('--rules',type=Path);p.add_argument('--config',type=Path)
+    p=sub.add_parser('availability',help='Доля успешных наблюдений за 1/7/30 дней, не SLA по времени');p.add_argument('domain');p.add_argument('--agent',required=True);p.add_argument('--profile',required=True);p.add_argument('--days',type=int,choices=(1,7,30),default=1);p.add_argument('--minimum',type=int,default=75);p.add_argument('--interval',type=int);p.add_argument('--rules',type=Path);p.add_argument('--verify',action='store_true',help='Проверять содержимое до 10000 отчётов');p.add_argument('--config',type=Path)
     for action in ('incident-set','incident-history'):
         p=sub.add_parser(action,help='Локальное управление статусом события DNS');p.add_argument('id');p.add_argument('kind');p.add_argument('--config',type=Path)
         if action=='incident-set':p.add_argument('state',choices=('OPEN','ACK','CLOSED'));p.add_argument('--note',default='')
@@ -141,7 +141,7 @@ def main(a,engine):
     if a.action=='availability':
         from availability import summarize
         from report_rules import load
-        return summarize(store,a.agent,a.profile,a.domain,a.days,a.minimum,load(a.rules) if a.rules else None,a.interval)
+        return summarize(store,a.agent,a.profile,a.domain,a.days,a.minimum,load(a.rules) if a.rules else None,a.interval,verify=getattr(a,'verify',False))
     if a.action in ('incident-set','incident-history'):
         import incident_center as ic
         return ic.change(store,a.id,a.kind,a.state,a.note) if a.action=='incident-set' else ic.history(store,a.id,a.kind)

@@ -118,14 +118,14 @@ def create_app(database, read_token=None, agent_tokens=None, schedule_file=None,
     def incident_page(request:Request,agent:str|None=None,profile:str|None=None,domain:str|None=None):
         authorize(request);return display('События DNS — наблюдения, не доказанные аварии',store.incidents(100,agent,profile,domain))
     @app.get('/api/v1/availability')
-    def availability_api(request:Request,agent:str,profile:str,domain:str,days:int=1,minimum:int=75,interval:int|None=None):
+    def availability_api(request:Request,agent:str,profile:str,domain:str,days:int=1,minimum:int=75,interval:int|None=None,verify:bool=False):
         authorize(request)
         from availability import summarize
-        try:return summarize(store,agent,profile,domain,days,minimum,interval=interval)
+        try:return summarize(store,agent,profile,domain,days,minimum,interval=interval,verify=verify)
         except ValueError as exc:raise HTTPException(400,str(exc))
     @app.get('/availability',response_class=HTMLResponse)
-    def availability_page(request:Request,agent:str,profile:str,domain:str,days:int=1,minimum:int=75,interval:int|None=None):
-        return display('Статистика наблюдений — не временной SLA',availability_api(request,agent,profile,domain,days,minimum,interval))
+    def availability_page(request:Request,agent:str,profile:str,domain:str,days:int=1,minimum:int=75,interval:int|None=None,verify:bool=False):
+        return display('Статистика наблюдений — не временной SLA',availability_api(request,agent,profile,domain,days,minimum,interval,verify))
     @app.get('/metrics')
     def metrics(request:Request):
         authorize(request); return PlainTextResponse(store.metrics(),media_type='text/plain; version=0.0.4')

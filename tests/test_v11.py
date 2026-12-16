@@ -322,3 +322,54 @@ def test_scheduled_delivery_rejects_nonboolean_consent(key,value):
         def put(self,*args,**kwargs):pytest.fail('invalid consent reached persistence')
     with pytest.raises(ValueError,match='Флаги'):
         persist(NoStore(),config(),{'name':'task','domain':'example.com',key:value},report())
+
+@pytest.mark.parametrize('corruption',['payload','index','family'])
+def test_verified_availability_excludes_corruption(tmp_path,corruption):
+    from observability import Store
+    from availability import summarize
+    store=Store(tmp_path/'db');store.put(report(),'pc','direct')
+    ident=store.put(report('2001:db8::1') if corruption=='family' else report(),'pc','direct')
+    with store.connect() as c:
+        if corruption=='payload':c.execute('UPDATE runs SET payload=? WHERE id=?',('{',ident))
+        if corruption=='index':c.execute('UPDATE runs SET successful=0 WHERE id=?',(ident,))
+    result=summarize(store,'pc','direct','example.com',verify=True,interval=60)
+    assert result['EvidenceMode']=='VERIFIED_PAYLOAD'
+    assert result['Checks']=={'PASS':1,'FAIL':0,'UNKNOWN':1}
+    assert result['Verification']['Valid']==result['Verification']['Invalid']==1
+    assert result['Verification']['DNSQueries']==1 and result['Coverage']['VerifiedSlots']==1
+
+
+def test_verified_availability_limit_explicit(tmp_path,monkeypatch):
+    import availability
+    from observability import Store
+    store=Store(tmp_path/'db')
+    for _ in range(3):store.put(report(),'pc','direct')
+    monkeypatch.setattr(availability,'MAX_VERIFIED',2)
+    result=availability.summarize(store,'pc','direct','example.com',verify=True)
+    assert result['Verification']['Assessed']==2 and result['UnassessedReports']==1 and result['RuleSamplesTruncated']
+
+
+def test_verified_availability_api(tmp_path):
+    from observability import Store
+    from fastapi.testclient import TestClient
+    from web_dashboard import create_app
+    store=Store(tmp_path/'db');store.put(report(),'pc','direct')
+    with TestClient(create_app(store.path)) as c:
+        response=c.get('/api/v1/availability',params={'agent':'pc','profile':'direct','domain':'example.com','verify':'true'})
+        assert response.status_code==200 and response.json()['Verification']['Valid']==1
+
+
+@pytest.mark.parametrize('value',[1,'true'])
+def test_verified_availability_rejects_implicit_flag(value):
+    from availability import summarize
+    with pytest.raises(ValueError,match='флаг'):summarize(None,'pc','direct','example.com',verify=value)
+
+
+def test_availability_window_edges_are_observed_gaps(tmp_path):
+    import datetime as dt
+    from observability import Store
+    from availability import summarize
+    now=dt.datetime(2026,1,2,tzinfo=dt.timezone.utc);store=Store(tmp_path/'db');ident=store.put(report(),'pc','direct')
+    with store.connect() as c:c.execute('UPDATE runs SET received=? WHERE id=?',('2026-01-01T12:00:00+00:00',ident))
+    coverage=summarize(store,'pc','direct','example.com',now=now,interval=60)['Coverage']
+    assert coverage['LeadingUnobservedSeconds']==coverage['TrailingUnobservedSeconds']==43200
