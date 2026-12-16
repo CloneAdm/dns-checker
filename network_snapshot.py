@@ -31,6 +31,12 @@ def load(path):
     from strict_json import read_file
     data=read_file(path,1_000_000)
     if not isinstance(data,dict) or type(data.get('Schema')) is not int or data['Schema']!=1 or not isinstance(data.get('Network'),dict):raise ValueError('Неизвестный формат снимка')
+    if 'CapturedUTC' in data:
+        value=data['CapturedUTC']
+        if not isinstance(value,str) or len(value)>64:raise ValueError('Некорректное время снимка')
+        try:stamp=dt.datetime.fromisoformat(value.replace('Z','+00:00'))
+        except ValueError as exc:raise ValueError('Некорректное время снимка') from exc
+        if stamp.tzinfo is None or stamp.utcoffset() is None:raise ValueError('Время снимка без часового пояса')
     validate_network(data['Network'])
     return data
 

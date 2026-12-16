@@ -1,4 +1,6 @@
-# Isolated testing and CI (35.8.0)
+# Isolated testing and CI (35.9.0)
+
+Candidate 35.9.0: integrate network snapshot timestamp validation. Minimum 525 tests; native CI and manual Windows verification pending.
 
 Candidate 35.8.0: integrate local network inventory cancellation. Minimum 522 tests; native CI and manual Windows verification pending.
 

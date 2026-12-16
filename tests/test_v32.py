@@ -187,3 +187,13 @@ def test_inventory_cancel_stops_system_commands(initial):
         return SimpleNamespace(stdout='[]')
     with scope(stop),pytest.raises(Cancelled):local_network.inventory('Linux',runner)
     assert len(calls)==(0 if initial else 1)
+
+@pytest.mark.parametrize('stamp',[None,'2026-01-01T00:00:00','bad'])
+def test_network_snapshot_rejects_invalid_explicit_timestamp(tmp_path,stamp):
+    import json,network_snapshot
+    p=tmp_path/'snapshot.json'
+    base={'Schema':1,'Network':{'Interfaces':[],'DefaultRoutes':[],'SystemDNS':[]}}
+    p.write_text(json.dumps({**base,'CapturedUTC':stamp}),encoding='utf-8')
+    with pytest.raises(ValueError,match='время|Время'):network_snapshot.load(p)
+    p.write_text(json.dumps({**base,'CapturedUTC':'2026-01-01T00:00:00Z'}),encoding='utf-8')
+    assert network_snapshot.load(p)['Schema']==1
