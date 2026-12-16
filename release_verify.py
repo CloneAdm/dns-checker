@@ -21,7 +21,7 @@ def check_extra(extra):
         offset+=size
 
 
-def check_headers(raw,item):
+def check_headers(raw,item,boundary=None):
     import struct
     check_extra(item.extra)
     offset=item.header_offset
@@ -38,6 +38,48 @@ def check_headers(raw,item):
     local_name=raw[offset+30:offset+30+n].decode('utf-8' if flags&0x800 else 'cp437')
     if local_name!=item.orig_filename:raise ValueError('Несогласованное имя ZIP')
     check_extra(raw[offset+30+n:end])
+    data_end=end+item.compress_size
+    limit=len(raw) if boundary is None else boundary
+    if data_end>limit:
+        raise ValueError('Перекрытие или обрезка данных ZIP')
+    if flags&8:
+        # The small-archive format uses a 12-byte descriptor with optional
+        # signature. A signature-looking CRC is not by itself evidence of one.
+        matches=[]
+        for start in (data_end,data_end+4):
+            if start!=data_end and raw[data_end:start]!=b'PK\x07\x08':
+                continue
+            if start+12<=limit and struct.unpack_from('<III',raw,start)==(item.CRC,item.compress_size,item.file_size):
+                matches.append(start+12)
+        if boundary is not None:
+            matches=[candidate for candidate in matches if candidate==boundary]
+        if len(matches)!=1:
+            raise ValueError('Некорректный дескриптор данных ZIP')
+        data_end=matches[0]
+    if boundary is not None and data_end!=boundary:
+        raise ValueError('Неучтённые данные между записями ZIP')
+    return end,end+item.compress_size
+
+
+def check_layout(raw,z,infos):
+    """Require one ordinary single-disk ZIP, without hidden prefixes or gaps."""
+    import struct
+    from cancellation import checkpoint
+    end=raw.rfind(b'PK\x05\x06',max(0,len(raw)-65557))
+    if end<0 or end+22>len(raw):
+        raise ValueError('Не найден конец центрального каталога ZIP')
+    disk,central_disk,disk_count,count,size,offset,comment=struct.unpack_from('<4H2IH',raw,end+4)
+    if disk or central_disk or disk_count!=count or count!=len(infos):
+        raise ValueError('Несогласованный или многотомный каталог ZIP')
+    if end+22+comment!=len(raw) or offset+size!=end or offset!=z.start_dir:
+        raise ValueError('Неучтённый префикс, хвост или каталог ZIP')
+    ordered=sorted(infos,key=lambda item:item.header_offset)
+    offsets=[item.header_offset for item in ordered]
+    if not offsets or offsets[0]!=0 or len(offsets)!=len(set(offsets)):
+        raise ValueError('Неоднозначные смещения записей ZIP')
+    for item,boundary in zip(ordered,offsets[1:]+[offset]):
+        checkpoint()
+        check_headers(raw,item,boundary)
 
 
 def verify(path,expected=None):
@@ -52,10 +94,10 @@ def verify(path,expected=None):
     with zipfile.ZipFile(io.BytesIO(raw)) as z:
         infos=z.infolist()
         if not 1<=len(infos)<=2000:raise ValueError('Некорректное число файлов')
+        check_layout(raw,z,infos)
         for item in infos:
             checkpoint()
             if item.compress_type not in (zipfile.ZIP_STORED,zipfile.ZIP_DEFLATED):raise ValueError('Неподдерживаемое сжатие ZIP')
-            check_headers(raw,item)
             name=item.filename;parts=PurePosixPath(name).parts
             if item.orig_filename!=name or item.flag_bits & 1:raise ValueError("Недопустимое имя или шифрование ZIP")
             if not parts or parts[0]!='dns-checker' or any(x in ('..','.') for x in name.split('/')) or '\\' in name or ':' in name or name.startswith('/') or not name.isprintable():raise ValueError('Небезопасный путь ZIP')

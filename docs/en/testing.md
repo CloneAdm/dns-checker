@@ -1,4 +1,6 @@
-# Isolated testing and CI (40.5.0)
+# Isolated testing and CI (40.6.0)
+
+Candidate 40.6.0: Strict ZIP layout: single central directory, no prefixes, trailers, hidden gaps or duplicate offsets, validated streamed data descriptors; ordinary ZIP comments preserved. Ten regression cases. Minimum 721 tests; native CI and manual Windows verification pending.
 
 Candidate 40.5.0: Isolated test snapshots: per-file and aggregate size limits, regular single-link sources, source identity and consistency checks, staged publication and cleanup on failure, no overwrite of a nonempty target. Eight regression cases. Minimum 711 tests; native CI and manual Windows verification pending.
 

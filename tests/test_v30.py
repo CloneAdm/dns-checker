@@ -226,3 +226,48 @@ def test_history_page_cursor_corruption_is_explicit(tmp_path):
     with store.connect() as c:c.execute('UPDATE runs SET received=? WHERE id=?',('zzzz',ident))
     page=store.history_page(1)
     assert page['HasMore'] and page['CursorInvalid'] and page['NextCursor'] is None
+
+
+def layout_fixture(method=0,descriptor=False,comment=b''):
+    import io,zipfile
+    class NonSeekable(io.BytesIO):
+        def seek(self,*args):raise OSError('non-seekable')
+    stream=NonSeekable() if descriptor else io.BytesIO()
+    with zipfile.ZipFile(stream,'w',compression=method) as z:
+        z.comment=comment
+        for name,value in [('check_dns.py',"VERSION = '40.6.0'"),('pyproject.toml','version = "40.6.0"'),('config.json','{}'),('README.md','ok')]:
+            z.writestr('dns-checker/'+name,value)
+    return stream.getvalue()
+
+
+@pytest.mark.parametrize('method,descriptor',[(0,False),(8,False),(8,True)])
+def test_release_layout_valid_variants(tmp_path,method,descriptor):
+    from release_verify import verify
+    p=tmp_path/'valid.zip';p.write_bytes(layout_fixture(method,descriptor,b'comment'))
+    assert verify(p)['Version']=='40.6.0'
+
+
+@pytest.mark.parametrize('kind',['prefix','trailer','gap','count','disk','offset','descriptor'])
+def test_release_layout_rejects_unaccounted_bytes(tmp_path,kind):
+    import io,struct,zipfile
+    from release_verify import verify
+    raw=bytearray(layout_fixture(8,kind=='descriptor'))
+    with zipfile.ZipFile(io.BytesIO(raw)) as z:
+        central=z.start_dir;items=z.infolist()
+    end=raw.rfind(b'PK\x05\x06')
+    if kind=='prefix':raw[:0]=b'prefix'
+    elif kind=='trailer':raw+=b'trailer'
+    elif kind=='gap':
+        struct.pack_into('<I',raw,end+16,central+1);raw[central:central]=b'x'
+    elif kind=='count':
+        struct.pack_into('<HH',raw,end+8,len(items)+1,len(items)+1)
+    elif kind=='disk':struct.pack_into('<H',raw,end+4,1)
+    elif kind=='offset':
+        second=raw.find(b'PK\x01\x02',central+4)
+        struct.pack_into('<I',raw,second+42,items[0].header_offset)
+    elif kind=='descriptor':
+        i=raw.find(b'PK\x07\x08')
+        assert i>=0
+        raw[i+4]^=1
+    p=tmp_path/'bad.zip';p.write_bytes(raw)
+    with pytest.raises((ValueError,zipfile.BadZipFile)):verify(p)
