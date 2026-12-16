@@ -13,7 +13,10 @@ RANGES = {'Workers':(1,32),'Count':(1,20),'TimeoutMs':(100,15000),'DnsTimeoutSec
 
 def update_value(cfg, key, value, engine):
     """Проверяет ввод до изменения рабочей конфигурации."""
-    if key in RANGES:
+    choices={'Group':engine.GROUPS,'Type':engine.TYPES,'Transport':engine.TRANSPORTS,'RouteMode':('Traceroute','MTR')}
+    if key in choices:
+        if value not in choices[key]:raise ValueError('Недопустимое значение: '+key)
+    elif key in RANGES:
         value=int(value); lo,hi=RANGES[key]
         if not lo<=value<=hi or (key=='InterfaceFamily' and value not in (4,6)): raise ValueError(f'Допустимый диапазон: {lo}–{hi}')
     elif key=='Domain':

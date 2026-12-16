@@ -78,3 +78,10 @@ def test_launcher_uv_and_explicit_python(tmp_path):
 def test_keenetic_help():
     p=subprocess.run(['sh',str(d.ROOT/'check-dns-keenetic.sh'),'--help'],capture_output=True,text=True,check=True)
     assert 'Entware' in p.stdout and '--install-deps' in p.stdout
+
+@pytest.mark.parametrize('key,value',[('Group','unknown'),('Type','TXT'),('Transport','invalid'),('RouteMode','unknown')])
+def test_invalid_menu_choice_does_not_mutate(key,value):
+    import copy
+    c=cfg();before=copy.deepcopy(c)
+    with pytest.raises(ValueError):b.update_value(c,key,value,d)
+    assert c==before

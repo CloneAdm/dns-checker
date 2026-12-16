@@ -1,4 +1,6 @@
-# Isolated testing and CI (32.2.0)
+# Isolated testing and CI (32.3.0)
+
+Candidate 32.3.0: Shared TUI validator rejects unsupported group, record type, transport and route mode before mutating settings; four regressions. Minimum 435 tests.
 
 Candidate 32.2.0: DNS row CSV export publishes atomically without overwrite, cleans up on failure and preserves the explicit domain; two regressions. Minimum 431 tests.
 
