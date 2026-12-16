@@ -22,7 +22,7 @@ def validate_rules(rules):
     for rule in rules:
         if not isinstance(rule,dict) or not isinstance(rule.get('name'),str) or not NAME.fullmatch(rule['name']) or rule['name'] in seen:raise ValueError('Нужно уникальное имя правила')
         seen.add(rule['name']);kind=rule.get('kind')
-        bounds={'dns-min-percent':('minimum',0,100),'tcp-open':('port',1,65535),'http-status':('status',100,599)}
+        bounds={'dns-min-percent':('minimum',0,100),'tcp-open':('port',1,65535),'http-status':('status',100,599),'dns-p95-ms':('maximum_ms',1,600000),'http-max-ms':('maximum_ms',1,600000),'tls-min-days':('minimum_days',0,3650)}
         if kind=='icmp-positive':
             if set(rule)!={'name','kind'}:raise ValueError('icmp-positive не имеет параметров')
         elif isinstance(kind,str) and kind in bounds:
@@ -38,32 +38,61 @@ def _all(states):
     return True
 
 
+def _dns_evidence(report):
+    from cancellation import checkpoint
+    from observability import measurement_key,measurement_addresses
+    summary=report['Summary'];rows=report['Queries'];keys=set();addresses=set();positive=[]
+    try:
+        for row in rows:
+            checkpoint()
+            key=measurement_key(row)
+            if key in keys:return None
+            keys.add(key);ips=measurement_addresses(row);addresses.update(ips)
+            if row['Status']=='OK':positive.append(row)
+    except (ValueError,TypeError,KeyError):return None
+    if summary['Queries']!=len(rows) or summary['Successful']!=len(positive) or summary['UniqueIPs']!=len(addresses):return None
+    return positive
+
+
+def _duration(value):
+    import math
+    return type(value) in (int,float) and 0<=value<=1e7 and math.isfinite(value)
+
+
 def evaluate(report,rules):
     from cancellation import checkpoint
     checkpoint()
     from observability import validate_report
     validate_report(report);validate_rules(rules)
-    results=[]
+    results=[];dns_evidence=None;dns_checked=False
     for rule in rules:
         checkpoint()
         name=rule['name'];kind=rule['kind'];observed=None;ok=None
-        if kind=='dns-min-percent':
-            s=report['Summary']
-            rows=report['Queries']
-            positive=sum(q['Status']=='OK' and bool(q['Records']) for q in rows)
-            identities={(q['DNS'],q['Type'],q['Transport'],q.get('ResolverPort',53)) for q in rows}
-            consistent=len(identities)==len(rows) and all((q['Status']=='OK')==bool(q['Records']) for q in rows)
-            # Положительный DNS-ответ должен содержать IP соответствующего семейства.
-            import ipaddress
-            try:
-                addresses={str(ipaddress.ip_address(ip)) for q in rows for ip in q['Records']}
-                canonical={(q['DNS'] if q['DNS']=='SYSTEM' else str(ipaddress.ip_address(q['DNS'])),q['Type'],q['Transport'],q.get('ResolverPort',53)) for q in rows}
-                consistent=consistent and len(canonical)==len(rows) and all(len({str(ipaddress.ip_address(ip)) for ip in q['Records']})==len(q['Records']) for q in rows)
-                consistent=consistent and len(addresses)==s['UniqueIPs'] and all(
-                    q['Type'] in ('A','AAAA') and all(ipaddress.ip_address(ip).version==(4 if q['Type']=='A' else 6) for ip in q['Records']) for q in rows)
-            except (ValueError,TypeError):consistent=False
-            if s['Queries'] and consistent and s['Queries']==len(rows) and s['Successful']==positive:
-                observed=round(100*positive/len(rows),2);ok=100*positive>=rule['minimum']*len(rows)
+        if kind in ('dns-min-percent','dns-p95-ms'):
+            if not dns_checked:dns_evidence=_dns_evidence(report);dns_checked=True
+            if dns_evidence is not None:
+                total=len(report['Queries']);positive=len(dns_evidence)
+                if kind=='dns-min-percent' and total:
+                    observed=round(100*positive/total,2);ok=100*positive>=rule['minimum']*total
+                elif kind=='dns-p95-ms':
+                    import math
+                    values=[q.get('DNS_ms') for q in dns_evidence]
+                    if values and all(_duration(v) for v in values):
+                        observed=sorted(values)[math.ceil(.95*len(values))-1];ok=observed<=rule['maximum_ms']
+        elif kind=='http-max-ms':
+            source=report.get('Network',{}).get('HTTP',[])
+            observed=[r.get('Elapsed_ms') if isinstance(r,dict) and type(r.get('HTTPStatus')) is int and 100<=r['HTTPStatus']<=599 and _duration(r.get('Elapsed_ms')) else None for r in source] if isinstance(source,list) else []
+            ok=_all([v<=rule['maximum_ms'] if v is not None else None for v in observed])
+        elif kind=='tls-min-days':
+            source=report.get('Network',{}).get('HTTP',[])
+            observed=[]
+            if isinstance(source,list):
+                for row in source:
+                    checkpoint()
+                    tls=row.get('TLS') if isinstance(row,dict) else None
+                    days=tls.get('Days') if isinstance(tls,dict) and tls.get('Status') in ('OK','EXPIRING') else None
+                    observed.append(days if type(days) is int and -3650<=days<=36500 else None)
+            ok=_all([v>=rule['minimum_days'] if v is not None else None for v in observed])
         elif kind=='tcp-open':
             source=report.get('Ports',[])
             rows=[r for r in source if isinstance(r,dict) and type(r.get('Port')) is int and r['Port']==rule['port']] if isinstance(source,list) else []

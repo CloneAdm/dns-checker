@@ -1,4 +1,6 @@
-# Isolated testing and CI (40.2.0)
+# Isolated testing and CI (40.3.0)
+
+Candidate 40.3.0: Declarative rule extensions: dns-p95-ms nearest rank over positive answers, http-max-ms and tls-min-days, shared canonical DNS evidence validation and cached evidence, UNKNOWN for missing measurements; 12 regressions. Minimum 695 tests; native CI and manual Windows verification pending.
 
 Candidate 40.2.0: Availability evidence mode: CLI/API verification, payload and index checks, separate verified DNS totals and unassessed reports, verified slots and observation-window edges without SLA extrapolation; eight regressions. Minimum 683 tests; native CI and manual Windows verification pending.
 

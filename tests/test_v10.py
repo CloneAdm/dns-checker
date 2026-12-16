@@ -253,3 +253,40 @@ def test_scheduled_persistence_explicit_stop_reaches_transaction(tmp_path,monkey
     with pytest.raises(Cancelled):
         scheduled_delivery.persist(store,config(),{'name':'task','domain':'example.com'},report(),stop=stop)
     assert not store.list()
+
+@pytest.mark.parametrize('maximum,status',[(12,'PASS'),(11,'FAIL')])
+def test_dns_p95_latency_rule(maximum,status):
+    from report_rules import evaluate
+    result=evaluate(report(),[{'name':'latency','kind':'dns-p95-ms','maximum_ms':maximum}])['Results'][0]
+    assert result['Observed']==12 and result['Status']==status
+
+
+@pytest.mark.parametrize('value',[None,True,-1])
+def test_dns_p95_requires_all_positive_latencies(value):
+    from report_rules import evaluate
+    r=report();r['Queries'][0]['DNS_ms']=value
+    assert evaluate(r,[{'name':'latency','kind':'dns-p95-ms','maximum_ms':20}])['Status']=='UNKNOWN'
+
+
+def test_dns_p95_nearest_rank_and_duplicate_identity():
+    from report_rules import evaluate
+    r=report();r['Queries']=[{**r['Queries'][0],'DNS':f'192.0.2.{i}','DNS_ms':i} for i in range(1,21)]
+    r['Summary'].update(Queries=20,Successful=20)
+    rule=[{'name':'latency','kind':'dns-p95-ms','maximum_ms':19}]
+    assert evaluate(r,rule)['Results'][0]['Observed']==19
+    r['Queries'][1]['DNS']=r['Queries'][0]['DNS']
+    assert evaluate(r,rule)['Status']=='UNKNOWN'
+
+
+@pytest.mark.parametrize('elapsed,expected',[(10,'PASS'),(30,'FAIL'),(None,'UNKNOWN')])
+def test_http_latency_rule(elapsed,expected):
+    from report_rules import evaluate
+    r=report();r['Network']={'HTTP':[{'HTTPStatus':200,'Elapsed_ms':elapsed}]}
+    assert evaluate(r,[{'name':'web','kind':'http-max-ms','maximum_ms':20}])['Status']==expected
+
+
+@pytest.mark.parametrize('tls,expected',[({'Status':'OK','Days':30},'PASS'),({'Status':'EXPIRING','Days':3},'FAIL'),({'Status':'ERROR','Days':100},'UNKNOWN')])
+def test_tls_min_days_rule(tls,expected):
+    from report_rules import evaluate
+    r=report();r['Network']={'HTTP':[{'HTTPStatus':200,'TLS':tls}]}
+    assert evaluate(r,[{'name':'tls','kind':'tls-min-days','minimum_days':14}])['Status']==expected
