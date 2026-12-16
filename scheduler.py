@@ -47,10 +47,23 @@ def save(path,jobs,engine):
     return jobs
 
 
+def validate_runtime_jobs(jobs):
+    from observability import NAME
+    if not isinstance(jobs,(list,tuple)) or not 1<=len(jobs)<=20:
+        raise ValueError('Нужно 1–20 задач')
+    names=set()
+    for job in jobs:
+        if not isinstance(job,dict):raise ValueError('Некорректная задача')
+        name=job.get('name');interval=job.get('interval')
+        if not isinstance(name,str) or not NAME.fullmatch(name) or name in names or type(interval) is not int or not 30<=interval<=86400:
+            raise ValueError('Уникальное имя и интервал 30–86400 секунд')
+        names.add(name)
+
+
 def run(jobs,execute,cycles=1,stop=None,clock=time.monotonic,emit=lambda event:None):
     """Фиксированная задержка после окончания; нет параллельных циклов и догоняющих всплесков."""
     if type(cycles) is not int or not 0<=cycles<=10000:raise ValueError('Циклы: 0–10000')
-    if not jobs:raise ValueError('Нет задач')
+    validate_runtime_jobs(jobs)
     from cancellation import current,scope,checkpoint
     stop=stop if stop is not None else current.get()
     if stop is None:stop=threading.Event()

@@ -164,3 +164,11 @@ def test_router_import_cancel_before_file_access(tmp_path):
     stop=threading.Event();stop.set()
     with scope(stop),pytest.raises(Cancelled):
         read(tmp_path/'missing.tsv','example.com',d)
+
+@pytest.mark.parametrize('parallel',[False,True])
+@pytest.mark.parametrize('jobs',[[{'name':'x','interval':30},{'name':'x','interval':30}],[{'name':'x','interval':0}]])
+def test_scheduler_rejects_invalid_runtime_jobs(parallel,jobs):
+    import scheduler,parallel_schedule
+    run=parallel_schedule.run if parallel else scheduler.run
+    with pytest.raises(ValueError):
+        run(jobs,lambda _:pytest.fail('invalid job executed'))

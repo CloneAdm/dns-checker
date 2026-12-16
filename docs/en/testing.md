@@ -1,4 +1,6 @@
-# Isolated testing and CI (33.5.0)
+# Isolated testing and CI (33.6.0)
+
+Candidate 33.6.0: Both schedulers validate unique names and intervals for direct API calls; prevent counter collisions and uncontrolled loops. Four regressions. Minimum 463 tests.
 
 Candidate 33.5.0: Check explicit and inherited cancellation before scheduled report persistence; stop subsequent delivery after successful persistence. Two regressions. Minimum 459 tests.
 

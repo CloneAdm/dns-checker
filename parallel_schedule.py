@@ -9,6 +9,8 @@ def run(jobs, execute, cycles=1, stop=None, emit=lambda event: None, workers=2):
         raise ValueError('Параллельность расписания: 1–4')
     if type(cycles) is not int or not 0 <= cycles <= 10000 or not jobs:
         raise ValueError('Нужны задачи и 0–10000 циклов')
+    from scheduler import validate_runtime_jobs
+    validate_runtime_jobs(jobs)
     from cancellation import current, scope, checkpoint
     stop = stop if stop is not None else current.get()
     if stop is None:stop = threading.Event()
