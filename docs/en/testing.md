@@ -1,4 +1,6 @@
-# Isolated testing and CI (35.2.0)
+# Isolated testing and CI (35.3.0)
+
+Candidate 35.3.0: Local report validation rejects empty domains and control characters before SQLite writes. Three regressions. Minimum 496 tests.
 
 Candidate 35.2.0: HTTP/TLS probes do not fall back to an unbound connection when interface binding fails and respect cancellation. Two regressions. Minimum 493 tests.
 

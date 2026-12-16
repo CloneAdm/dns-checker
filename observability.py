@@ -17,7 +17,7 @@ NAME=re.compile(r'[\w.-]{1,64}',re.UNICODE)
 def validate_report(report):
     if not isinstance(report,dict) or not isinstance(report.get('Summary'),dict): raise ValueError('Нет сводки отчёта')
     s=report['Summary']
-    if not isinstance(s.get('Domain'),str) or len(s['Domain'])>253: raise ValueError('Некорректный домен')
+    if not isinstance(s.get('Domain'),str) or not s['Domain'] or len(s['Domain'])>253 or any(not c.isprintable() or c.isspace() for c in s['Domain']): raise ValueError('Некорректный домен')
     for key in ('Queries','Successful','UniqueIPs'):
         if type(s.get(key)) is not int or not 0<=s[key]<=100000: raise ValueError('Некорректный счётчик '+key)
     if s['Successful']>s['Queries']: raise ValueError('Счётчики не согласованы')

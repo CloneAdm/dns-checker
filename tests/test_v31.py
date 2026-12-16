@@ -141,3 +141,11 @@ def test_database_read_cancel_before_open(tmp_path,operation):
     stop=threading.Event();stop.set()
     with scope(stop),pytest.raises(Cancelled):
         getattr(database_tools,operation)(tmp_path/'missing')
+
+@pytest.mark.parametrize('domain',['','example\n.com','example .com'])
+def test_local_report_rejects_invalid_domain(tmp_path,domain):
+    from observability import Store
+    from test_v6 import report
+    store=Store(tmp_path/'db');r=report();r['Summary']['Domain']=domain
+    with pytest.raises(ValueError,match='домен'):store.put(r)
+    assert not store.list()
