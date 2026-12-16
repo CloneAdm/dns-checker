@@ -10,7 +10,7 @@ def run(jobs, execute, cycles=1, stop=None, emit=lambda event: None, workers=2):
     if type(cycles) is not int or not 0 <= cycles <= 10000 or not jobs:
         raise ValueError('Нужны задачи и 0–10000 циклов')
     from scheduler import validate_runtime_jobs
-    validate_runtime_jobs(jobs)
+    jobs=validate_runtime_jobs(jobs)
     from cancellation import current, scope, checkpoint
     stop = stop if stop is not None else current.get()
     if stop is None:stop = threading.Event()
@@ -18,7 +18,7 @@ def run(jobs, execute, cycles=1, stop=None, emit=lambda event: None, workers=2):
     def invoke(job):
         with scope(stop):
             checkpoint()
-            return execute(job)
+            return execute({**job,**({'ports':list(job['ports'])} if 'ports' in job else {})})
     counts = [0] * len(jobs)
     due = [time.monotonic()] * len(jobs)
     active = {}

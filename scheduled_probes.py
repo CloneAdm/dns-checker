@@ -20,6 +20,10 @@ def validate(job):
 
 def measure(cfg, engine, job, rows, stop=None):
     import network_tools
+    with cancellation.scope(stop):
+        cancellation.checkpoint()
+    job={**job,**validate(job)}
+    if type(cfg.get('NetworkMaxIPs')) is not int or cfg['NetworkMaxIPs']<1:raise ValueError('Некорректный лимит сетевых IP')
     addresses = sorted({str(ipaddress.ip_address(ip)) for row in rows if row['Status'] == 'OK' for ip in row['Records']}, key=lambda a: (ipaddress.ip_address(a).version, int(ipaddress.ip_address(a))))
     selected = addresses[:min(4, cfg['NetworkMaxIPs'])]
     result = {'SelectedIPs': selected, 'TotalIPs': len(addresses)}

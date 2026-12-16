@@ -1,4 +1,6 @@
-# Isolated testing and CI (39.5.0)
+# Isolated testing and CI (39.6.0)
+
+Candidate 39.6.0: Scheduler resilience: isolated serial and parallel plans, strict modes and opt-in probes, cancellable load and persistence, no retention cleanup after cancellation; ten regressions. Minimum 628 tests; native CI and manual Windows verification pending.
 
 Candidate 39.5.0: Operational snapshot: one read transaction for reports, queues and agents, redacted delivery health counts, invalid state detection, bounded configured agent sampling and timestamp normalization; eight regressions. Minimum 618 tests; native CI and manual Windows verification pending.
 

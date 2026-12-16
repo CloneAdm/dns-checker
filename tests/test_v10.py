@@ -201,3 +201,55 @@ def test_webhook_does_not_read_response_body(tmp_path,monkeypatch):
     def client(**kw):
         return httpx.Client(transport=httpx.MockTransport(lambda req:httpx.Response(200,stream=NeverRead())),**kw)
     assert n.deliver(store,config(),client_factory=client)['Pending']==0
+
+@pytest.mark.parametrize('mode',['group','type','transport'])
+def test_scheduler_rejects_nonstr_modes(mode):
+    import scheduler
+    with pytest.raises(ValueError,match='режим'):
+        scheduler.validate([{'name':'a','domain':'example.com',mode:{}}],d)
+
+
+@pytest.mark.parametrize('parallel',[False,True])
+def test_scheduler_runtime_plan_isolated_from_callback(parallel):
+    import scheduler,parallel_schedule
+    run=parallel_schedule.run if parallel else scheduler.run
+    jobs=[{'name':'a','interval':30,'ports':[443]}]
+    def execute(job):
+        job['name']='changed';job['ports'].append(80);job['interval']=0
+        return 'ok'
+    result=run(jobs,execute)
+    assert result['Cycles']=={'a':1} and jobs==[{'name':'a','interval':30,'ports':[443]}]
+
+
+@pytest.mark.parametrize('parallel',[False,True])
+def test_scheduler_runtime_rejects_implicit_probe_consent(parallel):
+    import scheduler,parallel_schedule
+    run=parallel_schedule.run if parallel else scheduler.run
+    with pytest.raises(ValueError,match='notify'):
+        run([{'name':'a','interval':30,'notify':'false'}],lambda _:pytest.fail('invalid job executed'))
+
+
+def test_scheduled_probes_validate_direct_call():
+    import scheduled_probes
+    with pytest.raises(ValueError,match='ports'):
+        scheduled_probes.measure(config(),d,{'ports':[0]},[])
+
+
+def test_schedule_load_cancel_before_file_access(tmp_path):
+    import scheduler,threading
+    from cancellation import scope,Cancelled
+    stop=threading.Event();stop.set()
+    with scope(stop),pytest.raises(Cancelled):scheduler.load(tmp_path/'missing',d)
+
+
+def test_scheduled_persistence_explicit_stop_reaches_transaction(tmp_path,monkeypatch):
+    import threading,incidents,scheduled_delivery
+    from cancellation import Cancelled
+    from observability import Store
+    stop=threading.Event();store=Store(tmp_path/'db');original=incidents.insert
+    def interrupted(*args):
+        original(*args);stop.set()
+    monkeypatch.setattr(incidents,'insert',interrupted)
+    with pytest.raises(Cancelled):
+        scheduled_delivery.persist(store,config(),{'name':'task','domain':'example.com'},report(),stop=stop)
+    assert not store.list()

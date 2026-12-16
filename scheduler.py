@@ -6,6 +6,8 @@ from pathlib import Path
 
 
 def load(path,engine):
+    from cancellation import checkpoint
+    checkpoint()
     from tools_cli import domains
     path=Path(path)
     if path.stat().st_size>100_000:raise ValueError('Слишком большой файл задач')
@@ -27,7 +29,7 @@ def validate(data,engine):
         domain=domains([job['domain']],engine)
         if len(domain)!=1:raise ValueError('Один домен на задачу')
         group=job.get('group','Global'); kind=job.get('type','A'); transport=job.get('transport','Auto')
-        if group not in engine.GROUPS or kind not in engine.TYPES or transport not in engine.TRANSPORTS:raise ValueError('Недопустимый режим задачи')
+        if not all(isinstance(v,str) for v in (group,kind,transport)) or group not in engine.GROUPS or kind not in engine.TYPES or transport not in engine.TRANSPORTS:raise ValueError('Недопустимый режим задачи')
         from scheduled_probes import validate as validate_probes
         jobs.append(dict(name=name,domain=domain[0],interval=interval,group=group,type=kind,transport=transport,**validate_probes(job)));seen.add(name)
     return jobs
@@ -51,19 +53,21 @@ def validate_runtime_jobs(jobs):
     from observability import NAME
     if not isinstance(jobs,(list,tuple)) or not 1<=len(jobs)<=20:
         raise ValueError('Нужно 1–20 задач')
-    names=set()
+    from scheduled_probes import validate as validate_probes
+    names=set();plan=[]
     for job in jobs:
         if not isinstance(job,dict):raise ValueError('Некорректная задача')
         name=job.get('name');interval=job.get('interval')
         if not isinstance(name,str) or not NAME.fullmatch(name) or name in names or type(interval) is not int or not 30<=interval<=86400:
             raise ValueError('Уникальное имя и интервал 30–86400 секунд')
-        names.add(name)
+        plan.append({**job,**validate_probes(job)});names.add(name)
+    return plan
 
 
 def run(jobs,execute,cycles=1,stop=None,clock=time.monotonic,emit=lambda event:None):
     """Фиксированная задержка после окончания; нет параллельных циклов и догоняющих всплесков."""
     if type(cycles) is not int or not 0<=cycles<=10000:raise ValueError('Циклы: 0–10000')
-    validate_runtime_jobs(jobs)
+    jobs=validate_runtime_jobs(jobs)
     from cancellation import current,scope,checkpoint
     stop=stop if stop is not None else current.get()
     if stop is None:stop=threading.Event()
@@ -77,7 +81,7 @@ def run(jobs,execute,cycles=1,stop=None,clock=time.monotonic,emit=lambda event:N
         try:
             with scope(stop):
                 checkpoint()
-                result=execute(job)
+                result=execute({**job,**({'ports':list(job['ports'])} if 'ports' in job else {})})
         except Exception as exc:
             import cancellation
             if isinstance(exc,cancellation.Cancelled):stop.set();break
@@ -109,7 +113,9 @@ def execute_dns(cfg,engine,job,store,stop=None):
         raise cancellation.Cancelled()
     from scheduled_delivery import persist
     ident,delivery=persist(store,cfg,job,report,stop)
-    store.prune(cfg['RetentionDays'])
+    from cancellation import current as current_stop
+    active_stop=stop if stop is not None else current_stop.get()
+    if active_stop is None or not active_stop.is_set():store.prune(cfg['RetentionDays'])
     return {'ID':ident,'Successful':result['Successful'],'Queries':len(rows),'Delivery':delivery}
 
 

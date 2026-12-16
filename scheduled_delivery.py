@@ -34,7 +34,8 @@ def persist(store,cfg,job,report,stop=None):
         try:telegram_notice=telegram_queue.event(current,report,comparison)
         except ValueError:status['Telegram']='CONFIG_ERROR'
     checkpoint()
-    ident=store.put(report,cfg['AgentName'],job['name'],collector=cfg['CollectorURL'] if allow_collector else None,notification=notification,telegram_notice=telegram_notice)
+    with scope(stop):
+        ident=store.put(report,cfg['AgentName'],job['name'],collector=cfg['CollectorURL'] if allow_collector else None,notification=notification,telegram_notice=telegram_notice)
     def attempt(key,fn):
         if stop is not None and stop.is_set():return
         try:
