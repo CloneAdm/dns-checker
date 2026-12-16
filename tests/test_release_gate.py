@@ -164,3 +164,39 @@ def test_release_gate_calls_critical_policy(monkeypatch,tmp_path):
 @pytest.mark.parametrize('digits',['1','12','1234','12345'])
 def test_release_gate_fractional_timestamp_compatible(digits):
     assert gate.utc_time('2026-01-01T00:00:00.'+digits+'Z')=='2026-01-01T00:00:00.'+digits.ljust(6,'0')+'+00:00'
+
+
+def schema2(data):
+    data.update(schema=2,repository='owner/dns-checker',run_attempt=1,
+                portable_jobs={name:100+i for i,name in enumerate(sorted(gate.PORTABLE_NAMES))})
+    return data
+
+
+def test_release_gate_schema2_preserves_portable_jobs(tmp_path,monkeypatch):
+    path,data=fixture(tmp_path);schema2(data)
+    monkeypatch.setattr(gate,'verify',lambda p,platform:{'platform':platform})
+    result=gate.audit(path,COMMIT,write(path,data),VERSION,expected_repo='owner/dns-checker')
+    assert result['EvidenceSchema']==2 and result['RunAttempt']==1 and result['PortableEvidence']=='INCLUDED'
+    assert result['PortableJobIDs']==data['portable_jobs']
+
+
+@pytest.mark.parametrize('mutation',['repo','attempt','missing','duplicate','cross_job','extra'])
+def test_release_gate_schema2_preflight(tmp_path,monkeypatch,mutation):
+    path,data=fixture(tmp_path);schema2(data)
+    ids=data['portable_jobs'];keys=list(ids)
+    if mutation=='repo':data['repository']='other/repo'
+    elif mutation=='attempt':data['run_attempt']=True
+    elif mutation=='missing':ids.pop(keys[0])
+    elif mutation=='duplicate':ids[keys[0]]=ids[keys[1]]
+    elif mutation=='cross_job':ids[keys[0]]=data['jobs'][0]['job_id']
+    elif mutation=='extra':ids['unexpected']=999
+    monkeypatch.setattr(gate,'verify',lambda *args:pytest.fail('bad schema 2 reached reports'))
+    with pytest.raises(ValueError):gate.audit(path,COMMIT,write(path,data),VERSION,expected_repo='owner/dns-checker')
+
+
+def test_release_gate_legacy_does_not_claim_portable_evidence(tmp_path,monkeypatch):
+    path,data=fixture(tmp_path)
+    monkeypatch.setattr(gate,'verify',lambda p,platform:{'platform':platform})
+    result=gate.audit(path,COMMIT,write(path,data),VERSION)
+    assert result['PortableEvidence']=='NOT_INCLUDED' and result['Repository'] is None
+    with pytest.raises(ValueError,match='Репозиторий'):gate.audit(path,COMMIT,write(path,data),VERSION,expected_repo='owner/dns-checker')

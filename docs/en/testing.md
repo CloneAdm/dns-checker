@@ -1,4 +1,6 @@
-# Isolated testing and CI (42.6.0)
+# Isolated testing and CI (42.7.0)
+
+Candidate 42.7.0: Evidence manifest schema 2 persists repository, attempt and three portable job IDs; validates uniqueness across all jobs and expected repository. Legacy evidence explicitly lacks portable data. Eight regression cases. Minimum 918 tests; native CI and manual Windows verification pending.
 
 Candidate 42.6.0: Build release evidence from GitHub REST exports: repository, branch, commit and attempt consistency, six test and three portable jobs, JUnit hashes, revalidation before atomic publication. Twelve regression cases. Minimum 910 tests; native CI and manual Windows verification pending.
 

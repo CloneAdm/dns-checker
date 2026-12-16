@@ -27,10 +27,11 @@ def saved(tmp_path,run,jobs,manual):
 
 def test_evidence_assemble_hashes_reports_and_portable_jobs(tmp_path,monkeypatch):
     run,jobs,manual=inputs(tmp_path)
-    def verify(path,commit,pin,version):
+    def verify(path,commit,pin,version,*,expected_repo):
         raw=path.read_bytes();data=json.loads(raw)
         assert hashlib.sha256(raw).hexdigest()==pin
-        assert len(data['jobs'])==6
+        assert len(data['jobs'])==6 and data['schema']==2 and data['repository']==expected_repo==REPO
+        assert set(data['portable_jobs'])==evidence.PORTABLE_NAMES
         for row in data['jobs']:
             report=tmp_path/f"junit-{row['os']}-{row['python']}.xml"
             assert hashlib.sha256(report.read_bytes()).hexdigest()==row['report_sha256']

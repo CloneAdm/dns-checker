@@ -1,4 +1,6 @@
-# Тестирование 42.6.0: изолированная среда
+# Тестирование 42.7.0: изолированная среда
+
+Кандидат 42.7.0: Манифест приёмки schema 2 сохраняет репозиторий, номер попытки и три portable job ID; проверяет уникальность всех идентификаторов и ожидаемый репозиторий. Старый формат явно маркируется без portable-свидетельств. Восемь регрессий. Минимум 918 тестов; CI и ручная проверка Windows требуют подтверждения.
 
 Кандидат 42.6.0: Сборщик пакета приёмки из экспортов GitHub REST: сверка репозитория, ветки, коммита и единой попытки, все шесть тестовых и три portable-задания, хеши JUnit, повторная приёмка перед атомарным сохранением. 12 регрессий. Минимум 910 тестов; CI и ручная проверка Windows требуют подтверждения.
 
@@ -264,7 +266,7 @@ Docker строит отдельный Linux-образ из снимка фай
 ```powershell
 $img = docker inspect dns-checker-ci-runner-1 --format '{{.Image}}'
 $base = docker image inspect $img --format '{{index .RepoDigests 0}}'
-Get-Content -Raw Dockerfile.runner | docker build --build-arg "RUNNER_BASE=$base" -t dns-checker-runner:42.6.0 -
+Get-Content -Raw Dockerfile.runner | docker build --build-arg "RUNNER_BASE=$base" -t dns-checker-runner:42.7.0 -
 ```
 
 Если контейнер уже удалён, возьмите digest сохранённого исходного образа через `docker image ls --digests`. Если digest отсутствует, укажите проверенный version tag вручную. Образ не содержит кода, конфигурации или токенов проектов. После безопасной перерегистрации, из папки существующего Compose с его фактическим именем файла (здесь `compose.yaml` — пример), используйте `compose.runner.override.yaml` из DNS Checker:

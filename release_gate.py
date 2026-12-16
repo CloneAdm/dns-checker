@@ -23,6 +23,8 @@ ROOT=Path(__file__).resolve().parent
 PLATFORMS={'ubuntu-latest':'linux','windows-latest':'win32','macos-latest':'darwin'}
 MATRIX={(os,python) for os in PLATFORMS for python in ('3.10','3.13')}
 MANUAL_CHECKS={'launch','navigation','resize','exit','plain_fallback'}
+PORTABLE_NAMES={f'portable / portable ({os})' for os in PLATFORMS}
+BASE_FIELDS={'schema','version','commit','run_id','workflow_conclusion','jobs','manual_windows'}
 
 
 def digest(value,size=64):
@@ -48,7 +50,7 @@ def utc_time(value):
     return stamp.astimezone(dt.timezone.utc).isoformat()
 
 
-def audit(manifest,expected_commit,expected_hash,expected_version,*,now=None):
+def audit(manifest,expected_commit,expected_hash,expected_version,*,now=None,expected_repo=None):
     checkpoint()
     expected_commit=digest(expected_commit,40);expected_hash=digest(expected_hash)
     version_tuple(expected_version)
@@ -57,15 +59,31 @@ def audit(manifest,expected_commit,expected_hash,expected_version,*,now=None):
     observed=hashlib.sha256(raw).hexdigest()
     if not hmac.compare_digest(observed,expected_hash):raise ValueError('SHA256 манифеста не совпадает')
     data=loads(raw.decode('utf-8-sig'))
-    if not isinstance(data,dict) or set(data)!={'schema','version','commit','run_id','workflow_conclusion','jobs','manual_windows'} or type(data.get('schema')) is not int or data['schema']!=1:
+    if not isinstance(data,dict) or type(data.get('schema')) is not int or data['schema'] not in (1,2):
         raise ValueError('Некорректная схема свидетельств')
+    schema=data['schema']
+    if set(data)!=(BASE_FIELDS if schema==1 else BASE_FIELDS|{'repository','run_attempt','portable_jobs'}):
+        raise ValueError('Некорректная схема свидетельств')
+    repository=attempt=None;portable={}
+    if schema==2:
+        repository=data['repository']
+        if not isinstance(repository,str) or not re.fullmatch(r'[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}',repository):
+            raise ValueError('Некорректный репозиторий')
+        attempt=positive_id(data['run_attempt'])
+        portable=data['portable_jobs']
+        if not isinstance(portable,dict) or set(portable)!=PORTABLE_NAMES:
+            raise ValueError('Требуются три portable-задания')
+        for ident in portable.values():positive_id(ident)
+        if len(set(portable.values()))!=len(portable):raise ValueError('Повтор portable-задания')
+    if expected_repo is not None and repository!=expected_repo:
+        raise ValueError('Репозиторий свидетельств не совпадает')
     if data['version']!=expected_version or data['commit']!=expected_commit:
         raise ValueError('Версия или коммит свидетельств не совпадают')
     run=positive_id(data['run_id'])
     if data['workflow_conclusion']!='success':raise ValueError('Workflow не завершился успешно')
     jobs=data['jobs']
     if not isinstance(jobs,list) or len(jobs)!=6:raise ValueError('Требуется полная матрица из шести заданий')
-    planned=[];pairs=set();ids=set()
+    planned=[];pairs=set();ids=set(portable.values())
     for row in jobs:
         checkpoint()
         if not isinstance(row,dict) or set(row)!={'os','python','job_id','conclusion','report_sha256'}:
@@ -103,15 +121,17 @@ def audit(manifest,expected_commit,expected_hash,expected_version,*,now=None):
             results.append({'OS':pair[0],'Python':pair[1],'JobID':ident,'ReportSHA256':expected,**result})
     checkpoint()
     return {'Status':'EVIDENCE_CONSISTENT','Version':expected_version,'Commit':expected_commit,'RunID':run,'ManifestSHA256':observed,
-            'Jobs':results,'TotalJUnitBytes':total_bytes,'ManualWindowsUTC':checked,
+            'Jobs':results,'TotalJUnitBytes':total_bytes,'ManualWindowsUTC':checked,'EvidenceSchema':schema,
+            'Repository':repository,'RunAttempt':attempt,'PortableJobIDs':portable,'PortableEvidence':'INCLUDED' if schema==2 else 'NOT_INCLUDED',
             'Note':'Проверена согласованность локальных свидетельств. Подлинность CI, доверие к SHA256 и реальность ручной проверки подтверждаются отдельно; теги не создаются.'}
 
 
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('manifest',type=Path);p.add_argument('--commit',required=True);p.add_argument('--sha256',required=True)
+    p.add_argument('--repo',help='Require schema 2 and this repository')
     a=p.parse_args()
-    try:print(json.dumps(audit(a.manifest,a.commit,a.sha256,project_version(ROOT)),ensure_ascii=False,indent=2))
+    try:print(json.dumps(audit(a.manifest,a.commit,a.sha256,project_version(ROOT),expected_repo=a.repo),ensure_ascii=False,indent=2))
     except (OSError,ValueError,RuntimeError,ET.ParseError) as exc:p.exit(1,str(exc)+'\n')
 
 

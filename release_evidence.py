@@ -8,12 +8,11 @@ import xml.etree.ElementTree as ET
 
 from cancellation import checkpoint
 from release_build import ROOT,ensure_new,project_version,publish_file,temporary_output,version_tuple
-from release_gate import MATRIX,PLATFORMS,audit,digest,positive_id
+from release_gate import MATRIX,PORTABLE_NAMES,audit,digest,positive_id
 from release_verify import read_bounded_file
 from strict_json import loads
 
 TEST_NAMES={f'tests ({os}, {python})':(os,python) for os,python in MATRIX}
-PORTABLE_NAMES={f'portable / portable ({os})' for os in PLATFORMS}
 EXPECTED_NAMES=set(TEST_NAMES)|PORTABLE_NAMES
 
 
@@ -57,13 +56,14 @@ def assemble(run_file,jobs_file,manual_file,target,repo,commit,version):
         checkpoint()
         report=read_bounded_file(target.parent/f'junit-{os}-{python}.xml',16_000_000)
         rows.append({'os':os,'python':python,'job_id':by_name[name],'conclusion':'success','report_sha256':hashlib.sha256(report).hexdigest()})
-    data={'schema':1,'version':version,'commit':commit,'run_id':run_id,'workflow_conclusion':'success','jobs':rows,'manual_windows':manual}
+    data={'schema':2,'version':version,'commit':commit,'run_id':run_id,'workflow_conclusion':'success','jobs':rows,'manual_windows':manual,
+          'repository':repo,'run_attempt':run['run_attempt'],'portable_jobs':{name:by_name[name] for name in sorted(PORTABLE_NAMES)}}
     raw=(json.dumps(data,ensure_ascii=False,indent=2,sort_keys=True)+'\n').encode('utf-8')
     pin=hashlib.sha256(raw).hexdigest()
     temp=temporary_output(target)
     try:
         temp.write_bytes(raw)
-        result=audit(temp,commit,pin,version)
+        result=audit(temp,commit,pin,version,expected_repo=repo)
         publish_file(temp,target)
         return {**result,'Path':str(target),'Repository':repo,'RunAttempt':run['run_attempt'],'PortableJobIDs':{name:by_name[name] for name in sorted(PORTABLE_NAMES)},
                 'Note':'Локальная согласованность экспортированных данных; доверие к GitHub и реальность ручной проверки подтверждаются отдельно.'}
