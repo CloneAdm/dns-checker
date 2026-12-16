@@ -1,4 +1,8 @@
-# Isolated testing and CI (42.5.0)
+# Isolated testing and CI (42.6.0)
+
+Candidate 42.6.0: Build release evidence from GitHub REST exports: repository, branch, commit and attempt consistency, six test and three portable jobs, JUnit hashes, revalidation before atomic publication. Twelve regression cases. Minimum 910 tests; native CI and manual Windows verification pending.
+
+Export the workflow run and complete jobs list from GitHub REST (per_page=100), place six extracted JUnit files in the output directory, and complete manual.json after real manual testing. Run `python release_evidence.py --run run.json --jobs jobs.json --manual manual.json --output <directory>/manifest.json --repo CloneAdm/dns-checker --commit <sha>`. A single complete successful attempt is required; exports alone do not authenticate evidence.
 
 Candidate 42.5.0: Offline evidence enforces named critical tests, Linux-specific coverage, workflow-policy drift checks and Python 3.10-compatible fractional timestamps. Nine regression cases. Minimum 898 tests; native CI and manual Windows verification pending.
 

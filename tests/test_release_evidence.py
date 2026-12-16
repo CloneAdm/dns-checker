@@ -1,0 +1,69 @@
+import datetime as dt
+import hashlib
+import json
+import pytest
+import release_evidence as evidence
+from release_gate import MANUAL_CHECKS
+
+REPO='owner/dns-checker';COMMIT='a'*40;VERSION='42.6.0'
+
+
+def inputs(tmp_path):
+    run={'id':123,'run_attempt':1,'repository':{'full_name':REPO},'head_sha':COMMIT,'head_branch':'release/'+VERSION,
+         'path':'.github/workflows/ci.yml','status':'completed','conclusion':'success'}
+    rows=[{'id':i,'name':name,'head_sha':COMMIT,'run_id':123,'run_attempt':1,'status':'completed','conclusion':'success'} for i,name in enumerate(sorted(evidence.EXPECTED_NAMES),1)]
+    jobs={'total_count':len(rows),'jobs':rows}
+    manual={'commit':COMMIT,'version':VERSION,'checked_utc':dt.datetime.now(dt.timezone.utc).isoformat(),'checks':{k:True for k in MANUAL_CHECKS}}
+    for os,python in evidence.TEST_NAMES.values():
+        (tmp_path/f'junit-{os}-{python}.xml').write_text('<testsuite><testcase name="sample"/></testsuite>')
+    return run,jobs,manual
+
+
+def saved(tmp_path,run,jobs,manual):
+    paths=[tmp_path/(name+'.json') for name in ('run','jobs','manual')]
+    for p,value in zip(paths,(run,jobs,manual)):p.write_text(json.dumps(value))
+    return paths
+
+
+def test_evidence_assemble_hashes_reports_and_portable_jobs(tmp_path,monkeypatch):
+    run,jobs,manual=inputs(tmp_path)
+    def verify(path,commit,pin,version):
+        raw=path.read_bytes();data=json.loads(raw)
+        assert hashlib.sha256(raw).hexdigest()==pin
+        assert len(data['jobs'])==6
+        for row in data['jobs']:
+            report=tmp_path/f"junit-{row['os']}-{row['python']}.xml"
+            assert hashlib.sha256(report.read_bytes()).hexdigest()==row['report_sha256']
+        return {'Status':'EVIDENCE_CONSISTENT'}
+    monkeypatch.setattr(evidence,'audit',verify)
+    result=evidence.assemble(*saved(tmp_path,run,jobs,manual),tmp_path/'manifest.json',REPO,COMMIT,VERSION)
+    assert len(result['PortableJobIDs'])==3 and result['RunAttempt']==1
+    assert (tmp_path/'manifest.json').is_file()
+
+
+@pytest.mark.parametrize('mutation',['repo','commit','branch','path','workflow','count','duplicate','attempt','portable'])
+def test_evidence_rejects_mixed_or_failed_ci_metadata(tmp_path,mutation):
+    run,jobs,_=inputs(tmp_path)
+    if mutation=='repo':run['repository']['full_name']='other/repo'
+    elif mutation=='commit':run['head_sha']='b'*40
+    elif mutation=='branch':run['head_branch']='feature'
+    elif mutation=='path':run['path']='other.yml'
+    elif mutation=='workflow':run['conclusion']='cancelled'
+    elif mutation=='count':jobs['total_count']+=1
+    elif mutation=='duplicate':jobs['jobs'][1]=dict(jobs['jobs'][0])
+    elif mutation=='attempt':jobs['jobs'][0]['run_attempt']=2
+    elif mutation=='portable':next(x for x in jobs['jobs'] if x['name'] in evidence.PORTABLE_NAMES)['conclusion']='failure'
+    with pytest.raises(ValueError):evidence.metadata(run,jobs,REPO,COMMIT,VERSION)
+
+
+def test_evidence_real_audit_failure_leaves_no_manifest(tmp_path):
+    run,jobs,manual=inputs(tmp_path)
+    with pytest.raises(ValueError,match='Недостаточно'):
+        evidence.assemble(*saved(tmp_path,run,jobs,manual),tmp_path/'manifest.json',REPO,COMMIT,VERSION)
+    assert not (tmp_path/'manifest.json').exists() and not list(tmp_path.glob('.release-*'))
+
+
+def test_evidence_no_overwrite(tmp_path):
+    target=tmp_path/'manifest.json';target.write_text('keep')
+    with pytest.raises(FileExistsError):evidence.assemble(None,None,None,target,REPO,COMMIT,VERSION)
+    assert target.read_text()=='keep'
