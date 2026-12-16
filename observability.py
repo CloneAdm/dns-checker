@@ -140,11 +140,11 @@ class Store:
         if not isinstance(received,str) or len(received)>64 or not isinstance(ident,str):raise ValueError('Некорректный курсор истории')
         try:
             stamp=dt.datetime.fromisoformat(received)
-            if stamp.utcoffset()!=dt.timedelta(0) or str(uuid.UUID(ident))!=ident:raise ValueError('Некорректный курсор истории')
+            if stamp.utcoffset()!=dt.timedelta(0) or stamp.isoformat()!=received or str(uuid.UUID(ident))!=ident:raise ValueError('Некорректный курсор истории')
         except (ValueError,TypeError,OverflowError) as exc:raise ValueError('Некорректный курсор истории') from exc
         return received,ident
 
-    def history_page(self,limit=100,agent=None,profile=None,domain=None,before_received=None,before_id=None):
+    def history_page(self,limit=100,agent=None,profile=None,domain=None,before_received=None,before_id=None,*,strict_filters=True):
         """Ключевая пагинация без OFFSET; не держит транзакцию между страницами."""
         from cancellation import checkpoint
         checkpoint()
@@ -153,7 +153,8 @@ class Store:
         where=[];params=[]
         for key,val in (('agent',agent),('profile',profile),('domain',domain)):
             if val is None:continue
-            if not isinstance(val,str) or not val or len(val)>(253 if key=='domain' else 64) or any(not c.isprintable() or c.isspace() for c in val) or key!='domain' and not NAME.fullmatch(val):raise ValueError('Некорректный фильтр истории')
+            if not isinstance(val,str) or not val or len(val)>(253 if key=='domain' else 64) or any(not c.isprintable() for c in val):raise ValueError('Некорректный фильтр истории')
+            if strict_filters and (any(c.isspace() for c in val) or key!='domain' and not NAME.fullmatch(val)):raise ValueError('Некорректный фильтр истории')
             where.append(key+'=?');params.append(val)
         if before_id is not None:
             received,ident=self.history_cursor(before_received,before_id)

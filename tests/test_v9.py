@@ -178,3 +178,36 @@ def test_watch_wait_is_interruptible(monkeypatch):
     with scope(Stop()):
         assert d.run(c,d.select_resolvers(c))==130
     assert calls==[1]
+
+@pytest.mark.parametrize('field',['agent','profile','domain'])
+def test_dashboard_literal_filter_and_strict_history_api(tmp_path,field):
+    from fastapi.testclient import TestClient
+    from web_dashboard import create_app
+    value='bad"><script>alert(1)</script>'
+    with TestClient(create_app(tmp_path/'db')) as c:
+        page=c.get('/',params={field:value,'refresh':15})
+        assert page.status_code==200 and value not in page.text and '%3Cscript%3E' in page.text
+        if field!='domain':assert c.get('/api/v1/history',params={field:value}).status_code==400
+
+
+@pytest.mark.parametrize('stamp',['2026-01-01T00:00:00Z','2026-01-01 00:00:00+00:00','2026-01-01T03:00:00+03:00'])
+def test_history_cursor_rejects_noncanonical_time(stamp):
+    from observability import Store
+    with pytest.raises(ValueError,match='курсор'):Store.history_cursor(stamp,'00000000-0000-4000-8000-000000000001')
+
+
+def test_history_cursor_excludes_newer_insertions(tmp_path):
+    from observability import Store
+    from test_v6 import report
+    store=Store(tmp_path/'db');a=store.put(report());b=store.put(report())
+    first=store.history_page(1);c=store.put(report())
+    second=store.history_page(1,**first['NextCursor'])
+    assert first['Rows'][0]['id']==b and second['Rows'][0]['id']==a and c!=a and not second['HasMore']
+
+
+@pytest.mark.parametrize('field,value',[('agent','x'*65),('profile','bad\nname')])
+def test_dashboard_still_rejects_unbounded_or_control_filters(tmp_path,field,value):
+    from fastapi.testclient import TestClient
+    from web_dashboard import create_app
+    with TestClient(create_app(tmp_path/'db')) as c:
+        assert c.get('/',params={field:value}).status_code==400

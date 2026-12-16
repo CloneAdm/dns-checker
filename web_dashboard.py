@@ -35,7 +35,7 @@ def create_app(database, read_token=None, agent_tokens=None, schedule_file=None,
     @app.get('/',response_class=HTMLResponse)
     def index(request:Request,agent:str='',profile:str='',domain:str='',refresh:int=0,before_received:str|None=None,before_id:str|None=None):
         authorize(request);esc=lambda v:html.escape(str(v),quote=True)
-        try:page=store.history_page(100,agent or None,profile or None,domain or None,before_received,before_id)
+        try:page=store.history_page(100,agent or None,profile or None,domain or None,before_received,before_id,strict_filters=False)
         except ValueError as exc:raise HTTPException(400,str(exc))
         rows=page['Rows']
         def usable(row):

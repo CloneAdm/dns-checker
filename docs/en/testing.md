@@ -1,4 +1,6 @@
-# Isolated testing and CI (40.0.0)
+# Isolated testing and CI (40.1.0)
+
+Candidate 40.1.0: Fix CI-detected dashboard filter regression: bounded escaped literal search preserves compatibility, strict API remains; canonical cursors and stable pages under new inserts; nine regressions. Minimum 675 tests; native CI and manual Windows verification pending.
 
 Candidate 40.0.0: Cross-platform network inventory: gateway family and output limits, partial interface failures, DNS normalization, validated routing tables and dedicated route metric changes; ten regressions. Minimum 666 tests; native CI and manual Windows verification pending.
 
