@@ -1,4 +1,8 @@
-# Isolated testing and CI (40.8.0)
+# Isolated testing and CI (40.9.0)
+
+Candidate 40.9.0: Local public source ZIP builder: manifest-only source snapshot and uv.lock, canonical member ordering and metadata, version and integrity validation, atomic no-overwrite publication and failure cleanup. Ten regression cases. Minimum 750 tests; native CI and manual Windows verification pending.
+
+Build a local ZIP candidate with `python release_build.py --output-dir <existing-directory>`. No tag is created and CI is not certified. Byte reproducibility requires identical source bytes and zlib.
 
 Candidate 40.8.0: Exact ZIP member validation: bounded streaming DEFLATE, mandatory end-of-stream, no trailing or truncated compressed data, actual output size and CRC, cooperative cancellation without whole-member allocation. Ten regression cases. Minimum 740 tests; native CI and manual Windows verification pending.
 
