@@ -43,8 +43,16 @@ def assessment(summary, queries, unique, ports, interception, cfg):
     definitive=sum(counts.get(k,0) for k in ('OK','NXDOMAIN','NO_RECORDS'))
     add('GOOD' if ok==total and total else 'WARN' if ok else 'FAIL' if definitive else 'INCONCLUSIVE','DNS availability',f'{ok}/{total} положительных ответов; {definitive} определённых ответов', 'Проверьте ошибки и типы записей: NXDOMAIN/NO_RECORDS могут быть ожидаемыми.' if ok<total else '')
     agreement=answer_groups.analyze(queries)
-    divergent=agreement['DivergentTypes']
-    add('WARN' if divergent else 'GOOD' if agreement['ComparedTypes'] else 'INCONCLUSIVE','DNS agreement', 'Разные наборы ответов: '+', '.join(divergent) if divergent else 'Расхождений определённых ответов не обнаружено' if agreement['ComparedTypes'] else 'Недостаточно независимых резолверов для сравнения', 'Сравните TTL, NS и защищённые транспорты. CDN и кеш могут отличаться.' if divergent else '')
+    divergent=agreement['CrossResolverDivergentTypes']
+    observed_variants=agreement['DivergentTypes']
+    if divergent:
+        add('WARN','DNS agreement','Разные наборы ответов независимых резолверов: '+', '.join(divergent),'Сравните TTL, NS и защищённые транспорты. CDN и кеш могут отличаться.')
+    elif observed_variants:
+        add('INCONCLUSIVE','DNS agreement','Наблюдаются варианты ответов без подтверждённого расхождения независимых резолверов в одном транспорте','Сравните одинаковый транспорт и повторите запросы.')
+    elif agreement['ComparedTypes'] and not agreement['Unknown'] and not agreement['InvalidRows'] and not any(c['AmbiguousResolvers'] for c in agreement['RequestedCohorts']):
+        add('GOOD','DNS agreement','Расхождений в сопоставимых определённых ответах не обнаружено')
+    else:
+        add('INCONCLUSIVE','DNS agreement','Недостаточно полных данных независимых резолверов для сравнения')
     if not cfg['Interception']: add('INFO','Interception signals','Не проверялось')
     if not cfg['Authoritative']: add('INFO','Authoritative DNS','Не проверялось')
     if cfg['NoPing']: add('INFO','ICMP','Отключено')

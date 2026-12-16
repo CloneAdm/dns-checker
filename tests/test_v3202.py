@@ -318,3 +318,23 @@ def test_snapshot_direct_copy_cancellation_before_open(tmp_path):
 def test_snapshot_manifest_directory_is_refused(tmp_path):
     root=tmp_path/'source';root.mkdir();(root/'test-source-files.txt').mkdir()
     with pytest.raises(ValueError,match='regular single-link'):launcher.snapshot(root,tmp_path/'target')
+
+
+def test_snapshot_windows_ctime_api_disagreement():
+    from types import SimpleNamespace
+    import stat
+    fields=dict(st_mode=stat.S_IFREG,st_nlink=1,st_dev=1,st_ino=2,st_size=3,st_mtime_ns=4)
+    a=SimpleNamespace(**fields,st_ctime_ns=5)
+    b=SimpleNamespace(**fields,st_ctime_ns=6)
+    assert launcher.source_signature(a,windows=True)==launcher.source_signature(b,windows=True)
+    assert launcher.source_signature(a,windows=False)!=launcher.source_signature(b,windows=False)
+
+
+def test_snapshot_windows_still_detects_mtime_and_identity_changes():
+    from types import SimpleNamespace
+    import stat
+    fields=dict(st_mode=stat.S_IFREG,st_nlink=1,st_dev=1,st_ino=2,st_size=3,st_mtime_ns=4,st_ctime_ns=5)
+    baseline=launcher.source_signature(SimpleNamespace(**fields),windows=True)
+    for field in ('st_dev','st_ino','st_size','st_mtime_ns'):
+        changed=dict(fields);changed[field]+=1
+        assert baseline!=launcher.source_signature(SimpleNamespace(**changed),windows=True)

@@ -1,4 +1,6 @@
-# Isolated testing and CI (43.2.0)
+# Isolated testing and CI (43.3.0)
+
+Candidate 43.3.0: Repair observed CI failures: Windows/Python 3.13-compatible snapshot signatures, independent DNS agreement evidence, incomplete observations and six regression tests. Minimum 961 tests; native CI and manual Windows verification pending.
 
 Candidate 43.2.0: Collection resource preflight: bounded iterable consumption, regular file and aggregate physical byte budget before decompression, verified size comparison and changed archive rejection. Seven regression cases. Minimum 955 tests; native CI and manual Windows verification pending.
 

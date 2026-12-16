@@ -42,5 +42,30 @@ class ConsoleTests(unittest.TestCase):
         self.assertEqual(levels['DNS availability'],'INCONCLUSIVE'); self.assertEqual(levels['Interception signals'],'INCONCLUSIVE'); self.assertEqual(levels['ICMP'],'INFO')
     def test_assessment_divergent_ips(self):
         cfg,_,_=config('--no-ping'); summary=dict(StatusCounts={'OK':2},Queries=2,Successful=2,HistoryCompared=0,HistoryChanges=0,MonitorEvents=0)
-        rows=ui.assessment(summary,[dict(Type='A',Status='OK',Records={'192.0.2.1':60}),dict(Type='A',Status='OK',Records={'192.0.2.2':60})],[],[],{},cfg)
+        rows=ui.assessment(summary,[dict(DNS='192.0.2.53',Transport='UDP',Type='A',Status='OK',Records={'192.0.2.1':60}),dict(DNS='192.0.2.54',Transport='UDP',Type='A',Status='OK',Records={'192.0.2.2':60})],[],[],{},cfg)
         self.assertEqual(next(r['Level'] for r in rows if r['Check']=='DNS agreement'),'WARN')
+
+    def test_assessment_missing_resolver_is_inconclusive(self):
+        cfg,_,_=config('--no-ping'); summary=dict(StatusCounts={'OK':2},Queries=2,Successful=2,HistoryCompared=0,HistoryChanges=0,MonitorEvents=0)
+        queries=[dict(Type='A',Status='OK',Records={ip:60}) for ip in ('192.0.2.1','192.0.2.2')]
+        rows=ui.assessment(summary,queries,[],[],{},cfg)
+        self.assertEqual(next(r['Level'] for r in rows if r['Check']=='DNS agreement'),'INCONCLUSIVE')
+
+    def test_assessment_same_resolver_conflict_is_inconclusive(self):
+        cfg,_,_=config('--no-ping'); summary=dict(StatusCounts={'OK':2},Queries=2,Successful=2,HistoryCompared=0,HistoryChanges=0,MonitorEvents=0)
+        queries=[dict(DNS='192.0.2.53',Transport='UDP',Type='A',Status='OK',Records={ip:60}) for ip in ('192.0.2.1','192.0.2.2')]
+        rows=ui.assessment(summary,queries,[],[],{},cfg)
+        self.assertEqual(next(r['Level'] for r in rows if r['Check']=='DNS agreement'),'INCONCLUSIVE')
+
+    def test_assessment_matching_resolvers_with_timeout_is_inconclusive(self):
+        cfg,_,_=config('--no-ping'); summary=dict(StatusCounts={'OK':2,'TIMEOUT':1},Queries=3,Successful=2,HistoryCompared=0,HistoryChanges=0,MonitorEvents=0)
+        queries=[dict(DNS=dns,Transport='UDP',Type='A',Status='OK',Records={'192.0.2.1':60}) for dns in ('192.0.2.53','192.0.2.54')]
+        queries.append(dict(DNS='192.0.2.55',Transport='UDP',Type='A',Status='TIMEOUT',Records={}))
+        rows=ui.assessment(summary,queries,[],[],{},cfg)
+        self.assertEqual(next(r['Level'] for r in rows if r['Check']=='DNS agreement'),'INCONCLUSIVE')
+
+    def test_assessment_complete_matching_resolvers_is_good(self):
+        cfg,_,_=config('--no-ping'); summary=dict(StatusCounts={'OK':2},Queries=2,Successful=2,HistoryCompared=0,HistoryChanges=0,MonitorEvents=0)
+        queries=[dict(DNS=dns,Transport='UDP',Type='A',Status='OK',Records={'192.0.2.1':60}) for dns in ('192.0.2.53','192.0.2.54')]
+        rows=ui.assessment(summary,queries,[],[],{},cfg)
+        self.assertEqual(next(r['Level'] for r in rows if r['Check']=='DNS agreement'),'GOOD')

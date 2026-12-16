@@ -12,7 +12,7 @@ import tempfile
 import uuid
 
 ROOT=Path(__file__).resolve().parent
-IMAGE='dns-checker-test:43.2.0'
+IMAGE='dns-checker-test:43.3.0'
 MAX_SOURCE_FILE=32*1024*1024
 MAX_SOURCE_TOTAL=100*1024*1024
 
@@ -35,11 +35,15 @@ def redirected(path):
     return stat.S_ISLNK(info.st_mode) or bool(getattr(info,'st_file_attributes',0)&0x400)
 
 
-def source_signature(info):
+def source_signature(info, *, windows=None):
     if not stat.S_ISREG(info.st_mode) or info.st_nlink!=1:
         raise ValueError('Source must be a regular single-link file')
     if getattr(info,'st_file_attributes',0)&0x400:raise ValueError('Source redirected')
-    return (info.st_dev,info.st_ino,info.st_size,info.st_mtime_ns,info.st_ctime_ns)
+    # Windows stat/lstat and fstat do not always expose identical ctime
+    # semantics (notably Python 3.13). Keep stable identity, size and mtime
+    # across APIs; on POSIX also use inode change time.
+    windows=os.name=='nt' if windows is None else windows
+    return (info.st_dev,info.st_ino,info.st_size,info.st_mtime_ns,None if windows else info.st_ctime_ns)
 
 
 def copy_source(src,dst,expected):
