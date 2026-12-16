@@ -221,3 +221,9 @@ def test_incidents_do_not_alert_on_ambiguous_failed_rows():
     a=report(status='TIMEOUT')
     a['Queries'].append(a['Queries'][0].copy());a['Summary']['Queries']=2
     assert events(None,a)==[]
+
+def test_report_complexity_rejected_before_json_serialization(monkeypatch):
+    import observability
+    r=report();r['Extra']=[0]*250001
+    monkeypatch.setattr(observability.json,'dumps',lambda *a,**kw:pytest.fail('oversized structure serialized'))
+    with pytest.raises(ValueError,match='сложный'):observability.validate_report(r)

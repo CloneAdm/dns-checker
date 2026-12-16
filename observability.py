@@ -27,14 +27,17 @@ def validate_report(report):
         if type(q.get('ResolverPort',53)) is not int or not 1<=q.get('ResolverPort',53)<=65535: raise ValueError('Некорректный порт DNS')
     if 'Network' in report and not isinstance(report['Network'],dict): raise ValueError('Некорректный сетевой блок')
     # Не допускаем скрытого преобразования ключей в строки.
-    stack=[(report,0)]
+    stack=[(report,0)];nodes=0
     while stack:
-        obj,depth=stack.pop()
-        if depth>24:raise ValueError('Слишком сложный JSON')
+        obj,depth=stack.pop();nodes+=1
+        if depth>24 or nodes+len(stack)>250000:raise ValueError('Слишком сложный JSON')
         if isinstance(obj,dict):
             if any(not isinstance(k,str) for k in obj):raise ValueError('Ключи отчёта должны быть строками: недопустимый ключ JSON')
+            if nodes+len(stack)+len(obj)>250000:raise ValueError('Слишком сложный JSON')
             stack.extend((v,depth+1) for v in obj.values())
-        elif isinstance(obj,(list,tuple)):stack.extend((v,depth+1) for v in obj)
+        elif isinstance(obj,(list,tuple)):
+            if nodes+len(stack)+len(obj)>250000:raise ValueError('Слишком сложный JSON')
+            stack.extend((v,depth+1) for v in obj)
     raw=json.dumps(report,ensure_ascii=False,allow_nan=False)
     if len(raw.encode())>MAX_REPORT: raise ValueError('Отчёт слишком большой')
     # Записанный локально JSON должен читаться тем же строгим декодером истории.

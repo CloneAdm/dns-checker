@@ -1,4 +1,6 @@
-# Isolated testing and CI (34.5.12)
+# Isolated testing and CI (34.5.13)
+
+Candidate 34.5.13: Local report persistence checks structural complexity before serialization; rejects excessively wide structures. One regression. Minimum 503 tests.
 
 Candidate 34.5.12: Incidents use the same normalized DNS identities, preventing false IPv6 changes and events from ambiguous records. Two regressions. Minimum 502 tests.
 
