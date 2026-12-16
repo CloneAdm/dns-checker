@@ -110,3 +110,39 @@ def test_ci_duplicate_case_identity(tmp_path):
     with pytest.raises(ValueError,match='идентификатор'):check(p,['required'])
     p.write_text('<testsuite><testcase classname="m" name="required"/><testcase classname="m" name="other"/><testcase classname="n" name="other"/></testsuite>')
     assert check(p,['required'])==3
+
+
+@pytest.mark.parametrize('field',['resolver','record','icmp','tcp'])
+def test_collector_rejects_scoped_ipv6_wire_addresses(field):
+    from collector_validation import validate
+    from test_v6 import report
+    r=report('2001:db8::1')
+    q=r['Queries'][0];q['Type']='AAAA'
+    if field=='resolver':q['DNS']='fe80::1%eth0'
+    elif field=='record':q['Records']={'fe80::2%eth0':30}
+    elif field=='icmp':r['UniqueIPs']=[{'IP':'fe80::2%eth0'}]
+    else:r['Ports']=[{'IP':'fe80::2%eth0','Port':443}]
+    with pytest.raises(ValueError,match='IP'):validate(r)
+
+
+@pytest.mark.parametrize('counts',[{'OK':True},{'OK':2},{'TIMEOUT':1},{'OK':1,'TIMEOUT':-1},[]])
+def test_collector_rejects_inconsistent_status_counts(counts):
+    from collector_validation import validate
+    from test_v6 import report
+    r=report();r['Summary']['StatusCounts']=counts
+    with pytest.raises(ValueError,match='StatusCounts'):validate(r)
+
+
+def test_collector_accepts_legacy_or_exact_status_counts():
+    from collector_validation import validate
+    from test_v6 import report
+    r=report();assert validate(r)==r
+    r['Summary']['StatusCounts']={'OK':1,'TIMEOUT':0}
+    assert validate(r)==r
+
+
+def test_collector_rejects_empty_requested_transport():
+    from collector_validation import validate
+    from test_v6 import report
+    r=report();r['Queries'][0]['Transport']=''
+    with pytest.raises(ValueError,match='транспорт'):validate(r)

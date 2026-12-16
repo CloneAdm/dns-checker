@@ -1,4 +1,6 @@
-# Isolated testing and CI (43.6.0)
+# Isolated testing and CI (43.7.0)
+
+Candidate 43.7.0: Align collector wire IP validation with DNS analyzer, reject empty transports and inconsistent optional status counts. Eleven regression cases. Minimum 988 tests; native CI and manual Windows verification pending.
 
 Candidate 43.6.0: Export DNS uncertainty reason codes and cohort counts, prevent global SAME across conflicting transport cohorts, preserve partial coverage on confirmed differences. Four regression cases. Minimum 977 tests; native CI and manual Windows verification pending.
 
