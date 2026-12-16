@@ -117,3 +117,22 @@ def test_collector_requires_string_ip(field,row):
     from test_v6 import report
     r=report();r[field]=[row]
     with pytest.raises(ValueError,match='IP'):validate(r)
+
+def test_agent_inventory_corrupt_name_is_excluded(tmp_path):
+    from observability import Store
+    from agent_health import inventory
+    store=Store(tmp_path/'db')
+    with store.connect() as c:
+        c.execute('INSERT INTO agent_heartbeat VALUES(?,?)',('bad name','2025-01-01T00:00:00+00:00'))
+        c.execute('INSERT INTO agent_heartbeat VALUES(?,?)',('valid','2025-01-01T00:00:00+00:00'))
+    result=inventory(store)
+    assert [x['Agent'] for x in result['Agents']]==['valid']
+    assert result['InvalidSampledAgents']==1
+
+
+def test_agent_inventory_cancel_before_connect():
+    import threading
+    from cancellation import scope,Cancelled
+    from agent_health import inventory
+    stop=threading.Event();stop.set()
+    with scope(stop),pytest.raises(Cancelled):inventory(None)

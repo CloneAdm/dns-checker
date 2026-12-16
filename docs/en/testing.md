@@ -1,4 +1,6 @@
-# Isolated testing and CI (35.0.0)
+# Isolated testing and CI (35.1.0)
+
+Candidate 35.1.0: Agent inventory respects cancellation, excludes malformed agent names and reports how many sampled names were rejected. Two regressions. Minimum 491 tests.
 
 Candidate 35.0.0: Availability aggregation respects cancellation before SQL and between observations, rejecting bool and fractional periods. Two regressions. Minimum 489 tests.
 

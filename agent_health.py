@@ -21,6 +21,8 @@ def record(store,agent):
 
 
 def inventory(store,threshold=180,expected=(),now=None):
+    from cancellation import checkpoint
+    checkpoint()
     if type(threshold) is not int or not 30<=threshold<=86400:raise ValueError('Порог свежести 30–86400 секунд')
     now=now or dt.datetime.now(dt.timezone.utc)
     if now.tzinfo is None or now.utcoffset() is None:raise ValueError('Требуется время с часовым поясом')
@@ -44,14 +46,18 @@ def inventory(store,threshold=180,expected=(),now=None):
             return elapsed if elapsed>=0 else None
         except (ValueError,TypeError,OverflowError):return None
     # Сначала известные оператору агенты, затем остальные наблюдения.
-    discovered=(set(reports)|set(heartbeats))-configured
+    sampled=set(reports)|set(heartbeats)
+    invalid={a for a in sampled if not isinstance(a,str) or not NAME.fullmatch(a)}
+    discovered=sampled-configured-invalid
     agents=sorted(configured)[:400]
     agents+=sorted(discovered)[:400-len(agents)]
     rows=[]
     for agent in sorted(agents):
+        checkpoint()
         h,r=heartbeats.get(agent),reports.get(agent);a,b=age(h),age(r)
         rows.append({'Agent':agent,'HeartbeatUTC':h,'LastReportUTC':r,'HeartbeatAgeSeconds':round(a,1) if a is not None else None,'ReportAgeSeconds':round(b,1) if b is not None else None,'HeartbeatStatus':'UNKNOWN' if a is None else 'FRESH' if a<=threshold else 'STALE','ReportStatus':'UNKNOWN' if b is None else 'FRESH' if b<=threshold else 'STALE'})
-    return {'ThresholdSeconds':threshold,'Agents':rows,'Truncated':len(configured|discovered)>len(agents) or report_total>len(reports) or heartbeat_total>len(heartbeats),'Note':'Свежесть по времени получения; STALE не доказывает отключение устройства.'}
+    checkpoint()
+    return {'ThresholdSeconds':threshold,'Agents':rows,'InvalidSampledAgents':len(invalid),'Truncated':len(configured|discovered)>len(agents) or report_total>len(reports) or heartbeat_total>len(heartbeats),'Note':'Свежесть по времени получения; STALE не доказывает отключение устройства.'}
 
 
 def send(cfg,client_factory=httpx.Client):
