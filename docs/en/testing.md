@@ -1,4 +1,6 @@
-# Isolated testing and CI (35.3.0)
+# Isolated testing and CI (35.3.1)
+
+Candidate 35.3.1: repair three CI regressions without weakening CSP, domain validation or cancellation. Minimum 496 tests; native CI and manual Windows verification pending.
 
 Candidate 35.3.0: Local report validation rejects empty domains and control characters before SQLite writes. Three regressions. Minimum 496 tests.
 

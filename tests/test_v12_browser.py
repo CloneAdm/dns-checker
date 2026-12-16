@@ -47,9 +47,12 @@ def test_live_browser_and_schedule(tmp_path):
                 assert "script-src 'self'" in csp.split('; ')
                 assert "'unsafe-eval'" not in csp
                 expect(page.locator('#totals')).to_have_text('1 / 1',timeout=10000)
-                second=report();second['Summary']['Domain']='<img src=x onerror=alert(1)>';store.put(second)
+                second=report();second['Summary']['Domain']='<img src=x onerror=alert(1)>'
+                with pytest.raises(ValueError,match='домен'):store.put(second)
+                second['Summary']['Domain']='second.example';store.put(second)
                 expect(page.locator('#totals')).to_have_text('2 / 2',timeout=10000)
-                assert '<img src=x onerror=alert(1)>' in page.locator('#rows').inner_text() and page.locator('#rows img').count()==0
+                expect(page.locator('#rows')).to_contain_text('second.example')
+                assert page.locator('#rows img').count()==0
                 response=page.goto(base+'/schedule')
                 assert response is not None and response.ok
                 assert response.headers['content-security-policy']==csp
@@ -82,8 +85,10 @@ def test_live_dom_offline():
             page=browser.new_page();page.set_content('<p id="state"></p><b id="totals"></b><meter id="ratio"></meter><table><tbody id="rows"></tbody></table>')
             page.evaluate("() => {window.EventSource=class {constructor(){window.testStream=this} close(){this.closed=true}};}")
             page.add_script_tag(content=SCRIPT)
-            page.evaluate("testStream.onmessage({data:JSON.stringify({Successful:1,Queries:2,RecentRuns:[{received:'UTC',agent:'<img src=x onerror=alert(1)>',profile:'direct',domain:'example.com',successful:1,queries:2}]})})")
-            assert page.locator('#totals').inner_text()=='1 / 2' and page.locator('#rows img').count()==0
+            page.evaluate("testStream.onmessage({data:JSON.stringify({Successful:1,Queries:2,RecentRuns:[{received:'UTC',agent:'<img src=x onerror=alert(1)>',profile:'direct',domain:'<svg onload=alert(1)>',successful:1,queries:2}]})})")
+            assert page.locator('#totals').inner_text()=='1 / 2' and page.locator('#rows img, #rows svg').count()==0
+            assert '<img src=x onerror=alert(1)>' in page.locator('#rows').inner_text()
+            assert '<svg onload=alert(1)>' in page.locator('#rows').inner_text()
             page.evaluate("testStream.onmessage({data:JSON.stringify({Successful:0,Queries:0,RecentRuns:[{received:'UTC',agent:'local',profile:'direct',domain:'example.com',successful:1,queries:2}]})})")
             assert 'Некорректные' in page.locator('#state').inner_text() and page.locator('#totals').inner_text()=='1 / 2'
             page.evaluate('testStream.onerror()');assert 'Переподключение' in page.locator('#state').inner_text()

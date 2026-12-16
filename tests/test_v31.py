@@ -64,7 +64,8 @@ def test_webhook_cancel_before_claim(tmp_path,monkeypatch):
     from test_v6 import report,config
     monkeypatch.setenv('DNS_CHECKER_WEBHOOK_URL','https://hook.example');monkeypatch.setenv('DNS_CHECKER_WEBHOOK_SECRET','s'*32)
     db=Store(tmp_path/'db');db.put(report(),notification=(n.destination()[2],{}));stop=threading.Event();stop.set()
-    with scope(stop):result=n.deliver(db,config(),client_factory=lambda **kw:pytest.fail('network after cancellation'))
+    cfg=config()
+    with scope(stop):result=n.deliver(db,cfg,client_factory=lambda **kw:pytest.fail('network after cancellation'))
     assert result['Pending']==1 and not result['Attempts'] and n.status(db)['Entries'][0]['attempts']==0
 
 
@@ -76,9 +77,10 @@ def test_telegram_cancel_and_corruption(tmp_path,monkeypatch):
     monkeypatch.setenv('DNS_CHECKER_TELEGRAM_TOKEN','123:abc');monkeypatch.setenv('DNS_CHECKER_TELEGRAM_CHAT_ID','123')
     db=Store(tmp_path/'db');ident=db.put(report(),telegram_notice=(t.destination()[2],'message'));stop=threading.Event();stop.set()
     network=lambda **kw:pytest.fail('unexpected network')
-    with scope(stop):assert t.deliver(db,config(),client_factory=network)['Attempts']==[]
+    cfg=config()
+    with scope(stop):assert t.deliver(db,cfg,client_factory=network)['Attempts']==[]
     with db.connect() as c:c.execute('UPDATE telegram_outbox SET body=? WHERE id=?',('other ID',ident))
-    result=t.deliver(db,config(),client_factory=network)
+    result=t.deliver(db,cfg,client_factory=network)
     assert result['Pending']==1 and result['Attempts'][0]['Status']=='PENDING'
 
 
