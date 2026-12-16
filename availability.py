@@ -14,8 +14,8 @@ def summarize(store,agent,profile,domain,days=1,minimum=75,rules=None,interval=N
     if rules is not None:
         from report_rules import validate_rules
         validate_rules(rules)
-    now=now or dt.datetime.now(dt.timezone.utc)
-    if now.tzinfo is None or now.utcoffset() is None:raise ValueError('Требуется время с часовым поясом')
+    if now is None:now=dt.datetime.now(dt.timezone.utc)
+    if not isinstance(now,dt.datetime) or now.tzinfo is None or now.utcoffset() is None:raise ValueError('Требуется время с часовым поясом')
     now=now.astimezone(dt.timezone.utc);cutoff=now-dt.timedelta(days=days)
     params=(agent,profile,domain,cutoff.isoformat(),now.isoformat())
     where=' WHERE agent=? AND profile=? AND domain=? AND received>=? AND received<=?'

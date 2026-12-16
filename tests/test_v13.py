@@ -290,3 +290,10 @@ def test_matrix_excludes_invalid_agent_names(tmp_path):
     result=latest_matrix(store,'example.com','default')
     assert [row['agent'] for row in result['Agents']]==['good']
     assert result['InvalidSampledNames']==1 and result['Rows'][0]['Comparable']==1
+
+@pytest.mark.parametrize('now',[False,0,'2026-01-01'])
+def test_availability_rejects_invalid_explicit_time(now):
+    from availability import summarize
+    class NoStore:
+        def connect(self):pytest.fail('invalid time reached SQLite')
+    with pytest.raises(ValueError,match='время'):summarize(NoStore(),'pc','direct','example.com',now=now)

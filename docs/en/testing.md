@@ -1,4 +1,6 @@
-# Isolated testing and CI (36.8.0)
+# Isolated testing and CI (36.9.0)
+
+Candidate 36.9.0: validate explicit availability time. Minimum 544 tests; native CI and manual Windows verification pending.
 
 Candidate 36.8.0: honor cancellation before heartbeat persistence. Minimum 541 tests; native CI and manual Windows verification pending.
 
