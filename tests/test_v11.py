@@ -243,3 +243,15 @@ def test_telegram_rate_limit_preserves_retry(tmp_path,monkeypatch):
     assert t.deliver(store,config(),client_factory=client)['Pending']==1
     entry=t.status(store)['Entries'][0]
     assert entry['last_error']=='RATE_LIMIT' and entry['next_try']>=time.time()+290
+
+@pytest.mark.parametrize('field,value',[('domain','other.example'),('successful',0)])
+def test_availability_index_mismatch_is_unknown(tmp_path,field,value):
+    from observability import Store
+    from availability import summarize
+    store=Store(tmp_path/'db')
+    r=report();r['Network']={'HTTP':[{'HTTPStatus':200}]}
+    ident=store.put(r,'pc','direct')
+    with store.connect() as c:c.execute('UPDATE runs SET '+field+'=? WHERE id=?',(value,ident))
+    domain=value if field=='domain' else r['Summary']['Domain']
+    result=summarize(store,'pc','direct',domain,rules=[{'name':'http','kind':'http-status','status':200}])
+    assert result['Checks']=={'PASS':0,'FAIL':0,'UNKNOWN':1}

@@ -31,8 +31,11 @@ def summarize(store,agent,profile,domain,days=1,minimum=75,rules=None,interval=N
         else:
             from report_rules import evaluate
             from strict_json import loads
-            for row in c.execute('SELECT CASE WHEN length(CAST(payload AS BLOB))<=? THEN payload ELSE NULL END FROM runs'+where+' ORDER BY received DESC,id DESC LIMIT 10000',(MAX_REPORT,*params)):
-                try:status=evaluate(loads(row[0]),rules)['Status']
+            for row in c.execute('SELECT CASE WHEN length(CAST(payload AS BLOB))<=? THEN payload ELSE NULL END,domain,queries,successful,ips FROM runs'+where+' ORDER BY received DESC,id DESC LIMIT 10000',(MAX_REPORT,*params)):
+                try:
+                    report=loads(row[0]);summary=report['Summary']
+                    if (summary['Domain'],summary['Queries'],summary['Successful'],summary['UniqueIPs'])!=tuple(row)[1:]:raise ValueError('Индекс и JSON не согласованы')
+                    status=evaluate(report,rules)['Status']
                 except (ValueError,TypeError,KeyError,AttributeError,RecursionError,OverflowError):status='UNKNOWN'
                 counts[status]+=1
             truncated=total>10000

@@ -1,4 +1,6 @@
-# Isolated testing and CI (34.2.0)
+# Isolated testing and CI (34.3.0)
+
+Candidate 34.3.0: Rule-based availability cross-checks JSON domain and counters against the SQLite index; inconsistent reports become UNKNOWN. Two regressions. Minimum 476 tests.
 
 Candidate 34.2.0: Collector rejects numeric and boolean IP values in ICMP and TCP rows; two regressions. Minimum 474 tests.
 
