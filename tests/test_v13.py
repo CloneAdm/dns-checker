@@ -148,3 +148,47 @@ def test_ambiguous_history_does_not_prevent_persistence(tmp_path):
     assert latest_matrix(store,'example.com','default')['Rows'][0]['Agents']['local'][0]=='AMBIGUOUS'
     emitted=[];enrich(cfg,report(),emitted.append)
     assert len(store.list())==2 and any('История неоднозначна' in line for line in emitted)
+
+@pytest.mark.parametrize('corruption',['oversize','index'])
+def test_agent_matrix_excludes_corrupt_payload(tmp_path,corruption):
+    from observability import Store,MAX_REPORT
+    from agent_matrix import latest_matrix
+    store=Store(tmp_path/'db');ident=store.put(report(),'pc')
+    with store.connect() as c:
+        if corruption=='oversize':c.execute('UPDATE runs SET payload=? WHERE id=?',('x'*(MAX_REPORT+1),ident))
+        else:c.execute('UPDATE runs SET successful=0 WHERE id=?',(ident,))
+    result=latest_matrix(store,'example.com','default')
+    assert result['InvalidAgents']==['pc'] and result['Rows']==[]
+
+def test_agent_matrix_normalizes_ipv6(tmp_path):
+    from observability import Store
+    from agent_matrix import latest_matrix
+    store=Store(tmp_path/'db')
+    for agent,resolver,answer in [('one','2001:0db8::53','2001:0db8::1'),('two','2001:db8::53','2001:db8::1')]:
+        r=report(answer);r['Queries'][0].update(DNS=resolver,Type='AAAA');store.put(r,agent)
+    rows=latest_matrix(store,'example.com','default')['Rows']
+    assert len(rows)==1 and rows[0]['Status']=='SAME' and rows[0]['Comparable']==2
+
+
+def test_agent_matrix_wrong_family_is_ambiguous(tmp_path):
+    from observability import Store
+    from agent_matrix import latest_matrix
+    store=Store(tmp_path/'db');store.put(report('2001:db8::1'),'bad')
+    result=latest_matrix(store,'example.com','default')['Rows'][0]
+    assert result['Agents']['bad'][0]=='AMBIGUOUS' and result['Status']=='INCONCLUSIVE'
+
+def test_agent_matrix_excludes_future_received(tmp_path):
+    from observability import Store
+    from agent_matrix import latest_matrix
+    store=Store(tmp_path/'db');ident=store.put(report(),'future')
+    with store.connect() as c:c.execute('UPDATE runs SET received=? WHERE id=?',('9999-01-01T00:00:00+00:00',ident))
+    assert latest_matrix(store,'example.com','default')['Agents']==[]
+
+
+def test_agent_matrix_marks_truncated_agent_sample(tmp_path):
+    from observability import Store
+    from agent_matrix import latest_matrix
+    store=Store(tmp_path/'db')
+    for i in range(51):store.put(report(),f'agent-{i:02}')
+    result=latest_matrix(store,'example.com','default')
+    assert len(result['Agents'])==50 and result['Truncated']

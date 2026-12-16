@@ -1,4 +1,6 @@
-# Isolated testing and CI (35.3.1)
+# Isolated testing and CI (35.4.0)
+
+Candidate 35.4.0: integrate bounded canonical agent matrix. Minimum 502 tests; native CI and manual Windows verification pending.
 
 Candidate 35.3.1: repair three CI regressions without weakening CSP, domain validation or cancellation. Minimum 496 tests; native CI and manual Windows verification pending.
 
