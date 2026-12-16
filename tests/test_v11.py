@@ -267,3 +267,21 @@ def test_sse_snapshot_rejects_oversize_text():
     from web_live import snapshot
     row={'received':'2026-01-01','agent':'pc','profile':'direct','domain':'x'*254,'queries':1,'successful':1}
     assert snapshot([row])=={'Error':'INVALID_SNAPSHOT'}
+
+@pytest.mark.parametrize('note',['bad\x7f','bad\u202e'])
+def test_incident_note_rejects_control_characters(tmp_path,note):
+    from observability import Store
+    from incident_center import change,history
+    store=Store(tmp_path/'db');ident=store.put(report(status='TIMEOUT'))
+    with pytest.raises(ValueError):change(store,ident,'DNS_NO_POSITIVE','ACK',note)
+    assert history(store,ident,'DNS_NO_POSITIVE')==[]
+
+
+def test_incident_corrupt_state_cannot_transition(tmp_path):
+    from observability import Store
+    from incident_center import change,history
+    store=Store(tmp_path/'db');ident=store.put(report(status='TIMEOUT'))
+    change(store,ident,'DNS_NO_POSITIVE','ACK')
+    with store.connect() as c:c.execute("UPDATE incident_actions SET state='BROKEN'")
+    with pytest.raises(ValueError,match='Повреждённое'):change(store,ident,'DNS_NO_POSITIVE','CLOSED')
+    assert len(history(store,ident,'DNS_NO_POSITIVE'))==1

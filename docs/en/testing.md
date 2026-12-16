@@ -1,4 +1,6 @@
-# Isolated testing and CI (34.5.17)
+# Isolated testing and CI (34.5.18)
+
+Candidate 34.5.18: Incident notes reject nonprintable Unicode, including bidi controls; corrupt state prevents transition writes. Three regressions. Minimum 514 tests.
 
 Candidate 34.5.17: SSE bounds text metadata and projects only allowed row fields, excluding arbitrary data. Two regressions. Minimum 511 tests.
 
