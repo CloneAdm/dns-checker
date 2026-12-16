@@ -1,4 +1,6 @@
-# Isolated testing and CI (39.0.0)
+# Isolated testing and CI (39.1.0)
+
+Candidate 39.1.0: validate incoming network interface metadata. Minimum 587 tests; native CI and manual Windows verification pending.
 
 Candidate 39.0.0: make limited SQLite audit order deterministic. Minimum 585 tests; native CI and manual Windows verification pending.
 

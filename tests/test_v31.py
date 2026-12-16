@@ -353,3 +353,12 @@ def test_database_audit_tied_timestamps_are_deterministic(tmp_path):
         c.execute('UPDATE runs SET received=?,successful=0',('2026-01-01T00:00:00+00:00',))
     result=audit(store.path,limit=1)
     assert result['Truncated'] and result['Examples']==[b] and a!=b
+
+@pytest.mark.parametrize('interface',['eth\n0','x'*257])
+def test_collector_rejects_corrupt_interface_metadata(interface):
+    from collector_validation import validate
+    from test_v6 import report
+    r=report();r['Network']={'Interface':interface}
+    with pytest.raises(ValueError,match='интерфейс'):validate(r)
+    r['Network']['Interface']='Local Area Connection'
+    assert validate(r)==r

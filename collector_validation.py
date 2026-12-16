@@ -51,5 +51,6 @@ def validate(report):
         for row in rows(network,field,1000):
             if field=='HTTP' and row.get('HTTPStatus') is not None and (type(row['HTTPStatus']) is not int or not 100<=row['HTTPStatus']<=599):raise ValueError('Некорректный HTTP-статус')
             if field=='Routes' and ('Output' in row and not isinstance(row['Output'],str)):raise ValueError('Некорректный маршрут')
-    if not isinstance(network.get('Interface',''),str):raise ValueError('Некорректный интерфейс')
+    interface=network.get('Interface','')
+    if not isinstance(interface,str) or len(interface)>256 or any(not c.isprintable() for c in interface):raise ValueError('Некорректный интерфейс')
     return report
