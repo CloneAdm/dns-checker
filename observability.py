@@ -83,6 +83,8 @@ class Store:
                 with c: yield c
         return session()
     def put(self, report, agent='local', profile='default', run_id=None, collector=None, notification=None, telegram_notice=None):
+        from cancellation import checkpoint
+        checkpoint()
         if not all(isinstance(x,str) and NAME.fullmatch(x) for x in (agent,profile)): raise ValueError('Недопустимое имя агента или профиля')
         if collector: collector=collector_address(collector)
         raw=validate_report(report); s=report['Summary']; run_id=str(uuid.UUID(run_id)) if run_id else str(uuid.uuid4())
@@ -118,6 +120,7 @@ class Store:
             if telegram_notice and not old:
                 from telegram_queue import insert as insert_telegram
                 insert_telegram(c,run_id,telegram_notice)
+            checkpoint()
         return run_id
     def list(self,limit=100,agent=None,profile=None,domain=None):
         where=[]; vals=[]

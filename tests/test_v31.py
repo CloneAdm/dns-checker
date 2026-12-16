@@ -319,3 +319,15 @@ def test_metrics_marks_corrupt_counts_unknown(tmp_path,value):
     assert 'dns_checker_last_queries NaN\n' in metrics
     assert 'dns_checker_profile_queries{agent="local",profile="default"} NaN\n' in metrics
     assert 'forged_metric' not in metrics
+
+def test_store_put_rolls_back_on_cancel_before_commit(tmp_path,monkeypatch):
+    import threading,incidents
+    from observability import Store
+    from cancellation import scope,Cancelled
+    from test_v6 import report
+    store=Store(tmp_path/'db');stop=threading.Event();original=incidents.insert
+    def interrupted(*args):
+        original(*args);stop.set()
+    monkeypatch.setattr(incidents,'insert',interrupted)
+    with scope(stop),pytest.raises(Cancelled):store.put(report(status='TIMEOUT'))
+    assert store.list()==[] and store.incidents()==[]
