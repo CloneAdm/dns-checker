@@ -297,3 +297,10 @@ def test_availability_rejects_invalid_explicit_time(now):
     class NoStore:
         def connect(self):pytest.fail('invalid time reached SQLite')
     with pytest.raises(ValueError,match='время'):summarize(NoStore(),'pc','direct','example.com',now=now)
+
+@pytest.mark.parametrize('domain',['example .com','example\n.com'])
+def test_availability_rejects_invalid_domain_before_sql(domain):
+    from availability import summarize
+    class NoStore:
+        def connect(self):pytest.fail('invalid domain reached SQLite')
+    with pytest.raises(ValueError,match='домен'):summarize(NoStore(),'pc','direct',domain)

@@ -1,4 +1,6 @@
-# Isolated testing and CI (36.9.0)
+# Isolated testing and CI (37.0.0)
+
+Candidate 37.0.0: reject invalid availability domains before SQLite. Minimum 546 tests; native CI and manual Windows verification pending.
 
 Candidate 36.9.0: validate explicit availability time. Minimum 544 tests; native CI and manual Windows verification pending.
 

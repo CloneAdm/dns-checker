@@ -8,7 +8,7 @@ def summarize(store,agent,profile,domain,days=1,minimum=75,rules=None,interval=N
     from cancellation import checkpoint
     checkpoint()
     from observability import NAME,MAX_REPORT
-    if not all(isinstance(x,str) and NAME.fullmatch(x) for x in (agent,profile)) or not isinstance(domain,str) or not domain or len(domain)>253:raise ValueError('Укажите одного агента, профиль и домен')
+    if not all(isinstance(x,str) and NAME.fullmatch(x) for x in (agent,profile)) or not isinstance(domain,str) or not domain or len(domain)>253 or any(not c.isprintable() or c.isspace() for c in domain):raise ValueError('Укажите одного агента, профиль и домен')
     if type(days) is not int or days not in (1,7,30) or type(minimum) is not int or not 0<=minimum<=100:raise ValueError('Период 1/7/30 дней, порог 0–100')
     if interval is not None and (type(interval) is not int or not 30<=interval<=86400):raise ValueError('Интервал 30–86400 секунд')
     if rules is not None:
