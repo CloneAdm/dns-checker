@@ -260,9 +260,9 @@ def compare_reports(left,right):
 
 
 def collector_address(url):
-    if not isinstance(url,str) or any(c.isspace() or ord(c)<32 for c in url):raise ValueError('Некорректный URL коллектора')
+    if not isinstance(url,str) or any(c.isspace() or not c.isprintable() for c in url):raise ValueError('Некорректный URL коллектора')
     u=urlsplit(url); _=u.port
-    if not u.hostname or u.username or u.password or u.query or u.fragment or not (u.scheme=='https' or (u.scheme=='http' and u.hostname in ('localhost','127.0.0.1','::1'))):raise ValueError('Коллектор: HTTPS (HTTP только loopback), без учётных данных и параметров')
+    if not u.hostname or u.username is not None or u.password is not None or '?' in url or '#' in url or u.port==0 or not (u.scheme=='https' or (u.scheme=='http' and u.hostname in ('localhost','127.0.0.1','::1'))):raise ValueError('Коллектор: HTTPS (HTTP только loopback), без учётных данных и параметров')
     return url.rstrip('/')
 
 

@@ -1,4 +1,6 @@
-# Isolated testing and CI (38.0.0)
+# Isolated testing and CI (38.1.0)
+
+Candidate 38.1.0: reject ambiguous collector destinations. Minimum 571 tests; native CI and manual Windows verification pending.
 
 Candidate 38.0.0: require boolean consent flags for scheduled delivery. Minimum 566 tests; native CI and manual Windows verification pending.
 

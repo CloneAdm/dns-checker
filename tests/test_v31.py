@@ -246,3 +246,8 @@ def test_telegram_cancel_after_queue_claim(tmp_path,monkeypatch):
     with scope(stop):
         result=t.deliver(store,cfg,client_factory=lambda **kw:pytest.fail('network after cancellation'))
     assert result['Pending']==1 and result['Attempts'][0]['Status']=='PENDING'
+
+@pytest.mark.parametrize('url',['https://@collector.example','https://collector.example:0','https://collector.example/?','https://collector.example/#','https://collector.example/\x7f'])
+def test_collector_rejects_ambiguous_destination(url):
+    from observability import collector_address
+    with pytest.raises(ValueError):collector_address(url)
