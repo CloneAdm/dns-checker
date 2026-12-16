@@ -1,4 +1,6 @@
-# Тестирование 44.1.0: изолированная среда
+# Тестирование 44.2.0: изолированная среда
+
+44.2.0: Привязка шести JUnit-артефактов к коммиту, репозиторию, запуску и попытке CI; суффикс attempt в именах артефактов; 12 регрессий. Minimum 1030 tests; native CI and manual Windows verification pending.
 
 Кандидат 44.1.0: Проверка скачанного JUnit ZIP по размеру и SHA-256 GitHub, строгий единственный results.xml, контроль точного потока/CRC/хеша, ограниченное чтение и атомарный экспорт без перезаписи. 12 регрессий. Минимум 1018 тестов; CI и ручная проверка Windows требуют подтверждения.
 
@@ -300,7 +302,7 @@ Docker строит отдельный Linux-образ из снимка фай
 ```powershell
 $img = docker inspect dns-checker-ci-runner-1 --format '{{.Image}}'
 $base = docker image inspect $img --format '{{index .RepoDigests 0}}'
-Get-Content -Raw Dockerfile.runner | docker build --build-arg "RUNNER_BASE=$base" -t dns-checker-runner:44.1.0 -
+Get-Content -Raw Dockerfile.runner | docker build --build-arg "RUNNER_BASE=$base" -t dns-checker-runner:44.2.0 -
 ```
 
 Если контейнер уже удалён, возьмите digest сохранённого исходного образа через `docker image ls --digests`. Если digest отсутствует, укажите проверенный version tag вручную. Образ не содержит кода, конфигурации или токенов проектов. После безопасной перерегистрации, из папки существующего Compose с его фактическим именем файла (здесь `compose.yaml` — пример), используйте `compose.runner.override.yaml` из DNS Checker:

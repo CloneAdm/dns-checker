@@ -66,3 +66,51 @@ def test_artifact_rejects_cancel_before_io(tmp_path):
 def test_artifact_xml_budget(tmp_path,monkeypatch):
     path,size,sha=fixture(tmp_path);monkeypatch.setattr(artifacts,'MAX_XML',len(XML)-1)
     with pytest.raises(ValueError,match='размер'):artifacts.junit_bytes(path,size,sha)
+
+
+def metadata(attempt=1,legacy=False):
+    from release_gate import MATRIX
+    run={'id':123,'run_attempt':attempt,'repository':{'full_name':'owner/repo','id':456},'head_sha':'a'*40,
+         'head_branch':'release/44.2.0','path':'.github/workflows/ci.yml','status':'completed','conclusion':'success'}
+    rows=[{'id':i,'name':f'junit-{os}-{python}'+('' if legacy else f'-attempt-{attempt}'),
+           'expired':False,'digest':'sha256:'+'b'*64,'size_in_bytes':100,'workflow_run':{'id':123,'repository_id':456,'head_repository_id':456,'head_sha':'a'*40,'head_branch':'release/44.2.0'}}
+          for i,(os,python) in enumerate(sorted(MATRIX),1)]
+    return run,{'total_count':len(rows),'artifacts':rows}
+
+
+@pytest.mark.parametrize('attempt,legacy',[(1,True),(1,False),(2,False)])
+def test_artifact_plan_accepts_bound_names(attempt,legacy):
+    run,listing=metadata(attempt,legacy)
+    plan=artifacts.artifact_plan(run,listing,'owner/repo','a'*40,'44.2.0')
+    assert len(plan)==6 and len({r['ArtifactID'] for r in plan.values()})==6
+
+
+def test_artifact_plan_rejects_legacy_rerun_names():
+    run,listing=metadata(2,True)
+    with pytest.raises(ValueError,match='шесть'):artifacts.artifact_plan(run,listing,'owner/repo','a'*40,'44.2.0')
+
+
+@pytest.mark.parametrize('field,value',[('expired',True),('digest','sha256:bad'),('size_in_bytes',True),('id',True),('workflow_run',{'id':999})])
+def test_artifact_plan_rejects_invalid_metadata(field,value):
+    run,listing=metadata()
+    listing['artifacts'][0][field]=value
+    with pytest.raises(ValueError):artifacts.artifact_plan(run,listing,'owner/repo','a'*40,'44.2.0')
+
+
+def test_artifact_plan_rejects_missing_or_duplicate():
+    run,listing=metadata()
+    listing['artifacts'][1]=dict(listing['artifacts'][0])
+    with pytest.raises(ValueError):artifacts.artifact_plan(run,listing,'owner/repo','a'*40,'44.2.0')
+
+
+def test_artifact_plan_ignores_other_attempts():
+    run,listing=metadata(2);_,old=metadata(1)
+    listing['artifacts']+=old['artifacts'];listing['total_count']+=6
+    assert all(x['Name'].endswith('-attempt-2') for x in artifacts.artifact_plan(run,listing,'owner/repo','a'*40,'44.2.0').values())
+
+
+def test_artifact_plan_cancel_before_metadata():
+    import threading
+    from cancellation import scope,Cancelled
+    stop=threading.Event();stop.set()
+    with scope(stop),pytest.raises(Cancelled):artifacts.artifact_plan(None,None,None,None,None)

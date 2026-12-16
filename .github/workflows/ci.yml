@@ -75,7 +75,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: junit-${{ matrix.os }}-${{ matrix.python }}
+          name: junit-${{ matrix.os }}-${{ matrix.python }}-attempt-${{ github.run_attempt }}
           path: results.xml
       - if: runner.os == 'Linux'
         run: uv run --locked --all-extras --group browser python ci_require_tests.py results.xml test_textual_pilot 'test_quic_live[DoQ]' 'test_quic_live[H3]' test_ddr_doq_live test_exact_insecure_delegation test_optout_possible_delegation test_signed_anchor_stage 'test_ddr_dot_transaction' 'test_nsec_positive_wildcard' 'test_nsec3_positive_wildcard' 'test_wildcard_nsec_nodata' 'test_nsec3_wildcard_nodata' 'test_exact_nsec3_optout' 'test_negative_alias_chain[False]' 'test_negative_alias_chain[True]' 'test_ddr_h2_transaction' 'test_root_cms_local' --minimum-passed 379

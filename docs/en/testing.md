@@ -1,4 +1,6 @@
-# Isolated testing and CI (44.1.0)
+# Isolated testing and CI (44.2.0)
+
+44.2.0: Bind six JUnit artifacts to commit, repository, run and attempt; attempt-specific artifact names; 12 regression cases. Minimum 1030 tests; native CI and manual Windows verification pending.
 
 Candidate 44.1.0: Verify downloaded JUnit ZIP size and GitHub SHA-256, single results.xml, exact stream/CRC/content hash, bounded reading and no-overwrite atomic export. Twelve regression cases. Minimum 1018 tests; native CI and manual Windows verification pending.
 
