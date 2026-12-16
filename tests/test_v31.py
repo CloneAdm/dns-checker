@@ -300,3 +300,11 @@ def test_agent_send_cancel_before_http(monkeypatch):
     stop=threading.Event();stop.set()
     monkeypatch.setattr(observability.httpx,'Client',lambda **kw:pytest.fail('network after cancellation'))
     with scope(stop),pytest.raises(Cancelled):observability.agent_send({},None,'unused')
+
+def test_metrics_excludes_corrupt_label_names(tmp_path):
+    from observability import Store
+    from test_v6 import report
+    store=Store(tmp_path/'db');ident=store.put(report(),'bad');store.put(report(),'good')
+    with store.connect() as c:c.execute('UPDATE runs SET agent=? WHERE id=?',('broken"\nforged_metric 1',ident))
+    result=store.metrics()
+    assert 'forged_metric' not in result and 'agent="good"' in result

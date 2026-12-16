@@ -217,7 +217,8 @@ class Store:
         for metric,index in [('queries',2),('successful',3),('unique_ips',4),('timestamp_seconds',5)]:
             name='dns_checker_profile_'+metric; out+=f'# TYPE {name} gauge\n'
             for r in rows:
-                # Имена ограничены регулярным выражением NAME, домены не публикуются.
+                # SQLite может содержать повреждённые имена после внешнего редактирования.
+                if not all(isinstance(v,str) and NAME.fullmatch(v) for v in (r[0],r[1])):continue
                 value=timestamp(r[index]) if index==5 else r[index]
                 out+=f'{name}{{agent="{r[0]}",profile="{r[1]}"}} {value}\n'
         return out
