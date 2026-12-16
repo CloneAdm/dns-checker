@@ -1,4 +1,6 @@
-# Isolated testing and CI (35.5.0)
+# Isolated testing and CI (35.6.0)
+
+Candidate 35.6.0: integrate SSE metadata bounds and projection. Minimum 516 tests; native CI and manual Windows verification pending.
 
 Candidate 35.5.0: integrate parallel history, report and incident safeguards. Minimum 514 tests; native CI and manual Windows verification pending.
 

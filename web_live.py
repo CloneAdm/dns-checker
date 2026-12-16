@@ -26,13 +26,18 @@ stream.onerror=()=>{state.textContent='Переподключение… (пок
 def snapshot(rows):
     if not isinstance(rows,list) or len(rows)>20:
         return {'Error':'INVALID_SNAPSHOT'}
+    clean=[]
+    bounds={'received':64,'agent':64,'profile':64,'domain':253}
     for row in rows:
-        if not isinstance(row,dict) or not all(isinstance(row.get(k),str) for k in ('received','agent','profile','domain')):
+        if not isinstance(row,dict) or not all(isinstance(row.get(k),str) and 1<=len(row[k])<=limit and row[k].isprintable() for k,limit in bounds.items()):
             return {'Error':'INVALID_SNAPSHOT'}
         queries,successful=row.get('queries'),row.get('successful')
         if type(queries) is not int or type(successful) is not int or not 0<=successful<=queries<=100000:
             return {'Error':'INVALID_SNAPSHOT'}
-    return {'RecentRuns':rows,'Queries':sum(r['queries'] for r in rows),'Successful':sum(r['successful'] for r in rows)}
+        if 'id' in row and (not isinstance(row['id'],str) or not 1<=len(row['id'])<=64 or not row['id'].isprintable()):return {'Error':'INVALID_SNAPSHOT'}
+        if 'ips' in row and (type(row['ips']) is not int or not 0<=row['ips']<=100000):return {'Error':'INVALID_SNAPSHOT'}
+        clean.append({k:row[k] for k in (*bounds,'queries','successful','id','ips') if k in row})
+    return {'RecentRuns':clean,'Queries':sum(r['queries'] for r in clean),'Successful':sum(r['successful'] for r in clean)}
 
 
 def install(app, store, authorize):

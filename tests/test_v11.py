@@ -270,3 +270,15 @@ def test_availability_rejects_noninteger_days():
     for value in (True,1.0,7.0):
         with pytest.raises(ValueError,match='Период'):
             summarize(None,'pc','direct','example.com',days=value)
+
+def test_sse_snapshot_drops_unapproved_fields():
+    from web_live import snapshot
+    row={'received':'2026-01-01','agent':'pc','profile':'direct','domain':'example.com','queries':1,'successful':1,'secret':'not for SSE'}
+    result=snapshot([row])
+    assert 'secret' not in result['RecentRuns'][0] and result['Successful']==1
+
+
+def test_sse_snapshot_rejects_oversize_text():
+    from web_live import snapshot
+    row={'received':'2026-01-01','agent':'pc','profile':'direct','domain':'x'*254,'queries':1,'successful':1}
+    assert snapshot([row])=={'Error':'INVALID_SNAPSHOT'}
