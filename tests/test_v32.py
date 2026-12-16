@@ -146,3 +146,31 @@ def test_ddr_doq_cancel_propagates(monkeypatch,during):
     if not during:stop.set()
     with scope(stop),pytest.raises(Cancelled):
         ddr_quic.probe({'DnsTimeoutSeconds':1},'127.0.0.1','localhost',853,None)
+
+def test_tcp_exact_rejects_late_final_chunk(monkeypatch):
+    import leak_tcp
+    from types import SimpleNamespace
+    clock=[0.0]
+    monkeypatch.setattr(leak_tcp,'time',SimpleNamespace(monotonic=lambda:clock[0]))
+    class Conn:
+        def settimeout(self,t):assert t==1
+        def recv(self,n):clock[0]=2;return b'x'*n
+    with pytest.raises(TimeoutError):leak_tcp.read_exact(Conn(),2,1)
+
+
+def test_tcp_exact_cancel_before_read():
+    import threading,leak_tcp
+    from cancellation import scope,Cancelled
+    stop=threading.Event();stop.set()
+    with scope(stop),pytest.raises(Cancelled):leak_tcp.read_exact(None,2,1)
+
+@pytest.mark.parametrize('tcp',[False,True])
+def test_leak_observer_inherited_stop_before_bind(monkeypatch,tcp):
+    import threading,leak_tcp,leak_lab
+    from cancellation import scope
+    stop=threading.Event();stop.set()
+    module=leak_tcp if tcp else leak_lab
+    monkeypatch.setattr(module.socket,'socket',lambda *a:pytest.fail('socket opened after cancellation'))
+    with scope(stop):
+        result=module.observe('probe.example.com','ab'*16)
+    assert result['Cancelled'] and result['Observations']==[]

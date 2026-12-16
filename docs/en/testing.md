@@ -1,4 +1,6 @@
-# Isolated testing and CI (35.6.0)
+# Isolated testing and CI (35.7.0)
+
+Candidate 35.7.0: integrate observer deadline and inherited cancellation. Minimum 520 tests; native CI and manual Windows verification pending.
 
 Candidate 35.6.0: integrate SSE metadata bounds and projection. Minimum 516 tests; native CI and manual Windows verification pending.
 
