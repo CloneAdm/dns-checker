@@ -274,3 +274,10 @@ def test_agent_matrix_cancel_during_report(tmp_path,monkeypatch):
     monkeypatch.setattr(observability,'validate_report',checked)
     with scope(stop),pytest.raises(Cancelled):
         latest_matrix(store,'example.com','default')
+
+@pytest.mark.parametrize('domain',['example .com','example\n.com'])
+def test_matrix_rejects_invalid_domain_before_sql(domain):
+    from agent_matrix import latest_matrix
+    class NoStore:
+        def connect(self):pytest.fail('invalid domain reached SQLite')
+    with pytest.raises(ValueError,match='домен'):latest_matrix(NoStore(),domain,'default')

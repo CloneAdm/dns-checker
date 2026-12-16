@@ -1,4 +1,6 @@
-# Isolated testing and CI (36.4.0)
+# Isolated testing and CI (36.5.0)
+
+Candidate 36.5.0: reject malformed matrix domains before SQLite. Minimum 536 tests; native CI and manual Windows verification pending.
 
 Candidate 36.4.0: honor cancellation while processing JSON object pairs. Minimum 534 tests; native CI and manual Windows verification pending.
 

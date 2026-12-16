@@ -9,7 +9,7 @@ def latest_matrix(store,domain,profile,max_age=3600):
     from cancellation import checkpoint
     checkpoint()
     if not isinstance(profile,str) or not NAME.fullmatch(profile):raise ValueError('Некорректный профиль')
-    if not isinstance(domain,str) or not domain or len(domain)>253:raise ValueError('Некорректный домен')
+    if not isinstance(domain,str) or not domain or len(domain)>253 or any(not c.isprintable() or c.isspace() for c in domain):raise ValueError('Некорректный домен')
     if type(max_age) is not int or not 60<=max_age<=604800:raise ValueError('Возраст 60–604800 секунд')
     now=dt.datetime.now(dt.timezone.utc)
     cutoff=(now-dt.timedelta(seconds=max_age)).isoformat()
