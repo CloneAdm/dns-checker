@@ -1,4 +1,6 @@
-# Isolated testing and CI (34.5.3)
+# Isolated testing and CI (34.5.4)
+
+Candidate 34.5.4: Agent matrix bounds SQLite JSON retrieval and cross-checks indexed counters; corrupted reports are excluded from comparisons. Two regressions. Minimum 484 tests.
 
 Candidate 34.5.3: Bound test snapshot manifest size and entries; reject parent-directory spelling collisions before copying. Two regressions. Minimum 482 tests.
 

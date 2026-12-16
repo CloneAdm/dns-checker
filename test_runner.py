@@ -11,7 +11,7 @@ import tempfile
 import uuid
 
 ROOT=Path(__file__).resolve().parent
-IMAGE='dns-checker-test:34.5.3'
+IMAGE='dns-checker-test:34.5.4'
 
 
 def run(args, *, cwd=None, env=None):

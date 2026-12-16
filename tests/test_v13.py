@@ -148,3 +148,14 @@ def test_ambiguous_history_does_not_prevent_persistence(tmp_path):
     assert latest_matrix(store,'example.com','default')['Rows'][0]['Agents']['local'][0]=='AMBIGUOUS'
     emitted=[];enrich(cfg,report(),emitted.append)
     assert len(store.list())==2 and any('История неоднозначна' in line for line in emitted)
+
+@pytest.mark.parametrize('corruption',['oversize','index'])
+def test_agent_matrix_excludes_corrupt_payload(tmp_path,corruption):
+    from observability import Store,MAX_REPORT
+    from agent_matrix import latest_matrix
+    store=Store(tmp_path/'db');ident=store.put(report(),'pc')
+    with store.connect() as c:
+        if corruption=='oversize':c.execute('UPDATE runs SET payload=? WHERE id=?',('x'*(MAX_REPORT+1),ident))
+        else:c.execute('UPDATE runs SET successful=0 WHERE id=?',(ident,))
+    result=latest_matrix(store,'example.com','default')
+    assert result['InvalidAgents']==['pc'] and result['Rows']==[]
