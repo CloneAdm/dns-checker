@@ -58,7 +58,7 @@ def deliver(store,cfg,force=False,client_factory=httpx.Client):
     token,chat,target=destination(); attempts=[]
     with store.connect() as c:
         ids=[r[0] for r in c.execute("SELECT t.id FROM telegram_outbox t JOIN runs r ON t.id=r.id WHERE t.target=? AND r.agent=? AND t.state='PENDING' AND t.next_try<=? ORDER BY t.created LIMIT ?",(target,cfg['AgentName'],time.time()+(3600 if force else 0),10 if force else 3))]
-    from cancellation import current
+    from cancellation import current,checkpoint
     for ident in ids:
         stop=current.get()
         if stop is not None and stop.is_set():break
@@ -71,6 +71,7 @@ def deliver(store,cfg,force=False,client_factory=httpx.Client):
         delay=min(3600,5*2**min(row['attempts'],10));error=''
         try:
             if not isinstance(row['body'],str) or len(row['body'])>4096 or not row['body'].endswith('\nID: '+ident):raise ValueError('Повреждённое сообщение Telegram')
+            checkpoint()
             with client_factory(timeout=cfg['NetworkTimeout'],trust_env=False,follow_redirects=False) as client:
                 deadline=time.monotonic()+min(90,max(1,cfg['NetworkTimeout']*3))
                 with client.stream('POST','https://api.telegram.org/bot'+token+'/sendMessage',json={'chat_id':chat,'text':row['body']},headers={'Accept-Encoding':'identity'}) as response:

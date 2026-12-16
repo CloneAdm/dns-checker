@@ -1,4 +1,6 @@
-# Isolated testing and CI (37.7.0)
+# Isolated testing and CI (37.8.0)
+
+Candidate 37.8.0: check Telegram cancellation after queue claim. Minimum 562 tests; native CI and manual Windows verification pending.
 
 Candidate 37.7.0: honor cancellation while streaming Telegram acknowledgement. Minimum 561 tests; native CI and manual Windows verification pending.
 

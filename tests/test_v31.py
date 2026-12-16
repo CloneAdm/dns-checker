@@ -226,3 +226,23 @@ def test_telegram_ack_cancel_during_stream():
             pytest.fail('continued reading after cancellation')
     with scope(stop),pytest.raises(Cancelled):
         telegram_queue.read_response(Response(),time.monotonic()+10)
+
+def test_telegram_cancel_after_queue_claim(tmp_path,monkeypatch):
+    import threading,telegram_queue as t
+    from contextlib import contextmanager
+    from observability import Store
+    from cancellation import scope
+    from test_v6 import report,config
+    monkeypatch.setenv('DNS_CHECKER_TELEGRAM_TOKEN','123:abc')
+    monkeypatch.setenv('DNS_CHECKER_TELEGRAM_CHAT_ID','123')
+    cfg=config();store=Store(tmp_path/'db');store.put(report(),telegram_notice=(t.destination()[2],'message'))
+    stop=threading.Event();original=store.connect;calls=[]
+    @contextmanager
+    def connect():
+        calls.append(1)
+        with original() as c:yield c
+        if len(calls)==2:stop.set()
+    monkeypatch.setattr(store,'connect',connect)
+    with scope(stop):
+        result=t.deliver(store,cfg,client_factory=lambda **kw:pytest.fail('network after cancellation'))
+    assert result['Pending']==1 and result['Attempts'][0]['Status']=='PENDING'
