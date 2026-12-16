@@ -149,3 +149,18 @@ def test_sse_corrupt_database_row_is_not_success(tmp_path):
     with TestClient(create_app(store.path,'a'*32)) as c:
         r=c.get('/api/v1/live?samples=1',auth=('checker','a'*32))
     assert r.status_code==200 and 'INVALID_SNAPSHOT' in r.text
+
+def test_router_import_rejects_ambiguous_loss(tmp_path):
+    from router_import import read
+    p=tmp_path/'r.tsv'
+    for loss in ('nan%','1e1%','10','+10%'):
+        p.write_text('Group\tDNS\tProvider\tType\tStatus\tIPs\nGlobal\t1.1.1.1\tDNS\tA\tOK\t192.0.2.1\nIP\tPing\tLoss\n192.0.2.1\tPARTIAL\t'+loss+'\n',encoding='utf-8')
+        with pytest.raises(ValueError):read(p,'example.com',d)
+
+
+def test_router_import_cancel_before_file_access(tmp_path):
+    from router_import import read
+    from cancellation import scope,Cancelled
+    stop=threading.Event();stop.set()
+    with scope(stop),pytest.raises(Cancelled):
+        read(tmp_path/'missing.tsv','example.com',d)

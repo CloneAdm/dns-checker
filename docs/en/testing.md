@@ -1,4 +1,6 @@
-# Isolated testing and CI (33.0.0)
+# Isolated testing and CI (33.1.0)
+
+Candidate 33.1.0: Router Lite import cooperates with cancellation and rejects ambiguous packet-loss syntax. Two regressions. Minimum 449 tests.
 
 Candidate 33.0.0: Rule-based availability bounds JSON at the SQLite read boundary; oversized or corrupt reports count as UNKNOWN. One regression. Minimum 447 tests.
 

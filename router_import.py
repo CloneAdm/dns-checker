@@ -1,9 +1,12 @@
 """Импорт отчётов Router Lite без выдуманных TTL или задержек DNS."""
 import ipaddress
+import re
 from pathlib import Path
 
 
 def read(path,domain,engine):
+    from cancellation import checkpoint
+    checkpoint()
     from tools_cli import domains
     names=domains([domain],engine)
     if len(names)!=1:raise ValueError('Укажите один фактический домен отчёта')
@@ -14,6 +17,7 @@ def read(path,domain,engine):
     if not lines or lines[0]!='Group\tDNS\tProvider\tType\tStatus\tIPs':raise ValueError('Неизвестный формат Router Lite')
     rows=[]; seen=set(); ips=set(); ping=[]; ping_seen=set(); in_ping=False
     for line in lines[1:]:
+        checkpoint()
         if not line:continue
         if line=='IP\tPing\tLoss':
             if in_ping:raise ValueError('Повтор раздела ICMP')
@@ -23,7 +27,8 @@ def read(path,domain,engine):
             if len(parts)!=3:raise ValueError('Некорректная строка ICMP')
             address=str(ipaddress.ip_address(parts[0]));status=parts[1];loss=parts[2]
             if status not in ('OK','PARTIAL','FAIL','ERROR'):raise ValueError('Неизвестный статус ICMP')
-            percent=None if loss=='-' else float(loss.removesuffix('%'))
+            if loss!='-' and not re.fullmatch(r'[0-9]{1,3}(?:\.[0-9]{1,6})?%',loss):raise ValueError('Некорректный формат потерь ICMP')
+            percent=None if loss=='-' else float(loss[:-1])
             if percent is not None and not 0<=percent<=100:raise ValueError('Некорректная доля потерь')
             if address not in ips or address in ping_seen:raise ValueError('ICMP для неизвестного или повторного IP')
             ping_seen.add(address)
