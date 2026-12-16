@@ -87,12 +87,17 @@ def send(cfg,client_factory=httpx.Client):
 
 def run(cfg,cycles=1,interval=60,stop=None,emit=lambda _:None):
     if type(cycles) is not int or not 0<=cycles<=10000 or type(interval) is not int or not 30<=interval<=86400:raise ValueError('Циклы 0–10000; интервал 30–86400 секунд')
-    from cancellation import current
+    from cancellation import current,scope,Cancelled
     if stop is None:stop=current.get()
     if stop is None:stop=threading.Event()
     count=errors=0;last=None
     while not stop.is_set() and (not cycles or count<cycles):
-        last=send(cfg);count+=1;errors+=last['Status']!='OK';emit(last)
+        try:
+            with scope(stop):last=send(cfg)
+        except Cancelled:
+            if stop.is_set():break
+            raise
+        count+=1;errors+=last['Status']!='OK';emit(last)
         if cycles and count>=cycles:break
         stop.wait(interval)
     return {'Completed':count,'Errors':errors,'Last':last}

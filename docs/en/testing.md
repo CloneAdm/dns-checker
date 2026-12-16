@@ -1,4 +1,6 @@
-# Isolated testing and CI (33.1.0)
+# Isolated testing and CI (33.2.0)
+
+Candidate 33.2.0: Heartbeat loop propagates explicit stop to send and does not count an interrupted send as completed. One regression. Minimum 450 tests.
 
 Candidate 33.1.0: Router Lite import cooperates with cancellation and rejects ambiguous packet-loss syntax. Two regressions. Minimum 449 tests.
 

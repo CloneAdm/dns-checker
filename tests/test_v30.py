@@ -120,3 +120,14 @@ def test_anchor_compare_one_instant(monkeypatch):
     monkeypatch.setattr(anchor_update,'review',review)
     assert anchor_update.compare_candidates('before','after','ca','pin')['Status']=='UNCHANGED'
     assert len(times)==2 and times[0] is times[1] and times[0].utcoffset() is not None
+
+def test_heartbeat_explicit_stop_inside_send(monkeypatch):
+    import threading,agent_health
+    from cancellation import current,checkpoint
+    stop=threading.Event();calls=[]
+    def send(cfg):
+        assert current.get() is stop
+        calls.append(cfg);stop.set();checkpoint()
+    monkeypatch.setattr(agent_health,'send',send)
+    assert agent_health.run({},stop=stop)=={'Completed':0,'Errors':0,'Last':None}
+    assert calls==[{}]
