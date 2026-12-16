@@ -1,4 +1,6 @@
-# Isolated testing and CI (39.7.0)
+# Isolated testing and CI (39.8.0)
+
+Candidate 39.8.0: New tools db-export command: atomic local JSONL, filters, row and 32 MiB budgets, metadata by default, explicit --include-payload, indexed validation, cancellation and cleanup; ten regressions. Minimum 648 tests; native CI and manual Windows verification pending.
 
 Candidate 39.7.0: Keyset-paginated history: indexed time/UUID cursor, filters, history API and HTML navigation, explicit corrupt cursor handling; ten regressions. Minimum 638 tests; native CI and manual Windows verification pending.
 

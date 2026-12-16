@@ -3,13 +3,14 @@ from pathlib import Path
 import json
 import sys
 
-ACTIONS={'anchors-compare','anchors-review','anchors-stage','db-audit','leak-log','ddr-verify','doctor','dnssec-chain','ddr','leak-tcp','route-compare','schedule','router-import','local-network','catalog-audit','notification-status','notification-retry','network-snapshot','network-diff','db-check','db-backup','db-restore','router-relay','rules-check','telegram-status','telegram-retry','incident-set','incident-history','availability','db-maintain','heartbeat','agent-health','overview'}
+ACTIONS={'db-export','anchors-compare','anchors-review','anchors-stage','db-audit','leak-log','ddr-verify','doctor','dnssec-chain','ddr','leak-tcp','route-compare','schedule','router-import','local-network','catalog-audit','notification-status','notification-retry','network-snapshot','network-diff','db-check','db-backup','db-restore','router-relay','rules-check','telegram-status','telegram-retry','incident-set','incident-history','availability','db-maintain','heartbeat','agent-health','overview'}
 
 
 def add(sub):
     p=sub.add_parser('anchors-compare',help='Сравнить два независимо проверенных пакета ключей');p.add_argument('current',type=Path);p.add_argument('candidate',type=Path);p.add_argument('--root-ca',type=Path,required=True);p.add_argument('--root-ca-sha256',required=True);p.add_argument('--current-sha256');p.add_argument('--candidate-sha256')
     p=sub.add_parser('anchors-review',help='Повторно проверить локальный подписанный пакет ключей');p.add_argument('path',type=Path);p.add_argument('--root-ca',type=Path,required=True);p.add_argument('--root-ca-sha256',required=True);p.add_argument('--bundle-sha256')
     p=sub.add_parser('anchors-stage',help='Загрузить подписанные корневые ключи IANA в новый ZIP');p.add_argument('output',type=Path);p.add_argument('--root-ca',type=Path,required=True);p.add_argument('--root-ca-sha256',required=True)
+    p=sub.add_parser('db-export',help='Локальный JSONL в новый файл; содержимое отчёта только по явному флагу');p.add_argument('source',type=Path);p.add_argument('destination',type=Path);p.add_argument('--limit',type=int,default=1000);p.add_argument('--agent');p.add_argument('--profile');p.add_argument('--domain');p.add_argument('--include-payload',action='store_true')
     p=sub.add_parser('db-audit',help='Проверить согласованность сводок SQLite без изменения базы');p.add_argument('source',type=Path);p.add_argument('--limit',type=int,default=1000)
     p=sub.add_parser('leak-log',help='Импорт контрольного имени из локального журнала BIND 9');p.add_argument('zone');p.add_argument('--nonce',required=True);p.add_argument('--log',type=Path,required=True);p.add_argument('--allowed',action='append',default=[])
     p=sub.add_parser('ddr-verify',help='Проверка TLS имени и IP SAN исходного DNS без смены настроек');p.add_argument('--resolver',required=True);p.add_argument('--target',required=True);p.add_argument('--port',type=int,default=853);p.add_argument('--alpn',choices=('dot','h2','doq'),default='dot');p.add_argument('--query',help='Явный A-запрос по проверенному DoT/DoH/DoQ');p.add_argument('--path',help='Явный POST-путь для h2, например /dns-query');p.add_argument('--config',type=Path)
@@ -63,6 +64,9 @@ def main(a,engine):
     if a.action=='anchors-stage':
         from anchor_update import stage
         return stage(a.output,a.root_ca,a.root_ca_sha256)
+    if a.action=='db-export':
+        from database_tools import export_history
+        return export_history(a.source,a.destination,a.limit,a.agent,a.profile,a.domain,a.include_payload)
     if a.action=='db-audit':
         from database_tools import audit
         return audit(a.source,a.limit)

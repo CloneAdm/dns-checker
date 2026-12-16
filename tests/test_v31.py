@@ -426,3 +426,70 @@ def test_history_connection_disables_trusted_schema(tmp_path):
     with Store(tmp_path/'db').connect() as c:
         assert c.execute('PRAGMA trusted_schema').fetchone()[0]==0
         assert c.execute('PRAGMA foreign_keys').fetchone()[0]==1
+
+@pytest.mark.parametrize('include',[False,True])
+def test_history_export_metadata_or_payload(tmp_path,include):
+    import json
+    from observability import Store
+    from database_tools import export_history
+    from test_v6 import report
+    store=Store(tmp_path/'db');store.put(report(),'pc');store.put(report(),'other')
+    output=tmp_path/'history.jsonl'
+    result=export_history(store.path,output,agent='pc',include_payload=include)
+    rows=[json.loads(line) for line in output.read_text(encoding='utf-8').splitlines()]
+    assert result['Count']==1 and rows[0]['Schema']==1 and rows[1]['agent']=='pc'
+    assert ('Report' in rows[1])==include and rows[-1]=={'Kind':'End','Count':1,'Truncated':False}
+
+
+def test_history_export_limit_and_order(tmp_path):
+    import json
+    from observability import Store
+    from database_tools import export_history
+    from test_v6 import report
+    store=Store(tmp_path/'db');store.put(report());ident=store.put(report())
+    p=tmp_path/'out'
+    result=export_history(store.path,p,limit=1)
+    assert result['Truncated'] and json.loads(p.read_text(encoding='utf-8').splitlines()[1])['id']==ident
+
+
+@pytest.mark.parametrize('kw',[{'limit':True},{'include_payload':1},{'domain':'bad name'}])
+def test_history_export_rejects_invalid_options(tmp_path,kw):
+    from database_tools import export_history
+    p=tmp_path/'out'
+    with pytest.raises(ValueError):export_history(tmp_path/'missing',p,**kw)
+    assert not p.exists()
+
+
+def test_history_export_never_overwrites(tmp_path):
+    from observability import Store
+    from database_tools import export_history
+    store=Store(tmp_path/'db');p=tmp_path/'out';p.write_text('keep',encoding='utf-8')
+    with pytest.raises(FileExistsError):export_history(store.path,p)
+    assert p.read_text(encoding='utf-8')=='keep'
+
+
+def test_history_export_budget_cleanup(tmp_path,monkeypatch):
+    from observability import Store
+    import database_tools
+    store=Store(tmp_path/'db');p=tmp_path/'out'
+    monkeypatch.setattr(database_tools,'MAX_EXPORT_BYTES',1)
+    with pytest.raises(ValueError,match='бюджет'):database_tools.export_history(store.path,p)
+    assert not p.exists() and not list(tmp_path.glob('.dns-checker-export-*'))
+
+
+def test_history_export_corrupt_payload_cleanup(tmp_path):
+    from observability import Store
+    from database_tools import export_history
+    from test_v6 import report
+    store=Store(tmp_path/'db');ident=store.put(report());p=tmp_path/'out'
+    with store.connect() as c:c.execute('UPDATE runs SET successful=0 WHERE id=?',(ident,))
+    with pytest.raises(ValueError):export_history(store.path,p,include_payload=True)
+    assert not p.exists() and not list(tmp_path.glob('.dns-checker-export-*'))
+
+
+def test_history_export_cancel_before_source(tmp_path):
+    import threading
+    from cancellation import scope,Cancelled
+    from database_tools import export_history
+    stop=threading.Event();stop.set()
+    with scope(stop),pytest.raises(Cancelled):export_history(tmp_path/'missing',tmp_path/'out')

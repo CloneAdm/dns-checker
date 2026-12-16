@@ -108,3 +108,54 @@ def audit(path,limit=1000):
                 if len(examples)<20:examples.append(ident)
     checkpoint()
     return {'Status':'INCONSISTENT' if bad else 'OK','Checked':checked,'Total':counts['runs'],'Truncated':checked<counts['runs'],'Inconsistent':bad,'Examples':examples,'Note':'Аудит не исправляет данные и не меняет базу.'}
+
+
+MAX_EXPORT_BYTES=32*1024*1024
+
+
+def export_history(source,destination,limit=1000,agent=None,profile=None,domain=None,include_payload=False):
+    """Локальный JSONL, один SQLite-снимок, публикация только целого файла."""
+    from cancellation import checkpoint
+    from observability import Store,NAME,MAX_REPORT,decode_indexed_report
+    checkpoint()
+    if type(limit) is not int or not 1<=limit<=10000:raise ValueError('Лимит экспорта 1–10000')
+    if type(include_payload) is not bool:raise ValueError('Явное логическое разрешение содержимого отчётов')
+    where=[];params=[]
+    for key,value in (('agent',agent),('profile',profile),('domain',domain)):
+        if value is None:continue
+        if not isinstance(value,str) or not value or len(value)>(253 if key=='domain' else 64) or any(not ch.isprintable() or ch.isspace() for ch in value) or key!='domain' and not NAME.fullmatch(value):raise ValueError('Некорректный фильтр экспорта')
+        where.append(key+'=?');params.append(value)
+    source=Path(source).resolve(strict=True);destination=Path(destination)
+    if source==destination.resolve():raise ValueError('Источник и назначение совпадают')
+    if destination.exists() or destination.is_symlink():raise FileExistsError(destination)
+    columns='id,received,agent,profile,domain,queries,successful,ips'
+    sql='SELECT '+columns+(',CASE WHEN length(CAST(payload AS BLOB))<=? THEN payload ELSE NULL END' if include_payload else '')+' FROM runs'+(' WHERE '+' AND '.join(where) if where else '')+' ORDER BY received DESC,id DESC LIMIT ?'
+    if include_payload:params.insert(0,MAX_REPORT)
+    fd,temp=tempfile.mkstemp(prefix='.dns-checker-export-',suffix='.partial',dir=destination.parent)
+    count=0;size=0;truncated=False
+    try:
+        with os.fdopen(fd,'wb') as output,closing(open_readonly(source)) as conn:
+            conn.execute('BEGIN')
+            def write(value):
+                nonlocal size
+                checkpoint()
+                raw=(json.dumps(value,ensure_ascii=False,allow_nan=False,separators=(',',':'))+'\n').encode('utf-8')
+                if size+len(raw)>MAX_EXPORT_BYTES:raise ValueError('Превышен бюджет размера экспорта')
+                output.write(raw);size+=len(raw)
+            write({'Kind':'Header','Schema':1,'IncludePayload':include_payload})
+            for row in conn.execute(sql,(*params,limit+1)):
+                checkpoint()
+                if count==limit:truncated=True;break
+                ident,received,a,p,d,q,s,i=row[:8]
+                Store.history_cursor(received,ident)
+                if not all(isinstance(v,str) and NAME.fullmatch(v) for v in (a,p)) or not isinstance(d,str) or not 1<=len(d)<=253 or any(not ch.isprintable() or ch.isspace() for ch in d) or not all(type(v) is int and 0<=v<=100000 for v in (q,s,i)) or s>q:raise ValueError('Повреждённая строка истории; выполните аудит')
+                item={'Kind':'Run',**dict(zip(columns.split(','),row[:8]))}
+                if include_payload:item['Report']=decode_indexed_report((row[8],d,q,s,i))
+                write(item);count+=1
+            write({'Kind':'End','Count':count,'Truncated':truncated})
+            output.flush();os.fsync(output.fileno())
+        checkpoint()
+        os.link(temp,destination)
+    finally:
+        Path(temp).unlink(missing_ok=True)
+    return {'Status':'OK','Path':str(destination),'Count':count,'Truncated':truncated,'Bytes':size,'IncludePayload':include_payload}
