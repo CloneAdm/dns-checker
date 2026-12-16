@@ -11,11 +11,11 @@ WINDOWS_ONLY_EXCLUSIONS = {'test_dashboard.test_launcher_uv_and_explicit_python'
 ALLOWED = {'linux': set(), 'win32': LINUX_ONLY | BUSYBOX | WINDOWS_ONLY_EXCLUSIONS, 'darwin': LINUX_ONLY | BUSYBOX}
 
 
-def verify(path, platform=None, minimum=426):
+def verify(path, platform=None, minimum=428):
     platform = sys.platform if platform is None else platform
     if platform not in ALLOWED:
         raise ValueError('Unsupported release test platform: '+platform)
-    return {'platform':platform,**check(path,[],minimum=minimum,allowed_skips=ALLOWED[platform],details=True)}
+    return {'platform':platform,**check(path,[],minimum=minimum,minimum_passed=max(0,minimum-len(ALLOWED[platform])),allowed_skips=ALLOWED[platform],details=True)}
 
 
 def main():

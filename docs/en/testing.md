@@ -1,4 +1,6 @@
-# Isolated testing and CI (32.0.8)
+# Isolated testing and CI (32.0.9)
+
+Candidate 32.0.9: normalized JUnit identities and explicit passing-test floor. Minimum 428 tests; new CI required.
 
 Candidate 32.0.8: Isolated snapshot validates the entire manifest before copying and rejects noncanonical names, case collisions and duplicate uv.lock; five regression cases. Minimum 426 tests; new CI required.
 

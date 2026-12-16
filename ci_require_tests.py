@@ -16,7 +16,7 @@ def check(path,required,*,minimum=1,no_skips=False,minimum_passed=0,allowed_skip
     parents={child:parent for parent in root.iter() for child in parent}
     identities=set()
     for case in cases:
-        identity=(case.get('classname',''),case.get('name'))
+        identity=(case.get('classname','').removeprefix('tests.'),case.get('name'))
         if not identity[1] or identity in identities:raise ValueError('Неоднозначный идентификатор теста JUnit')
         identities.add(identity)
         if any(child.tag not in ('properties','system-out','system-err','skipped','failure','error') for child in case):raise ValueError('Неизвестный элемент результата JUnit')

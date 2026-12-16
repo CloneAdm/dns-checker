@@ -134,3 +134,22 @@ def test_snapshot_rejects_alias_before_copy(tmp_path,entry):
     target=tmp_path/'target'
     with pytest.raises(ValueError):launcher.snapshot(root,target)
     assert not target.exists()
+
+
+def test_junit_rejects_normalized_duplicate(tmp_path):
+    from ci_require_tests import check
+    p=tmp_path/'result.xml'
+    p.write_text('<testsuite><testcase classname="m" name="a"/><testcase classname="tests.m" name="a"/></testsuite>',encoding='utf-8')
+    with pytest.raises(ValueError,match='идентификатор'):check(p,[])
+
+
+def test_gate_passed_floor(monkeypatch,tmp_path):
+    import ci_skip_policy as gate
+    calls=[]
+    def check(path,required,**kwargs):
+        calls.append(kwargs)
+        return {'passed':422}
+    monkeypatch.setattr(gate,'check',check)
+    gate.verify(tmp_path/'results.xml','win32',minimum=428)
+    gate.verify(tmp_path/'results.xml','linux',minimum=428)
+    assert [c['minimum_passed'] for c in calls]==[422,428]
