@@ -356,3 +356,47 @@ def test_matrix_invalid_provenance_is_ambiguous(tmp_path,bad):
     s.put(r,agent="a",profile="default")
     row=latest_matrix(s,"example.org","default")["Rows"][0]
     assert row["Status"]=="INCONCLUSIVE" and row["Comparable"]==0
+
+
+def test_report_compare_context_change_even_if_answers_same():
+    from observability import compare_reports
+    a,b=report(),report()
+    a['Queries'][0]['ActualTransport']='UDP';b['Queries'][0]['ActualTransport']='TCP'
+    result=compare_reports(a,b)
+    assert result['Changes']==[] and result['Comparable']==0 and result['Partial']
+    assert len(result['ContextChanges'])==1 and result['LatencyChanges']==[]
+
+
+def test_report_compare_unknown_not_same():
+    from observability import compare_reports
+    a,b=report(status='TIMEOUT'),report(status='TIMEOUT')
+    result=compare_reports(a,b)
+    assert result['Common']==1 and result['Comparable']==0 and result['Partial'] and len(result['UnknownComparisons'])==1
+
+
+@pytest.mark.parametrize('key,value',[('Queries',2),('Successful',0),('UniqueIPs',2),('Queries',True)])
+def test_report_compare_inconsistent_counters(key,value):
+    from observability import compare_reports
+    a=report();a['Summary'][key]=value
+    with pytest.raises(ValueError,match='Сводка'):compare_reports(a,report())
+
+
+def test_report_compare_missing_measurement_coverage():
+    from observability import compare_reports
+    a,b=report(),report();b['Queries'][0]['DNS']='1.1.1.1'
+    result=compare_reports(a,b)
+    assert result['Partial'] and len(result['OnlyLeft'])==len(result['OnlyRight'])==1
+
+
+def test_report_compare_confirmed_total():
+    from observability import compare_reports
+    result=compare_reports(report(),report('192.0.2.2'))
+    assert result['Comparable']==1 and result['ConfirmedIPChanges']==1 and not result['Partial']
+
+
+def test_report_compare_cancel_before_validation():
+    import threading
+    from cancellation import scope,Cancelled
+    from observability import compare_reports
+    stop=threading.Event();stop.set()
+    with scope(stop),pytest.raises(Cancelled):compare_reports(None,None)

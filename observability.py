@@ -293,27 +293,73 @@ def measurement_addresses(q):
 
 
 def compare_reports(left,right):
+    """Compare canonical measurements with explicit evidence coverage."""
+    from cancellation import checkpoint
+    from answer_groups import canonical_signature,DETERMINATE
+    import math
+    checkpoint()
+    def context_text(value,limit):
+        if not isinstance(value,str) or len(value)>limit or (value and not value.isprintable()):
+            raise ValueError('Некорректный контекст измерения')
+        return value
     def keyed(r):
-        rows={}
-        for q in r.get('Queries',[]):
-            key=measurement_key(q)
+        if not isinstance(r,dict) or not isinstance(r.get('Summary'),dict) or not isinstance(r.get('Queries'),list) or len(r['Queries'])>10000:
+            raise ValueError('Некорректный отчёт для сравнения')
+        network=r.get('Network',{})
+        if not isinstance(network,dict):raise ValueError('Некорректный сетевой блок')
+        interface=context_text(network.get('Interface',''),256)
+        rows={};all_ips=set();positive=0
+        for q in r['Queries']:
+            checkpoint()
+            try:
+                if not isinstance(q,dict) or not isinstance(q.get('DNS'),str):
+                    raise ValueError('Некорректный резолвер')
+                status,ips=canonical_signature(q)
+                key=measurement_key(q)
+                if not isinstance(key[2],str) or not key[2] or len(key[2])>64 or not key[2].isprintable() or type(key[3]) is not int or not 1<=key[3]<=65535:
+                    raise ValueError('Некорректный ключ измерения')
+            except (TypeError,KeyError) as exc:
+                raise ValueError('Некорректная строка DNS') from exc
             if key in rows:raise ValueError('Неоднозначные строки отчёта: сравнение невозможно')
-            rows[key]=(q['Status'],measurement_addresses(q))
-        return rows
-    if left['Summary']['Domain']!=right['Summary']['Domain']: raise ValueError('Сравнивайте один и тот же домен')
-    a,b=keyed(left),keyed(right)
-    def contexts(r):
-        return {measurement_key(q):(q.get('Endpoint',''),q.get('ActualTransport',''),r.get('Network',{}).get('Interface','')) for q in r['Queries']}
-    ca,cb=contexts(left),contexts(right)
-    comparable={k for k in a.keys()&b.keys() if ca[k]==cb[k]}
-    changes=[dict(Key=list(k),Before=a[k],After=b[k],ConfirmedIPChange=k in comparable and a[k][0] in ('OK','NXDOMAIN','NO_RECORDS') and b[k][0] in ('OK','NXDOMAIN','NO_RECORDS') and a[k][1]!=b[k][1]) for k in sorted(a.keys()&b.keys()) if a[k]!=b[k]]
-    def measurements(r):
-        n=r.get('Network',{}); return {k:n.get(k,[]) for k in ('PublicIPs','Routes','HTTP','ASN')}
-    def latencies(r):
-        import math
-        return {measurement_key(q):q.get('DNS_ms') for q in r['Queries'] if q['Status']=='OK' and type(q.get('DNS_ms')) in (int,float) and 0<=q['DNS_ms']<=1e12 and math.isfinite(q['DNS_ms'])}
-    la,lb=latencies(left),latencies(right)
-    return dict(Domain=left['Summary']['Domain'],Common=len(a.keys()&b.keys()),Changes=changes,OnlyLeft=[list(k) for k in sorted(a.keys()-b.keys())],OnlyRight=[list(k) for k in sorted(b.keys()-a.keys())],LatencyChanges=[dict(Key=list(k),Before_ms=la[k],After_ms=lb[k],Delta_ms=round(lb[k]-la[k],1)) for k in sorted(la.keys()&lb.keys()&comparable)],NetworkBefore=measurements(left),NetworkAfter=measurements(right),RouteComparison=__import__('operations').routes(left,right),Note='Сравнение наблюдений; не доказывает причинную роль VPN.')
+            all_ips.update(ips);positive+=status=='OK'
+            ctx=(context_text(q.get('Endpoint',''),2048),context_text(q.get('ActualTransport',''),64),interface)
+            ms=q.get('DNS_ms')
+            latency=ms if status=='OK' and type(ms) in (int,float) and 0<=ms<=1e12 and math.isfinite(ms) else None
+            rows[key]=((status,list(ips)),ctx,latency)
+        summary=r['Summary']
+        counters=(summary.get('Queries'),summary.get('Successful'),summary.get('UniqueIPs'))
+        if any(type(v) is not int for v in counters) or counters!=(len(rows),positive,len(all_ips)):
+            raise ValueError('Сводка и наблюдения отчёта не согласованы')
+        return rows,network
+    if not isinstance(left,dict) or not isinstance(right,dict) or not isinstance(left.get('Summary'),dict) or not isinstance(right.get('Summary'),dict):
+        raise ValueError('Некорректный отчёт для сравнения')
+    domain=left['Summary'].get('Domain')
+    if not isinstance(domain,str) or not domain or domain!=right['Summary'].get('Domain'):
+        raise ValueError('Сравнивайте один и тот же домен')
+    a,na=keyed(left);b,nb=keyed(right)
+    common=sorted(a.keys()&b.keys());changes=[];latencies=[];contexts=[];unknown=[];comparable=0
+    for k in common:
+        checkpoint()
+        before,ca,la=a[k];after,cb,lb=b[k]
+        same=ca==cb;determinate=before[0] in DETERMINATE and after[0] in DETERMINATE
+        if not same:
+            contexts.append(dict(Key=list(k),Before=dict(zip(('Endpoint','ActualTransport','Interface'),ca)),After=dict(zip(('Endpoint','ActualTransport','Interface'),cb))))
+        if not determinate:unknown.append(list(k))
+        if same and determinate:comparable+=1
+        if before!=after:
+            changes.append(dict(Key=list(k),Before=before,After=after,ConfirmedIPChange=same and determinate and before[1]!=after[1],ContextChanged=not same))
+        if same and la is not None and lb is not None:
+            latencies.append(dict(Key=list(k),Before_ms=la,After_ms=lb,Delta_ms=round(lb-la,1)))
+    def measurements(network):
+        return {k:network.get(k,[]) for k in ('PublicIPs','Routes','HTTP','ASN')}
+    only_left=[list(k) for k in sorted(a.keys()-b.keys())];only_right=[list(k) for k in sorted(b.keys()-a.keys())]
+    confirmed=sum(r['ConfirmedIPChange'] for r in changes)
+    route_comparison=__import__('operations').routes(left,right)
+    checkpoint()
+    return dict(Domain=domain,Common=len(common),Comparable=comparable,Changes=changes,ConfirmedIPChanges=confirmed,OnlyLeft=only_left,OnlyRight=only_right,
+                ContextChanges=contexts,UnknownComparisons=unknown,Partial=bool(only_left or only_right or contexts or unknown) or not common,
+                LatencyChanges=latencies,NetworkBefore=measurements(na),NetworkAfter=measurements(nb),RouteComparison=route_comparison,
+                Note='Сравнение наблюдений; не доказывает причинную роль VPN. Отсутствие подтверждённых изменений не означает полное совпадение.')
 
 
 

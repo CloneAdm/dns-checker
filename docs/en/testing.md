@@ -1,4 +1,6 @@
-# Isolated testing and CI (41.3.0)
+# Isolated testing and CI (41.4.0)
+
+Candidate 41.4.0: SQLite report comparison: summary consistency, context changes even with unchanged answers, coverage, unknown comparisons and confirmed IP-change count, cancellation. Nine regression cases. Minimum 798 tests; native CI and manual Windows verification pending.
 
 Candidate 41.3.0: Robust DNS grouping: unknown and conflicting repeated measurements cannot vote, malformed statuses do not crash, wire addresses exclude local scope IDs, cooperative cancellation. Nine regression cases. Minimum 789 tests; native CI and manual Windows verification pending.
 
