@@ -197,3 +197,10 @@ def test_network_snapshot_rejects_invalid_explicit_timestamp(tmp_path,stamp):
     with pytest.raises(ValueError,match='время|Время'):network_snapshot.load(p)
     p.write_text(json.dumps({**base,'CapturedUTC':'2026-01-01T00:00:00Z'}),encoding='utf-8')
     assert network_snapshot.load(p)['Schema']==1
+
+def test_network_capture_existing_target_skips_inventory(tmp_path,monkeypatch):
+    import network_snapshot,local_network
+    p=tmp_path/'existing.json';p.write_text('keep',encoding='utf-8')
+    monkeypatch.setattr(local_network,'inventory',lambda:pytest.fail('inventory for existing target'))
+    with pytest.raises(FileExistsError):network_snapshot.capture(p)
+    assert p.read_text(encoding='utf-8')=='keep'

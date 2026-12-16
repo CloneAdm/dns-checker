@@ -1,4 +1,6 @@
-# Isolated testing and CI (37.2.0)
+# Isolated testing and CI (37.3.0)
+
+Candidate 37.3.0: reject existing snapshot destination before inventory. Minimum 550 tests; native CI and manual Windows verification pending.
 
 Candidate 37.2.0: propagate cancellation across rule evaluation. Minimum 549 tests; native CI and manual Windows verification pending.
 

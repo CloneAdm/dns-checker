@@ -8,11 +8,11 @@ from pathlib import Path
 def capture(path):
     from cancellation import checkpoint
     checkpoint()
+    path = Path(path)
+    if path.exists() or path.is_symlink():raise FileExistsError(path)
     from local_network import inventory
     data = {'Schema':1,'CapturedUTC':dt.datetime.now(dt.timezone.utc).isoformat(),'Network':inventory()}
-    path = Path(path)
     import tempfile
-    if path.exists() or path.is_symlink():raise FileExistsError(path)
     validate_network(data['Network'])
     fd,tmp=tempfile.mkstemp(prefix='.network-',suffix='.partial',dir=path.parent)
     try:
