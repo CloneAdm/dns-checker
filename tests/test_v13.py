@@ -400,3 +400,30 @@ def test_report_compare_cancel_before_validation():
     from observability import compare_reports
     stop=threading.Event();stop.set()
     with scope(stop),pytest.raises(Cancelled):compare_reports(None,None)
+
+
+@pytest.mark.parametrize('url',['https://example.org/a/../b','https://example.org/a/%2e%2e/b','https://example.org/a%5cb','https://example.org/a%0ab','https://example.org/a%252e','https://example.org/'+'x'*2048])
+def test_collector_url_ambiguous_path_rejected(url):
+    from observability import collector_address
+    with pytest.raises(ValueError):collector_address(url)
+
+
+def test_collector_url_keeps_base_prefix():
+    from observability import collector_address
+    assert collector_address('https://example.org/dns-checker/')=='https://example.org/dns-checker'
+    assert collector_address('http://[::1]:8080/')=='http://[::1]:8080'
+
+
+@pytest.mark.parametrize('ack',[False,True])
+def test_collector_cancellation_at_http_headers(monkeypatch,ack):
+    import threading,httpx,observability
+    from cancellation import scope,Cancelled
+    stop=threading.Event()
+    def respond(request):
+        stop.set()
+        return httpx.Response(200,json={'status':'stored','id':'test'})
+    real=httpx.Client
+    monkeypatch.setattr(observability.httpx,'Client',lambda **kw:real(transport=httpx.MockTransport(respond),**kw))
+    monkeypatch.setenv('DNS_CHECKER_AGENT_TOKEN','token')
+    cfg={'CollectorURL':'https://example.org','NetworkTimeout':1,'AgentName':'local','NetworkProfile':'default'}
+    with scope(stop),pytest.raises(Cancelled):observability.agent_send(cfg,report(),'test',require_ack=ack)

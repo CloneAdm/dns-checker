@@ -1,4 +1,6 @@
-# Isolated testing and CI (41.4.0)
+# Isolated testing and CI (41.5.0)
+
+Candidate 41.5.0: Collector HTTP boundary: bounded URL length, reject ambiguous paths and repeated encoding, preserve base prefixes, cancellation and total deadline checked at response headers with or without acknowledgement. Nine regression cases. Minimum 807 tests; native CI and manual Windows verification pending.
 
 Candidate 41.4.0: SQLite report comparison: summary consistency, context changes even with unchanged answers, coverage, unknown comparisons and confirmed IP-change count, cancellation. Nine regression cases. Minimum 798 tests; native CI and manual Windows verification pending.
 

@@ -364,9 +364,13 @@ def compare_reports(left,right):
 
 
 def collector_address(url):
-    if not isinstance(url,str) or any(c.isspace() or not c.isprintable() for c in url):raise ValueError('Некорректный URL коллектора')
+    if not isinstance(url,str) or not 1<=len(url)<=2048 or '\\' in url or any(c.isspace() or not c.isprintable() for c in url):raise ValueError('Некорректный URL коллектора')
     u=urlsplit(url); _=u.port
     if not u.hostname or u.username is not None or u.password is not None or '?' in url or '#' in url or u.port==0 or not (u.scheme=='https' or (u.scheme=='http' and u.hostname in ('localhost','127.0.0.1','::1'))):raise ValueError('Коллектор: HTTPS (HTTP только loopback), без учётных данных и параметров')
+    from urllib.parse import unquote
+    path=unquote(u.path)
+    if '\\' in path or any(c.isspace() or not c.isprintable() for c in path) or any(part in ('.','..') for part in path.split('/')) or '%' in path:
+        raise ValueError('Неоднозначный путь коллектора')
     return url.rstrip('/')
 
 
@@ -381,6 +385,8 @@ def agent_send(cfg, report, run_id, require_ack=False):
         deadline=time.monotonic()+min(90,max(1,cfg['NetworkTimeout']*3))
         with c.stream('POST',url.rstrip('/')+'/api/v1/ingest',headers={'Authorization':'Bearer '+token,'Accept-Encoding':'identity'},json={'id':run_id,'agent':cfg['AgentName'],'profile':cfg['NetworkProfile'],'report':report}) as r:
             r.raise_for_status()
+            checkpoint()
+            if time.monotonic()>=deadline:raise ValueError('Превышен бюджет подтверждения коллектора')
             if require_ack:
                 from strict_json import loads
                 if r.status_code!=200 or r.headers.get('content-encoding','identity').lower()!='identity':raise ValueError('Некорректное подтверждение коллектора')
@@ -393,6 +399,7 @@ def agent_send(cfg, report, run_id, require_ack=False):
                 ack=loads(raw.decode('utf-8'))
                 checkpoint()
                 if not isinstance(ack,dict) or ack.get('id')!=run_id or ack.get('status')!='stored':raise ValueError('Нет подтверждения UUID от коллектора')
+    checkpoint()
 
 
 def telegram(cfg,report,comparison):
