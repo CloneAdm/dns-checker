@@ -1,4 +1,6 @@
-# Isolated testing and CI (35.7.0)
+# Isolated testing and CI (35.8.0)
+
+Candidate 35.8.0: integrate local network inventory cancellation. Minimum 522 tests; native CI and manual Windows verification pending.
 
 Candidate 35.7.0: integrate observer deadline and inherited cancellation. Minimum 520 tests; native CI and manual Windows verification pending.
 
