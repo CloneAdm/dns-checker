@@ -1,4 +1,6 @@
-# Isolated testing and CI (32.9.0)
+# Isolated testing and CI (33.0.0)
+
+Candidate 33.0.0: Rule-based availability bounds JSON at the SQLite read boundary; oversized or corrupt reports count as UNKNOWN. One regression. Minimum 447 tests.
 
 Candidate 32.9.0: SSE validates counter types and bounds server-side; corrupt rows produce an explicit invalid snapshot instead of broken streams or misleading totals. Two regressions. Minimum 446 tests.
 

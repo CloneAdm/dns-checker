@@ -191,3 +191,15 @@ def test_router_agent_https_retry(tmp_path):
             subprocess.run(['sh',str(root/'router-agent.sh'),'retry'],env=env,check=True,timeout=30,capture_output=True)
             assert len(seen)==2 and seen[0]==seen[1] and len(store.list())==1 and not list(spool.glob('*.json'))
         finally:server.shutdown();thread.join(3)
+
+def test_availability_oversize_payload_is_unknown(tmp_path,monkeypatch):
+    from observability import Store,MAX_REPORT
+    from availability import summarize
+    import report_rules
+    store=Store(tmp_path/'db');ident=store.put(report(),'pc','direct')
+    with store.connect() as c:c.execute('UPDATE runs SET payload=? WHERE id=?',(' '*(MAX_REPORT+1),ident))
+    monkeypatch.setattr(report_rules,'evaluate',lambda *args:pytest.fail('oversized payload evaluated'))
+    rules=[{'name':'http','kind':'http-status','status':200}]
+    result=summarize(store,'pc','direct','example.com',rules=rules)
+    assert result['Checks']=={'PASS':0,'FAIL':0,'UNKNOWN':1}
+    assert result['ObservedSuccessPercent'] is None
