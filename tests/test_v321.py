@@ -95,3 +95,27 @@ def test_tui_noninteractive_no_scan(monkeypatch,capsys):
     with patch.object(d,'run',side_effect=AssertionError('No implicit scan')):
         assert d.main(['--config',str(d.ROOT/'config.json'),'--plain-tui'])==2
     assert 'терминал' in capsys.readouterr().err
+
+
+@pytest.mark.parametrize('tty,explicit,expected',[(False,False,'utf-8'),(False,True,'cp1252'),(True,False,'cp1252')])
+def test_cli_stream_encoding(tty,explicit,expected):
+    import io
+    class Stream(io.TextIOWrapper):
+        def isatty(self):return tty
+    raw=io.BytesIO()
+    stream=Stream(raw,encoding='cp1252',errors='strict')
+    try:
+        d.configure_cli_stream(stream,explicit_encoding=explicit)
+        assert stream.encoding.lower()==expected
+        stream.write('Проверка');stream.flush()
+        assert raw.getvalue()==('Проверка'.encode('utf-8') if expected=='utf-8' else 'Проверка'.encode('cp1252','backslashreplace'))
+    finally:stream.detach()
+
+
+@pytest.mark.parametrize('args',[['--help'],['tools','--help'],['web','--help']])
+def test_cli_help_redirected(args):
+    import subprocess
+    env={**os.environ,'PYTHONIOENCODING':'cp1252:strict','PYTHONUTF8':'0'}
+    proc=subprocess.run([sys.executable,str(d.ROOT/'check_dns.py'),*args],cwd=d.ROOT,env=env,capture_output=True,timeout=30)
+    assert proc.returncode==0,proc.stderr.decode('cp1252',errors='replace')
+    assert b'usage:' in proc.stdout.lower()

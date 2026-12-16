@@ -20,3 +20,5 @@ Use arrows, Enter, Tab, mouse, F5, F2 and Esc. For PyPI access problems use a tr
 ## Version 6.0
 
 [Network diagnostics, history and agents](monitoring.md). Install native route tools when needed (tracert on Windows, traceroute/MTR on Unix). prompt_toolkit is the default UI; experimental Textual is selected by `--tui --textual`. Additional checks are opt-in.
+
+Starting with candidate 32.0.6, redirected CLI output defaults to UTF-8. Explicit `PYTHONIOENCODING` and terminal encodings are preserved; characters unsupported by a strict encoding are escaped instead of causing a crash. Read redirected data as UTF-8 or an explicitly agreed encoding. No system encoding changes are made.

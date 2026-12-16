@@ -1,4 +1,6 @@
-# Тестирование 32.0.5: изолированная среда
+# Тестирование 32.0.6: изолированная среда
+
+CI 32.0.5: Linux/macOS — 4 успешных задания; Windows 3.10 — 407 passed, 6 разрешённых пропусков, затем ошибка CLI CP1252; Windows 3.13 — 406 passed, 1 DDR HTTP/2 failure, 6 разрешённых пропусков. Кандидат 32.0.6 исправляет CLI, устраняет возможную гонку закрытия тестового TLS и добавляет 6 регрессий (минимум 419). Повторный CI необходим.
 
 Кандидат 32.0.5 исправляет ошибки чтения UTF-8 в Windows-тестах и требует подтверждения OpenSSL 3 перед запуском pytest. CI 32.0.4: Windows 3.10 — 396 passed, 8 failed, 9 skipped; Windows 3.13 — 397 passed, 7 failed, 9 skipped. Причина сбоя DDR HTTP/2 ещё не подтверждена; вывод результата добавлен к assertion.
 
@@ -34,7 +36,7 @@ Docker строит отдельный Linux-образ из снимка фай
 ```powershell
 $img = docker inspect dns-checker-ci-runner-1 --format '{{.Image}}'
 $base = docker image inspect $img --format '{{index .RepoDigests 0}}'
-Get-Content -Raw Dockerfile.runner | docker build --build-arg "RUNNER_BASE=$base" -t dns-checker-runner:32.0.5 -
+Get-Content -Raw Dockerfile.runner | docker build --build-arg "RUNNER_BASE=$base" -t dns-checker-runner:32.0.6 -
 ```
 
 Если контейнер уже удалён, возьмите digest сохранённого исходного образа через `docker image ls --digests`. Если digest отсутствует, укажите проверенный version tag вручную. Образ не содержит кода, конфигурации или токенов проектов. После безопасной перерегистрации, из папки существующего Compose с его фактическим именем файла (здесь `compose.yaml` — пример), используйте `compose.runner.override.yaml` из DNS Checker:

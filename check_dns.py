@@ -29,7 +29,7 @@ import suite
 import network_tools
 
 ROOT = Path(sys.executable if getattr(sys, "frozen", False) else __file__).resolve().parent
-VERSION = '32.0.5'
+VERSION = '32.0.6'
 GROUPS = ('All', 'RU', 'Global', 'ISP', 'System', 'Custom')
 TRANSPORTS = ('Auto', 'UDP', 'TCP', 'DoH', 'DoT', 'All')
 TYPES = ('A', 'AAAA', 'Both')
@@ -554,6 +554,22 @@ def _scan(cfg,servers,previous,emit,on_query,on_report):
     if cfg['ExitOnChange'] and (events or changes): return 4,queries
     return (0 if summary['Successful'] else 1),queries
 
+def configure_cli_stream(stream, *, explicit_encoding=False):
+    """Preserve terminal/explicit encodings; use UTF-8 for redirected CLI output."""
+    reconfigure = getattr(stream, 'reconfigure', None)
+    if not callable(reconfigure):
+        return
+    options = {}
+    if not stream.isatty() and not explicit_encoding:
+        options['encoding'] = 'utf-8'
+    if getattr(stream, 'errors', None) == 'strict':
+        options['errors'] = 'backslashreplace'
+    if options:
+        reconfigure(**options)
+
+
 if __name__=='__main__':
+    for stream in (sys.stdout, sys.stderr):
+        configure_cli_stream(stream, explicit_encoding=bool(os.environ.get('PYTHONIOENCODING')))
     try: raise SystemExit(main())
     except KeyboardInterrupt: raise SystemExit(130)

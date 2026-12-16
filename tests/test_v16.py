@@ -73,7 +73,7 @@ def test_ddr_h2_transaction(tmp_path):
     subprocess.run(['openssl','req','-x509','-newkey','rsa:2048','-nodes','-days','1','-subj','/CN=localhost','-addext','subjectAltName=DNS:localhost,IP:127.0.0.1','-keyout',str(key),'-out',str(cert)],check=True,capture_output=True)
     ctx=ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER);ctx.load_cert_chain(cert,key);ctx.set_alpn_protocols(['h2'])
     def attempt(media):
-        errors=[]
+        errors=[]; client_done=threading.Event()
         with socket.socket() as server:
             server.bind(('127.0.0.1',0));server.listen(1);server.settimeout(5)
             def handle():
@@ -88,17 +88,23 @@ def test_ddr_h2_transaction(tmp_path):
                                 if isinstance(event,h2.events.RequestReceived):assert dict(event.headers)[':path']=='/dns-query'
                                 if isinstance(event,h2.events.DataReceived):body+=event.data;h.acknowledge_received_data(event.flow_controlled_length,event.stream_id)
                                 if isinstance(event,h2.events.StreamEnded):
-                                    wire=dns.message.make_response(dns.message.from_wire(body)).to_wire();h.send_headers(event.stream_id,[(':status','200'),('content-type',media)]);h.send_data(event.stream_id,wire,end_stream=True);conn.sendall(h.data_to_send());return
+                                    wire=dns.message.make_response(dns.message.from_wire(body)).to_wire();h.send_headers(event.stream_id,[(':status','200'),('content-type',media)]);h.send_data(event.stream_id,wire,end_stream=True);conn.sendall(h.data_to_send())
+                                    # Keep TLS alive while the client processes SETTINGS and the answer.
+                                    # Immediate close with unread control frames can reset TCP on Windows.
+                                    if not client_done.wait(10):raise TimeoutError('DDR client did not finish')
+                                    return
                             data=h.data_to_send()
                             if data:conn.sendall(data)
                 except Exception as exc:errors.append(exc)
             t=threading.Thread(target=handle,daemon=True);t.start()
             try:result=verify_tls({**config(),'TLSCAFile':str(cert)},'127.0.0.1','localhost',server.getsockname()[1],'h2',query='example.com',path='/dns-query')
-            finally:t.join(6)
+            finally:
+                client_done.set();t.join(6)
+            assert not t.is_alive(), 'DDR server did not terminate'
             assert not errors,errors
             return result
     verified=attempt('application/dns-message')
-    assert verified['Status']=='DNS_VERIFIED',verified
+    if verified['Status']!='DNS_VERIFIED':pytest.fail(repr(verified),pytrace=False)
     assert attempt('text/html')['Status']=='DNS_ERROR'
     with pytest.raises(ValueError):verify_tls(config(),'127.0.0.1','localhost',443,'h2',query='example.com',path='//bad.example/')
 

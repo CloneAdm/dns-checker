@@ -1,4 +1,6 @@
-# Isolated testing and CI (32.0.5)
+# Isolated testing and CI (32.0.6)
+
+CI 32.0.5: four Linux/macOS jobs passed; Windows 3.10 had 407 passing tests and six allowed skips, then a CP1252 CLI failure; Windows 3.13 had 406 passing tests, one DDR HTTP/2 failure and six allowed skips. Candidate 32.0.6 fixes CLI output and a potential TLS fixture close race, with six additional regression cases (minimum 419). New CI is required.
 
 Candidate 32.0.5 fixes explicit UTF-8 reads in Windows tests and requires OpenSSL 3 before pytest. CI 32.0.4: Windows 3.10 had 396 passed, 8 failed, 9 skipped; Windows 3.13 had 397 passed, 7 failed, 9 skipped. The DDR HTTP/2 failure remains undiagnosed; the assertion now includes the result.
 
