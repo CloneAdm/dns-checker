@@ -5,13 +5,16 @@ import re
 import unicodedata
 from pathlib import Path, PurePosixPath
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
 import uuid
 
 ROOT=Path(__file__).resolve().parent
-IMAGE='dns-checker-test:40.4.0'
+IMAGE='dns-checker-test:40.5.0'
+MAX_SOURCE_FILE=32*1024*1024
+MAX_SOURCE_TOTAL=100*1024*1024
 
 
 def run(args, *, cwd=None, env=None):
@@ -24,11 +27,49 @@ def checked(args, **kwargs):
     if code: raise RuntimeError(f'Command failed ({code}): {args[0]}')
 
 
+def redirected(path):
+    try:
+        info=path.lstat()
+    except FileNotFoundError:
+        return False
+    return stat.S_ISLNK(info.st_mode) or bool(getattr(info,'st_file_attributes',0)&0x400)
+
+
+def source_signature(info):
+    if not stat.S_ISREG(info.st_mode) or info.st_nlink!=1:
+        raise ValueError('Source must be a regular single-link file')
+    return (info.st_dev,info.st_ino,info.st_size,info.st_mtime_ns)
+
+
+def copy_source(src,dst,expected):
+    if redirected(src):
+        raise ValueError('Source redirected during snapshot')
+    dst.parent.mkdir(parents=True,exist_ok=True)
+    with src.open('rb') as incoming:
+        info=os.fstat(incoming.fileno())
+        if source_signature(info)!=expected:
+            raise ValueError('Source changed before snapshot')
+        count=0
+        with dst.open('xb') as outgoing:
+            while True:
+                chunk=incoming.read(65536)
+                if not chunk:break
+                count+=len(chunk)
+                if count>expected[2]:
+                    raise ValueError('Source grew during snapshot')
+                outgoing.write(chunk)
+        if count!=expected[2] or source_signature(os.fstat(incoming.fileno()))!=expected:
+            raise ValueError('Source changed during snapshot')
+        if redirected(src) or source_signature(src.stat())!=expected:
+            raise ValueError('Source replaced during snapshot')
+        os.chmod(dst,stat.S_IMODE(info.st_mode))
+
+
 def safe_local(root, relative):
     path=root
     for part in PurePosixPath(relative).parts:
         path=path/part
-        if path.is_symlink() or getattr(path,'is_junction',lambda:False)():
+        if redirected(path):
             raise ValueError(f'Symlink/junction refused: {path}')
     if not path.resolve().is_relative_to(root.resolve()):raise ValueError('Path escaped root')
     return path
@@ -40,7 +81,7 @@ def snapshot(root, target):
     if len(raw)>262144:raise ValueError('Source manifest too large')
     files=raw.decode('utf-8').splitlines()
     if not 1<=len(files)<=2000 or len({unicodedata.normalize('NFC',name).casefold() for name in files+['uv.lock']})!=len(files)+1:raise ValueError('Invalid source manifest')
-    copies=[];spellings={}
+    copies=[];spellings={};total=0
     for name in files+['uv.lock']:
         p=PurePosixPath(name)
         if not p.parts or p.as_posix()!=name or p.is_absolute() or '..' in p.parts or '\\' in name or ':' in name or any(part.endswith((' ','.')) for part in p.parts):raise ValueError('Unsafe source path')
@@ -53,9 +94,26 @@ def snapshot(root, target):
             spellings[key]=spelling
         src=safe_local(root,name)
         if not src.is_file():raise ValueError(f'Missing source file: {name}')
-        copies.append((src,target/name))
-    for src,dst in copies:
-        dst.parent.mkdir(parents=True,exist_ok=True);shutil.copy2(src,dst)
+        signature=source_signature(src.stat())
+        size=signature[2]
+        total+=size
+        if size>MAX_SOURCE_FILE or total>MAX_SOURCE_TOTAL:
+            raise ValueError('Source snapshot exceeds size budget')
+        copies.append((src,name,signature))
+    target=Path(target)
+    if redirected(target) or (target.exists() and (not target.is_dir() or any(target.iterdir()))):
+        raise ValueError('Snapshot target must be absent or an empty directory')
+    # Build completely outside the final destination; a failed copy never
+    # exposes a partial snapshot to uv or Docker.
+    with tempfile.TemporaryDirectory(prefix='.snapshot-',dir=target.parent) as tmp:
+        staged=Path(tmp)/'source';staged.mkdir()
+        for src,name,signature in copies:
+            copy_source(src,staged/name,signature)
+        if redirected(target):
+            raise ValueError('Snapshot target redirected')
+        if target.exists():
+            target.rmdir()
+        staged.rename(target)
 
 
 def test_env(root):

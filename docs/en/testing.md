@@ -1,4 +1,6 @@
-# Isolated testing and CI (40.4.0)
+# Isolated testing and CI (40.5.0)
+
+Candidate 40.5.0: Isolated test snapshots: per-file and aggregate size limits, regular single-link sources, source identity and consistency checks, staged publication and cleanup on failure, no overwrite of a nonempty target. Eight regression cases. Minimum 711 tests; native CI and manual Windows verification pending.
 
 Candidate 40.4.0: Agent matrix: comparable actual transport and endpoint cohorts, coverage and missing agents; eight regression cases. Minimum 703 tests; native CI and manual Windows verification pending.
 

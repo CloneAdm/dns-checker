@@ -198,3 +198,68 @@ def test_snapshot_rejects_parent_case_collision(tmp_path):
     (root/'docs').mkdir();(root/'docs/a.txt').write_text('a',encoding='utf-8')
     with pytest.raises(ValueError,match='collision'):launcher.snapshot(root,tmp_path/'target')
     assert not (tmp_path/'target').exists()
+
+
+@pytest.mark.parametrize('kind',['file','total'])
+def test_snapshot_size_budget(tmp_path,monkeypatch,kind):
+    root=tmp_path/'source';source(root)
+    monkeypatch.setattr(launcher,'MAX_SOURCE_FILE',3 if kind=='file' else 100)
+    monkeypatch.setattr(launcher,'MAX_SOURCE_TOTAL',100 if kind=='file' else 9)
+    with pytest.raises(ValueError,match='size budget'):
+        launcher.snapshot(root,tmp_path/'target')
+    assert not (tmp_path/'target').exists()
+
+
+def test_snapshot_nonempty_target_preserved(tmp_path):
+    root=tmp_path/'source';source(root)
+    target=tmp_path/'target';target.mkdir();(target/'keep').write_text('keep')
+    with pytest.raises(ValueError,match='empty directory'):
+        launcher.snapshot(root,target)
+    assert list(target.iterdir())==[target/'keep']
+
+
+def test_snapshot_empty_target_publication(tmp_path):
+    root=tmp_path/'source';source(root)
+    target=tmp_path/'target';target.mkdir()
+    launcher.snapshot(root,target)
+    assert (target/'check_dns.py').read_text()=='print(1)'
+    assert sorted(p.name for p in target.iterdir())==['check_dns.py','uv.lock']
+
+
+def test_snapshot_failure_leaves_target_empty(tmp_path,monkeypatch):
+    root=tmp_path/'source';source(root)
+    target=tmp_path/'target';target.mkdir()
+    original=launcher.copy_source
+    def fail(src,dst,signature):
+        if src.name=='uv.lock':raise OSError('copy failed')
+        original(src,dst,signature)
+    monkeypatch.setattr(launcher,'copy_source',fail)
+    with pytest.raises(OSError,match='copy failed'):launcher.snapshot(root,target)
+    assert not list(target.iterdir())
+    assert not list(tmp_path.glob('.snapshot-*'))
+
+
+def test_snapshot_rejects_changed_source(tmp_path,monkeypatch):
+    root=tmp_path/'source';source(root)
+    original=launcher.copy_source
+    def mutate(src,dst,signature):
+        src.write_text('changed source content')
+        original(src,dst,signature)
+    monkeypatch.setattr(launcher,'copy_source',mutate)
+    with pytest.raises(ValueError,match='Source changed'):
+        launcher.snapshot(root,tmp_path/'target')
+    assert not (tmp_path/'target').exists()
+
+
+def test_snapshot_accepts_empty_source(tmp_path):
+    root=tmp_path/'source';source(root)
+    (root/'check_dns.py').write_bytes(b'')
+    launcher.snapshot(root,tmp_path/'target')
+    assert (tmp_path/'target/check_dns.py').read_bytes()==b''
+
+
+def test_snapshot_refuses_multiple_links(tmp_path):
+    from types import SimpleNamespace
+    import stat
+    with pytest.raises(ValueError,match='single-link'):
+        launcher.source_signature(SimpleNamespace(st_mode=stat.S_IFREG,st_nlink=2))
