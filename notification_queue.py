@@ -45,7 +45,7 @@ def deliver(store, cfg, force=False, client_factory=httpx.Client):
     results = []
     with store.connect() as c:
         ids = [r[0] for r in c.execute('SELECT n.id FROM notifications n JOIN runs r ON n.id=r.id WHERE n.target=? AND r.agent=? AND n.state=? AND n.next_try<=? ORDER BY n.created LIMIT ?', (target, cfg['AgentName'], 'PENDING', now + (3600 if force else 0), 10 if force else 3))]
-    from cancellation import current
+    from cancellation import current,checkpoint
     for ident in ids:
         stop=current.get()
         if stop is not None and stop.is_set():break
@@ -64,6 +64,7 @@ def deliver(store, cfg, force=False, client_factory=httpx.Client):
             if not isinstance(payload,dict) or payload.get('id')!=ident:raise ValueError('Повреждённое уведомление')
             stamp = str(int(time.time()))
             signature = hmac.new(secret.encode(), stamp.encode()+b'.'+body, hashlib.sha256).hexdigest()
+            checkpoint()
             with client_factory(timeout=cfg['NetworkTimeout'], trust_env=False, follow_redirects=False) as client:
                 with client.stream('POST',url,content=body,headers={'Content-Type':'application/json', 'X-DNS-Checker-Timestamp':stamp, 'X-DNS-Checker-Signature':'sha256='+signature, 'Idempotency-Key':ident}) as response:
                     response.raise_for_status()

@@ -1,4 +1,6 @@
-# Isolated testing and CI (37.5.0)
+# Isolated testing and CI (37.6.0)
+
+Candidate 37.6.0: check webhook cancellation before opening HTTP client. Minimum 560 tests; native CI and manual Windows verification pending.
 
 Candidate 37.5.0: reject ambiguous webhook destinations. Minimum 559 tests; native CI and manual Windows verification pending.
 

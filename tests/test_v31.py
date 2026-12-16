@@ -196,3 +196,19 @@ def test_webhook_rejects_ambiguous_destination(monkeypatch,url):
     monkeypatch.setenv('DNS_CHECKER_WEBHOOK_URL',url)
     monkeypatch.setenv('DNS_CHECKER_WEBHOOK_SECRET','s'*32)
     with pytest.raises(ValueError):destination()
+
+def test_webhook_cancel_after_payload_validation(tmp_path,monkeypatch):
+    import notification_queue as n,strict_json,threading
+    from observability import Store
+    from cancellation import scope
+    from test_v6 import report,config
+    monkeypatch.setenv('DNS_CHECKER_WEBHOOK_URL','https://hook.example')
+    monkeypatch.setenv('DNS_CHECKER_WEBHOOK_SECRET','s'*32)
+    cfg=config();store=Store(tmp_path/'db');store.put(report(),notification=(n.destination()[2],{}))
+    stop=threading.Event();original=strict_json.loads
+    def parsed(raw):
+        result=original(raw);stop.set();return result
+    monkeypatch.setattr(strict_json,'loads',parsed)
+    with scope(stop):
+        result=n.deliver(store,cfg,client_factory=lambda **kw:pytest.fail('network after cancellation'))
+    assert result['Pending']==1 and result['Attempts'][0]['Status']=='PENDING'
