@@ -160,6 +160,9 @@ class Store:
         Сбой после принятия сервером безопасен: повтор того же UUID идемпотентен.
         В параллельных процессах lease предотвращает обычное дублирование попыток.
         """
+        from cancellation import current,scope,checkpoint
+        if stop is None:stop=current.get()
+        if stop is not None and stop.is_set():return {'Attempts':[],'Pending':self.pending()['Pending']}
         url=collector_address(cfg.get('CollectorURL',''))
         if not os.environ.get('DNS_CHECKER_AGENT_TOKEN'):raise ValueError('Задайте DNS_CHECKER_AGENT_TOKEN для текущего коллектора')
         now=time.time(); limit=10 if force else 3; results=[]
@@ -175,8 +178,10 @@ class Store:
                 if row['last_error']=='IN_FLIGHT' and row['next_try']>time.time():continue
                 c.execute('UPDATE outbox SET attempts=attempts+1,next_try=?,last_error=? WHERE id=?',(time.time()+120,'IN_FLIGHT',id))
             try:
-                payload=decode_indexed_report(tuple(row[k] for k in ('payload','domain','queries','successful','ips')))
-                agent_send({**cfg,'CollectorURL':url,'NetworkProfile':row['profile']},payload,id,require_ack=True)
+                with scope(stop):
+                    payload=decode_indexed_report(tuple(row[k] for k in ('payload','domain','queries','successful','ips')))
+                    checkpoint()
+                    agent_send({**cfg,'CollectorURL':url,'NetworkProfile':row['profile']},payload,id,require_ack=True)
             except Exception as exc:
                 delay=min(3600, 5*2**min(row['attempts'],10)); error=type(exc).__name__
                 with self.connect() as c:

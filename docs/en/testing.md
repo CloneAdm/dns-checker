@@ -1,4 +1,6 @@
-# Isolated testing and CI (38.3.0)
+# Isolated testing and CI (38.4.0)
+
+Candidate 38.4.0: propagate cancellation through collector outbox delivery. Minimum 577 tests; native CI and manual Windows verification pending.
 
 Candidate 38.3.0: bound and cross-check collector outbox report reads. Minimum 575 tests; native CI and manual Windows verification pending.
 

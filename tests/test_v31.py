@@ -279,3 +279,17 @@ def test_collector_outbox_rejects_corrupt_report(tmp_path,monkeypatch,corruption
     monkeypatch.setattr(observability,'agent_send',lambda *a,**kw:pytest.fail('corrupt report sent'))
     result=store.deliver(cfg)
     assert result['Pending']==1 and result['Attempts'][0]['Status']=='PENDING'
+
+@pytest.mark.parametrize('explicit',[False,True])
+def test_collector_outbox_cancel_keeps_attempt_count(tmp_path,monkeypatch,explicit):
+    import threading,observability
+    from cancellation import scope
+    from test_v6 import config,report
+    cfg={**config(),'CollectorURL':'https://collector.example'}
+    monkeypatch.setenv('DNS_CHECKER_AGENT_TOKEN','t'*32)
+    store=observability.Store(tmp_path/'db');store.put(report(),agent=cfg['AgentName'],collector=cfg['CollectorURL'])
+    monkeypatch.setattr(observability,'agent_send',lambda *a,**kw:pytest.fail('network after cancellation'))
+    stop=threading.Event();stop.set()
+    with scope(None if explicit else stop):
+        result=store.deliver(cfg,stop=stop if explicit else None)
+    assert result=={'Attempts':[],'Pending':1} and store.pending()['Entries'][0]['attempts']==0
