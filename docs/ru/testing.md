@@ -1,4 +1,6 @@
-# Тестирование 37.8.0: изолированная среда
+# Тестирование 37.9.0: изолированная среда
+
+Кандидат 37.9.0: Явный сигнал отмены плановой доставки передаётся в контекст очередей Webhook и Telegram. Две регрессии. Минимум 564 тестов; CI и ручная проверка Windows требуют подтверждения.
 
 Кандидат 37.8.0: Telegram проверяет отмену после захвата записи и до открытия HTTP-клиента; запись остаётся в очереди. Регрессия. Минимум 562 тестов; CI и ручная проверка Windows требуют подтверждения.
 
@@ -160,7 +162,7 @@ Docker строит отдельный Linux-образ из снимка фай
 ```powershell
 $img = docker inspect dns-checker-ci-runner-1 --format '{{.Image}}'
 $base = docker image inspect $img --format '{{index .RepoDigests 0}}'
-Get-Content -Raw Dockerfile.runner | docker build --build-arg "RUNNER_BASE=$base" -t dns-checker-runner:37.8.0 -
+Get-Content -Raw Dockerfile.runner | docker build --build-arg "RUNNER_BASE=$base" -t dns-checker-runner:37.9.0 -
 ```
 
 Если контейнер уже удалён, возьмите digest сохранённого исходного образа через `docker image ls --digests`. Если digest отсутствует, укажите проверенный version tag вручную. Образ не содержит кода, конфигурации или токенов проектов. После безопасной перерегистрации, из папки существующего Compose с его фактическим именем файла (здесь `compose.yaml` — пример), используйте `compose.runner.override.yaml` из DNS Checker:

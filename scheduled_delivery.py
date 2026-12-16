@@ -6,7 +6,7 @@ import telegram_queue
 
 
 def persist(store,cfg,job,report,stop=None):
-    from cancellation import current as current_stop,Cancelled
+    from cancellation import current as current_stop,Cancelled,scope
     if stop is None:stop=current_stop.get()
     def checkpoint():
         if stop is not None and stop.is_set():raise Cancelled('Проверка остановлена')
@@ -35,7 +35,8 @@ def persist(store,cfg,job,report,stop=None):
     ident=store.put(report,cfg['AgentName'],job['name'],collector=cfg['CollectorURL'] if allow_collector else None,notification=notification,telegram_notice=telegram_notice)
     def attempt(key,fn):
         if stop is not None and stop.is_set():return
-        try:status[key]=fn()
+        try:
+            with scope(stop):status[key]=fn()
         except Exception as exc:status[key]={'Error':type(exc).__name__}
     if allow_notify and cfg.get('Webhook') and 'Webhook' not in status:attempt('Webhook',lambda:notification_queue.deliver(store,current))
     if allow_notify and cfg.get('Telegram') and 'Telegram' not in status:attempt('Telegram',lambda:telegram_queue.deliver(store,current))

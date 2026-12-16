@@ -300,3 +300,17 @@ def test_incident_corrupt_state_cannot_transition(tmp_path):
     with store.connect() as c:c.execute("UPDATE incident_actions SET state='BROKEN'")
     with pytest.raises(ValueError,match='Повреждённое'):change(store,ident,'DNS_NO_POSITIVE','CLOSED')
     assert len(history(store,ident,'DNS_NO_POSITIVE'))==1
+
+@pytest.mark.parametrize('channel',['Webhook','Telegram'])
+def test_scheduled_delivery_propagates_explicit_stop(tmp_path,monkeypatch,channel):
+    import threading,scheduled_delivery as delivery
+    from cancellation import current
+    from observability import Store
+    stop=threading.Event();cfg={**config(),'Webhook':channel=='Webhook','Telegram':channel=='Telegram'}
+    store=Store(tmp_path/'db');module=delivery.notification_queue if channel=='Webhook' else delivery.telegram_queue
+    def deliver(*args):
+        assert current.get() is stop
+        return {'Pending':0}
+    monkeypatch.setattr(module,'deliver',deliver)
+    ident,status=delivery.persist(store,cfg,{'name':'task','domain':'example.com','notify':True},report(),stop=stop)
+    assert store.get(ident)==report() and status[channel]=={'Pending':0}

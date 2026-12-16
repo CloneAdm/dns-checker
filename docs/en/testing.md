@@ -1,4 +1,6 @@
-# Isolated testing and CI (37.8.0)
+# Isolated testing and CI (37.9.0)
+
+Candidate 37.9.0: propagate scheduled stop into notification delivery context. Minimum 564 tests; native CI and manual Windows verification pending.
 
 Candidate 37.8.0: check Telegram cancellation after queue claim. Minimum 562 tests; native CI and manual Windows verification pending.
 
