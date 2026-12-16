@@ -1,4 +1,8 @@
-# Isolated testing and CI (42.1.0)
+# Isolated testing and CI (42.2.0)
+
+Candidate 42.2.0: Offline release evidence gate: six successful matrix jobs tied to one commit, independently pinned manifest and JUnit hashes, strict skip policy, manual Windows checklist tied to the same commit. Consistency checks, not external authenticity. Twelve regression cases. Minimum 873 tests; native CI and manual Windows verification pending.
+
+Verify a local evidence bundle with `python release_gate.py <directory>/manifest.json --commit <40-hex> --sha256 <64-hex>`. Manifest: schema=1, version, commit, run_id, workflow_conclusion=success, jobs (os, python, job_id, conclusion=success, report_sha256), manual_windows (commit, version, checked_utc, checks: launch/navigation/resize/exit/plain_fallback). Six sibling `junit-<os>-<python>.xml` files are required. Confirm the trusted hash and actual CI results independently.
 
 Candidate 42.1.0: HTTP notification reliability: strict aggregate webhook schema, bounded configuration, Retry-After delta/date and no forced bypass, Telegram requires HTTP 200. Ten regression cases. Minimum 861 tests; native CI and manual Windows verification pending.
 

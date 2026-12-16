@@ -1,4 +1,8 @@
-# Тестирование 42.1.0: изолированная среда
+# Тестирование 42.2.0: изолированная среда
+
+Кандидат 42.2.0: Локальная приёмка версии: обязательны шесть успешных матричных заданий одного коммита, независимый SHA-256 манифеста, хеши и строгая политика JUnit, ручная проверка Windows с тем же коммитом. Проверка согласованности, а не подлинности внешних свидетельств. 12 регрессий. Минимум 873 тестов; CI и ручная проверка Windows требуют подтверждения.
+
+Проверка пакета свидетельств: `python release_gate.py <каталог>/manifest.json --commit <40-hex> --sha256 <64-hex>`. JSON schema=1, version, commit, run_id, workflow_conclusion=success, jobs (os, python, job_id, conclusion=success, report_sha256), manual_windows (commit, version, checked_utc, checks: launch/navigation/resize/exit/plain_fallback). В каталоге находятся шесть `junit-<os>-<python>.xml`. Доверенный хеш и фактический результат CI проверяйте независимо.
 
 Кандидат 42.1.0: Надёжность HTTP-уведомлений: строгая схема агрегатного Webhook, лимиты конфигурации, Retry-After в секундах и HTTP-date с запретом принудительного обхода, только HTTP 200 подтверждает Telegram. Десять регрессий. Минимум 861 тестов; CI и ручная проверка Windows требуют подтверждения.
 
@@ -250,7 +254,7 @@ Docker строит отдельный Linux-образ из снимка фай
 ```powershell
 $img = docker inspect dns-checker-ci-runner-1 --format '{{.Image}}'
 $base = docker image inspect $img --format '{{index .RepoDigests 0}}'
-Get-Content -Raw Dockerfile.runner | docker build --build-arg "RUNNER_BASE=$base" -t dns-checker-runner:42.1.0 -
+Get-Content -Raw Dockerfile.runner | docker build --build-arg "RUNNER_BASE=$base" -t dns-checker-runner:42.2.0 -
 ```
 
 Если контейнер уже удалён, возьмите digest сохранённого исходного образа через `docker image ls --digests`. Если digest отсутствует, укажите проверенный version tag вручную. Образ не содержит кода, конфигурации или токенов проектов. После безопасной перерегистрации, из папки существующего Compose с его фактическим именем файла (здесь `compose.yaml` — пример), используйте `compose.runner.override.yaml` из DNS Checker:

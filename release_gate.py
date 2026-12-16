@@ -1,0 +1,107 @@
+"""Verify a local release evidence package; never publishes or creates tags."""
+import argparse
+import datetime as dt
+import hashlib
+import hmac
+import json
+from pathlib import Path
+import re
+import tempfile
+import xml.etree.ElementTree as ET
+
+from cancellation import checkpoint
+from ci_skip_policy import verify
+from release_build import project_version,version_tuple
+from release_verify import read_bounded_file
+from strict_json import loads
+
+ROOT=Path(__file__).resolve().parent
+PLATFORMS={'ubuntu-latest':'linux','windows-latest':'win32','macos-latest':'darwin'}
+MATRIX={(os,python) for os in PLATFORMS for python in ('3.10','3.13')}
+MANUAL_CHECKS={'launch','navigation','resize','exit','plain_fallback'}
+
+
+def digest(value,size=64):
+    if not isinstance(value,str) or not re.fullmatch(r'[0-9a-f]{'+str(size)+r'}',value):
+        raise ValueError('Некорректный хеш свидетельства')
+    return value
+
+
+def positive_id(value):
+    if type(value) is not int or not 1<=value<=2**63-1:
+        raise ValueError('Некорректный идентификатор CI')
+    return value
+
+
+def utc_time(value):
+    if not isinstance(value,str) or len(value)>64:raise ValueError('Некорректное время ручной проверки')
+    stamp=dt.datetime.fromisoformat(value)
+    if stamp.tzinfo is None or stamp.utcoffset() is None:raise ValueError('Ручная проверка требует часовой пояс')
+    return stamp.astimezone(dt.timezone.utc).isoformat()
+
+
+def audit(manifest,expected_commit,expected_hash,expected_version):
+    checkpoint()
+    expected_commit=digest(expected_commit,40);expected_hash=digest(expected_hash)
+    version_tuple(expected_version)
+    manifest=Path(manifest)
+    raw=read_bounded_file(manifest,262144)
+    observed=hashlib.sha256(raw).hexdigest()
+    if not hmac.compare_digest(observed,expected_hash):raise ValueError('SHA256 манифеста не совпадает')
+    data=loads(raw.decode('utf-8-sig'))
+    if not isinstance(data,dict) or set(data)!={'schema','version','commit','run_id','workflow_conclusion','jobs','manual_windows'} or type(data.get('schema')) is not int or data['schema']!=1:
+        raise ValueError('Некорректная схема свидетельств')
+    if data['version']!=expected_version or data['commit']!=expected_commit:
+        raise ValueError('Версия или коммит свидетельств не совпадают')
+    run=positive_id(data['run_id'])
+    if data['workflow_conclusion']!='success':raise ValueError('Workflow не завершился успешно')
+    jobs=data['jobs']
+    if not isinstance(jobs,list) or len(jobs)!=6:raise ValueError('Требуется полная матрица из шести заданий')
+    planned=[];pairs=set();ids=set()
+    for row in jobs:
+        checkpoint()
+        if not isinstance(row,dict) or set(row)!={'os','python','job_id','conclusion','report_sha256'}:
+            raise ValueError('Некорректная строка матрицы')
+        if not isinstance(row['os'],str) or not isinstance(row['python'],str):
+            raise ValueError('Некорректная ОС или Python')
+        pair=(row['os'],row['python']);ident=positive_id(row['job_id'])
+        if pair not in MATRIX or pair in pairs or ident in ids or row['conclusion']!='success':
+            raise ValueError('Матрица содержит пропуск, повтор или неуспешное задание')
+        pairs.add(pair);ids.add(ident)
+        name=f'junit-{pair[0]}-{pair[1]}.xml'
+        planned.append((pair,ident,name,digest(row['report_sha256'])))
+    manual=data['manual_windows']
+    if not isinstance(manual,dict) or set(manual)!={'commit','version','checked_utc','checks'} or manual['commit']!=expected_commit or manual['version']!=expected_version:
+        raise ValueError('Ручная проверка Windows не привязана к версии')
+    checks=manual['checks']
+    if not isinstance(checks,dict) or set(checks)!=MANUAL_CHECKS or any(value is not True for value in checks.values()):
+        raise ValueError('Ручная проверка Windows не завершена')
+    checked=utc_time(manual['checked_utc'])
+    results=[];total_bytes=0
+    # Validate all metadata before opening any report. Verify the same immutable
+    # bytes whose hash was checked, rather than reopening the source path.
+    with tempfile.TemporaryDirectory(prefix='dns-checker-evidence-') as temp:
+        for pair,ident,name,expected in sorted(planned):
+            checkpoint()
+            xml=read_bounded_file(manifest.parent/name,16_000_000)
+            total_bytes+=len(xml)
+            if not hmac.compare_digest(hashlib.sha256(xml).hexdigest(),expected):
+                raise ValueError('SHA256 JUnit не совпадает: '+name)
+            path=Path(temp)/name;path.write_bytes(xml)
+            result=verify(path,PLATFORMS[pair[0]])
+            results.append({'OS':pair[0],'Python':pair[1],'JobID':ident,'ReportSHA256':expected,**result})
+    checkpoint()
+    return {'Status':'EVIDENCE_CONSISTENT','Version':expected_version,'Commit':expected_commit,'RunID':run,'ManifestSHA256':observed,
+            'Jobs':results,'TotalJUnitBytes':total_bytes,'ManualWindowsUTC':checked,
+            'Note':'Проверена согласованность локальных свидетельств. Подлинность CI, доверие к SHA256 и реальность ручной проверки подтверждаются отдельно; теги не создаются.'}
+
+
+def main():
+    p=argparse.ArgumentParser(description=__doc__)
+    p.add_argument('manifest',type=Path);p.add_argument('--commit',required=True);p.add_argument('--sha256',required=True)
+    a=p.parse_args()
+    try:print(json.dumps(audit(a.manifest,a.commit,a.sha256,project_version(ROOT)),ensure_ascii=False,indent=2))
+    except (OSError,ValueError,RuntimeError,ET.ParseError) as exc:p.exit(1,str(exc)+'\n')
+
+
+if __name__=='__main__':main()
