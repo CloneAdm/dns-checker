@@ -29,7 +29,7 @@ import suite
 import network_tools
 
 ROOT = Path(sys.executable if getattr(sys, "frozen", False) else __file__).resolve().parent
-VERSION = '32.6.0'
+VERSION = '32.7.0'
 GROUPS = ('All', 'RU', 'Global', 'ISP', 'System', 'Custom')
 TRANSPORTS = ('Auto', 'UDP', 'TCP', 'DoH', 'DoT', 'All')
 TYPES = ('A', 'AAAA', 'Both')
@@ -465,13 +465,16 @@ def launch_ui(cfg,servers):
 
 def run(cfg,servers):
     previous=[]; round_number=0; code=0
+    stop=cancellation.current.get()
     while True:
+        if stop is not None and stop.is_set():return 130
         round_number+=1
         if cfg['Watch']: section(f'МОНИТОРИНГ / ЦИКЛ {round_number}')
         code,previous=scan(cfg,servers,previous)
-        if code in (2,3,4) or not cfg['Watch'] or (cfg['WatchRounds'] and round_number>=cfg['WatchRounds']): return code
+        if code in (2,3,4,130) or not cfg['Watch'] or (cfg['WatchRounds'] and round_number>=cfg['WatchRounds']): return code
         print(f"Следующая проверка через {cfg['WatchIntervalSeconds']} с. Ctrl+C для остановки.",flush=True)
-        time.sleep(cfg['WatchIntervalSeconds'])
+        if stop is None:time.sleep(cfg['WatchIntervalSeconds'])
+        elif stop.wait(cfg['WatchIntervalSeconds']):return 130
 
 def scan(cfg,servers,previous=None,emit=None,on_query=None,on_report=None,stop=None):
     """Один цикл с необязательными обработчиками для оконного интерфейса."""

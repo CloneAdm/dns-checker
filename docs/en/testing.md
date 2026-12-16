@@ -1,4 +1,6 @@
-# Isolated testing and CI (32.6.0)
+# Isolated testing and CI (32.7.0)
+
+Candidate 32.7.0: DDNS loop stops with status 130 and uses interruptible waiting when a stop event exists; two regressions. Minimum 443 tests.
 
 Candidate 32.6.0: Core DNS exchange checks cancellation before and after each transport, propagates Cancelled and prevents further queries after stop; two regressions. Minimum 441 tests.
 

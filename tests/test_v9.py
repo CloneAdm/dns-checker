@@ -155,3 +155,26 @@ def test_dns_query_propagates_cancel(monkeypatch):
         raise Cancelled('stop')
     monkeypatch.setattr(d,'exchange',exchange)
     with scope(stop),pytest.raises(Cancelled):d.query(c,r,'A','UDP')
+
+def test_watch_stops_on_cancelled_scan(monkeypatch):
+    calls=[]
+    monkeypatch.setattr(d,'scan',lambda *a:(calls.append(1) or 130,[]))
+    monkeypatch.setattr(d.time,'sleep',lambda *_:pytest.fail('sleep after cancellation'))
+    c=config('--watch')
+    assert d.run(c,d.select_resolvers(c))==130 and calls==[1]
+
+
+def test_watch_wait_is_interruptible(monkeypatch):
+    from cancellation import scope
+    class Stop:
+        def is_set(self):return False
+        def wait(self,delay):
+            assert delay==60
+            return True
+    calls=[]
+    monkeypatch.setattr(d,'scan',lambda *a:(calls.append(1) or 0,[]))
+    monkeypatch.setattr(d.time,'sleep',lambda *_:pytest.fail('uninterruptible sleep'))
+    c=config('--watch','--watch-interval','60')
+    with scope(Stop()):
+        assert d.run(c,d.select_resolvers(c))==130
+    assert calls==[1]
