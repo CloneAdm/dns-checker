@@ -97,7 +97,8 @@ def test_ddr_h2_transaction(tmp_path):
             finally:t.join(6)
             assert not errors,errors
             return result
-    assert attempt('application/dns-message')['Status']=='DNS_VERIFIED'
+    verified=attempt('application/dns-message')
+    assert verified['Status']=='DNS_VERIFIED',verified
     assert attempt('text/html')['Status']=='DNS_ERROR'
     with pytest.raises(ValueError):verify_tls(config(),'127.0.0.1','localhost',443,'h2',query='example.com',path='//bad.example/')
 

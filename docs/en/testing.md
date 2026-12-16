@@ -1,4 +1,6 @@
-# Isolated testing and CI (32.0.4)
+# Isolated testing and CI (32.0.5)
+
+Candidate 32.0.5 fixes explicit UTF-8 reads in Windows tests and requires OpenSSL 3 before pytest. CI 32.0.4: Windows 3.10 had 396 passed, 8 failed, 9 skipped; Windows 3.13 had 397 passed, 7 failed, 9 skipped. The DDR HTTP/2 failure remains undiagnosed; the assertion now includes the result.
 
 In 32.0.4 browser waits use locator assertions without string eval; the application CSP is unchanged. The disposable Docker suite disables the pytest cache, not JUnit or the strict gate. The 32.0.3 Docker run reported 410 passed, one CSP-related test failure and zero skips; the new minimum is 413 tests.
 

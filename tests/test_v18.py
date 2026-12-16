@@ -92,7 +92,7 @@ def test_release_directory_payload(tmp_path):
 def test_ci_preserves_existing_lock():
     from pathlib import Path
     for name in ('ci.yml','portable.yml','private-runner.yml'):
-        text=(Path('.github/workflows')/name).read_text()
+        text=(Path('.github/workflows')/name).read_text(encoding='utf-8')
         assert 'run: uv lock --check' in text
         assert 'else uv lock' not in text
         assert 'run: uv lock\n' not in text

@@ -76,7 +76,7 @@ def test_compare_invalid_latency():
 
 def test_router_no_implicit_proxy():
     import check_dns
-    script=(check_dns.ROOT/'router-agent.sh').read_text()
+    script=(check_dns.ROOT/'router-agent.sh').read_text(encoding='utf-8')
     calls=[line for line in script.splitlines() if ' | curl -q ' in line]
     assert len(calls)==2 and all("--noproxy '*'" in line for line in calls)
 

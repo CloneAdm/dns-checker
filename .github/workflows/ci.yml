@@ -34,7 +34,7 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          $candidates = @("$env:ProgramFiles\OpenSSL-Win64\bin", "$env:ProgramFiles\Git\usr\bin", "$env:ProgramFiles\Git\mingw64\bin")
+          $candidates = @("$env:ProgramFiles\OpenSSL\bin", "$env:ProgramFiles\OpenSSL-Win64\bin", "$env:ProgramFiles\Git\usr\bin", "$env:ProgramFiles\Git\mingw64\bin")
           $found = $false
           foreach ($dir in $candidates) {
             $exe = Join-Path $dir 'openssl.exe'
@@ -44,9 +44,16 @@ jobs:
             }
           }
           if (-not $found) {
-            choco install openssl -y --no-progress
+            choco install openssl --version=3.6.2 -y --no-progress
             if ($LASTEXITCODE -ne 0) { throw 'OpenSSL setup failed' }
-            "$env:ProgramFiles\OpenSSL-Win64\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+            foreach ($dir in $candidates) {
+              $exe = Join-Path $dir 'openssl.exe'
+              if ((Test-Path $exe) -and ((& $exe version) -match '^OpenSSL 3\.')) {
+                $dir | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+                $found = $true; break
+              }
+            }
+            if (-not $found) { throw 'OpenSSL 3 executable not found after setup' }
           }
       - name: Проверить зафиксированные зависимости
         run: uv lock --check
@@ -57,7 +64,8 @@ jobs:
         run: uv run --locked --all-extras --group browser python -m playwright install --with-deps chromium
       - if: runner.os != 'Linux'
         run: uv run --locked --all-extras --group browser python -m playwright install chromium
-      - run: openssl version
+      - name: Verify OpenSSL major version
+        run: uv run --locked --all-extras --group browser python -c "import subprocess; v=subprocess.check_output(['openssl','version'], text=True); print(v); raise SystemExit(0 if v.startswith('OpenSSL 3.') else 1)"
       - run: uv run --locked --all-extras --group browser pytest -q -rs --junitxml=results.xml
       - run: uv run --locked --all-extras --group browser python ci_skip_policy.py results.xml
       - name: Обязательные регрессии Windows и интерфейсов на каждой ОС

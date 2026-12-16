@@ -106,7 +106,7 @@ def test_db_audit_unique_ip_mismatch(tmp_path):
 
 def test_build_dependencies_in_lock_groups():
     from pathlib import Path
-    project=Path('pyproject.toml').read_text();portable=Path('.github/workflows/portable.yml').read_text();ci=Path('.github/workflows/ci.yml').read_text()
+    project=Path('pyproject.toml').read_text(encoding='utf-8');portable=Path('.github/workflows/portable.yml').read_text(encoding='utf-8');ci=Path('.github/workflows/ci.yml').read_text(encoding='utf-8')
     assert 'build = ["pyinstaller' in project and 'browser = ["playwright' in project
     assert 'uv run --locked --all-extras --group build pyinstaller' in portable
     assert 'uv run --locked --all-extras --group browser pytest' in ci
