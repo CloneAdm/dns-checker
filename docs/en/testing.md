@@ -1,4 +1,6 @@
-# Isolated testing and CI (41.7.0)
+# Isolated testing and CI (41.8.0)
+
+Candidate 41.8.0: Agent matrix: bounded aggregation, validated timestamps and counters, observed versus inferred provenance, unresolved SYSTEM/Auto excluded. Seven regression cases. Minimum 834 tests; native CI and manual Windows verification pending.
 
 Candidate 41.7.0: Incident lifecycle: state snapshots, optimistic revision guard within a transaction, idempotent no-op, cancellation rollback and bounded revision-aware history. Ten regression cases. Minimum 827 tests; native CI and manual Windows verification pending.
 
