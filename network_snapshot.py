@@ -60,9 +60,11 @@ def validate_network(data):
     for row in data['DefaultRoutes']:
         checkpoint()
         family=row.get('Family');gateway=row.get('Gateway');interface=row.get('Interface');metric=row.get('Metric')
-        if type(family) is not int or family not in (4,6) or not isinstance(interface,str) or not interface or not interface.isprintable():raise ValueError('Некорректный маршрут')
+        if type(family) is not int or family not in (4,6) or not isinstance(interface,str) or not interface or len(interface)>256 or not interface.isprintable():raise ValueError('Некорректный маршрут')
         if gateway is not None and (not isinstance(gateway,str) or ipaddress.ip_address(gateway).version!=family):raise ValueError('Некорректный шлюз')
         if metric is not None and (type(metric) is not int or not 0<=metric<=4294967295):raise ValueError('Некорректная метрика маршрута')
+        table=row.get('Table','main')
+        if not (type(table) is int and 0<=table<=4294967295 or isinstance(table,str) and 1<=len(table)<=64 and table.isprintable()):raise ValueError('Некорректная таблица маршрута')
 
 
 def compare(left,right):
@@ -76,9 +78,18 @@ def compare(left,right):
     def indexed(data):
         return {r['Name']:{'Up':r['Up'],'Addresses':sorted({norm(x) for x in r['Addresses']})} for r in data['Interfaces']}
     def routes(data):
-        return {json.dumps({**r,'Gateway':norm(r['Gateway']) if r.get('Gateway') else None},sort_keys=True,ensure_ascii=False) for r in data['DefaultRoutes']}
+        return {json.dumps({'Family':r['Family'],'Interface':r['Interface'],'Gateway':norm(r['Gateway']) if r.get('Gateway') else None,'Metric':r.get('Metric'),**({'Table':r['Table']} if 'Table' in r else {})},sort_keys=True,ensure_ascii=False) for r in data['DefaultRoutes']}
     x,y=indexed(a),indexed(b);ra,rb=routes(a),routes(b)
     changes=[{'Name':k,'Before':x.get(k),'After':y.get(k)} for k in sorted(x.keys()|y.keys()) if x.get(k)!=y.get(k)]
     dns_a,dns_b=([norm(x) for x in d['SystemDNS']] for d in (a,b))
+    def metric_index(values):
+        result={}
+        for raw in values:
+            checkpoint()
+            row=json.loads(raw);metric=row.pop('Metric');key=json.dumps(row,sort_keys=True,ensure_ascii=False)
+            result.setdefault(key,set()).add(metric)
+        return result
+    ma,mb=metric_index(ra),metric_index(rb)
+    metric_changes=[{'Route':json.loads(k),'Before':next(iter(ma[k])),'After':next(iter(mb[k]))} for k in sorted(ma.keys()&mb.keys()) if len(ma[k])==len(mb[k])==1 and ma[k]!=mb[k]]
     checkpoint()
-    return {'Interfaces':changes,'DNSAdded':sorted(set(dns_b)-set(dns_a)),'DNSRemoved':sorted(set(dns_a)-set(dns_b)),'DNSOrderChanged':dns_a!=dns_b,'RoutesAdded':[json.loads(v) for v in sorted(rb-ra)],'RoutesRemoved':[json.loads(v) for v in sorted(ra-rb)],'Partial':a.get('Status')!='OK' or b.get('Status')!='OK','Note':'Различия локальной конфигурации, не доказательство маршрута трафика или утечки DNS.'}
+    return {'RouteMetricChanges':metric_changes,'Interfaces':changes,'DNSAdded':sorted(set(dns_b)-set(dns_a)),'DNSRemoved':sorted(set(dns_a)-set(dns_b)),'DNSOrderChanged':dns_a!=dns_b,'RoutesAdded':[json.loads(v) for v in sorted(rb-ra)],'RoutesRemoved':[json.loads(v) for v in sorted(ra-rb)],'Partial':a.get('Status')!='OK' or b.get('Status')!='OK','Note':'Различия локальной конфигурации, не доказательство маршрута трафика или утечки DNS.'}

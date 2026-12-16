@@ -1,4 +1,6 @@
-# Isolated testing and CI (39.9.0)
+# Isolated testing and CI (40.0.0)
+
+Candidate 40.0.0: Cross-platform network inventory: gateway family and output limits, partial interface failures, DNS normalization, validated routing tables and dedicated route metric changes; ten regressions. Minimum 666 tests; native CI and manual Windows verification pending.
 
 Candidate 39.9.0: Route analysis: canonical IPv4/IPv6 identities, ambiguous-pair exclusion, observed coverage and target visibility, RTT medians for unchanged IP sets, HTML response loss and coverage warnings; eight regressions. Minimum 656 tests; native CI and manual Windows verification pending.
 

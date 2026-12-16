@@ -216,3 +216,42 @@ def test_network_compare_cancel_before_validation():
 def test_network_compare_rejects_invalid_envelope(bad):
     import network_snapshot
     with pytest.raises(ValueError,match='снимок'):network_snapshot.compare(bad,bad)
+
+@pytest.mark.parametrize('parser,args',[('gateways_linux',('[{"dst":"default","gateway":"2001:db8::1","dev":"eth0"}]',4)),('gateways_windows',('{"DestinationPrefix":"0.0.0.0/0","NextHop":"::1","InterfaceAlias":"eth0"}',)),('gateways_macos',('gateway: ::1\ninterface: en0',4))])
+def test_local_gateway_family_mismatch_rejected(parser,args):
+    import local_network
+    with pytest.raises(ValueError,match='семейство'):getattr(local_network,parser)(*args)
+
+
+def test_linux_route_budget_rejected_not_silent():
+    import json,local_network
+    with pytest.raises(ValueError,match='много'):local_network.gateways_linux(json.dumps([{'dst':'default'}]*129),4)
+
+
+def test_macos_route_duplicate_field_rejected():
+    import local_network
+    with pytest.raises(ValueError,match='Неоднозначный'):local_network.gateways_macos('interface: en0\ninterface: en1',4)
+
+
+def test_local_inventory_survives_interface_failure(monkeypatch):
+    import local_network,network_tools,dns.resolver
+    monkeypatch.setattr(network_tools,'interfaces',lambda:(_ for _ in ()).throw(OSError('private')))
+    monkeypatch.setattr(dns.resolver,'Resolver',lambda:type('R',(),{'nameservers':['192.0.2.1','192.0.2.1','bad']})())
+    result=local_network.inventory(system='unsupported')
+    assert result['Status']=='PARTIAL' and result['Interfaces']==[] and result['SystemDNS']==['192.0.2.1']
+    assert 'private' not in str(result)
+
+
+def test_network_diff_metric_change():
+    import network_snapshot
+    def snapshot(metric):
+        return {'Network':{'Interfaces':[],'DefaultRoutes':[{'Family':4,'Interface':'eth0','Gateway':'192.0.2.1','Metric':metric}],'SystemDNS':[],'Status':'OK'}}
+    result=network_snapshot.compare(snapshot(10),snapshot(20))
+    assert result['RouteMetricChanges'][0]['Before']==10 and result['RouteMetricChanges'][0]['After']==20
+
+
+@pytest.mark.parametrize('table',[True,-1,[]])
+def test_network_snapshot_rejects_invalid_route_table(table):
+    import network_snapshot
+    with pytest.raises(ValueError,match='таблица'):
+        network_snapshot.validate_network({'Interfaces':[],'DefaultRoutes':[{'Family':4,'Interface':'eth0','Gateway':None,'Table':table}],'SystemDNS':[]})
