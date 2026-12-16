@@ -1,4 +1,6 @@
-# Isolated testing and CI (39.4.0)
+# Isolated testing and CI (39.5.0)
+
+Candidate 39.5.0: Operational snapshot: one read transaction for reports, queues and agents, redacted delivery health counts, invalid state detection, bounded configured agent sampling and timestamp normalization; eight regressions. Minimum 618 tests; native CI and manual Windows verification pending.
 
 Candidate 39.4.0: HTTP dashboard and ingest hardening: unambiguous Basic auth, body header limits, strict report envelopes, threadpool parsing, corrupt HTML row exclusion and schedule content encoding validation; 12 regressions. Minimum 610 tests; native CI and manual Windows verification pending.
 

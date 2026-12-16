@@ -23,18 +23,24 @@ def record(store,agent):
     return {'Agent':agent,'Received':now,'Status':'stored'}
 
 
-def inventory(store,threshold=180,expected=(),now=None):
+def inventory(store,threshold=180,expected=(),now=None,*,connection=None):
     from cancellation import checkpoint
     checkpoint()
     if type(threshold) is not int or not 30<=threshold<=86400:raise ValueError('Порог свежести 30–86400 секунд')
     if now is None:now=dt.datetime.now(dt.timezone.utc)
     if not isinstance(now,dt.datetime) or now.tzinfo is None or now.utcoffset() is None:raise ValueError('Требуется время с часовым поясом')
     from observability import NAME
-    configured={a for a in expected if isinstance(a,str) and NAME.fullmatch(a)}
-    with store.connect() as c:
-        c.execute('BEGIN')
-        reports=dict(c.execute('SELECT agent,max(received) FROM runs GROUP BY agent ORDER BY max(received) DESC LIMIT 200'))
-        heartbeats=dict(c.execute('SELECT agent,received FROM agent_heartbeat ORDER BY received DESC LIMIT 200'))
+    from itertools import islice
+    from contextlib import nullcontext
+    if isinstance(expected,(str,bytes)):raise ValueError('Ожидается список агентов')
+    try:sample=list(islice(iter(expected),2001))
+    except TypeError as exc:raise ValueError('Ожидается список агентов') from exc
+    configured={a for a in sample[:2000] if isinstance(a,str) and NAME.fullmatch(a)}
+    invalid_expected=sum(not isinstance(a,str) or not NAME.fullmatch(a) for a in sample[:2000])
+    with (store.connect() if connection is None else nullcontext(connection)) as c:
+        if connection is None:c.execute('BEGIN')
+        reports=dict(c.execute('SELECT agent,max(received) FROM runs GROUP BY agent ORDER BY max(received) DESC,agent LIMIT 200'))
+        heartbeats=dict(c.execute('SELECT agent,received FROM agent_heartbeat ORDER BY received DESC,agent LIMIT 200'))
         report_total=c.execute('SELECT count(DISTINCT agent) FROM runs').fetchone()[0]
         heartbeat_total=c.execute('SELECT count(*) FROM agent_heartbeat').fetchone()[0]
         wanted=sorted(configured)[:400]
@@ -42,12 +48,15 @@ def inventory(store,threshold=180,expected=(),now=None):
             marks=','.join('?' for _ in wanted)
             reports.update(c.execute('SELECT agent,max(received) FROM runs WHERE agent IN ('+marks+') GROUP BY agent',wanted))
             heartbeats.update(c.execute('SELECT agent,received FROM agent_heartbeat WHERE agent IN ('+marks+')',wanted))
-    def age(value):
-        if not value:return None
+    def timestamp(value):
+        if not isinstance(value,str) or len(value)>64:return None,None
         try:
-            elapsed=(now-dt.datetime.fromisoformat(value)).total_seconds()
-            return elapsed if elapsed>=0 else None
-        except (ValueError,TypeError,OverflowError):return None
+            stamp=dt.datetime.fromisoformat(value)
+            if stamp.utcoffset() is None:return None,None
+            normalized=stamp.astimezone(dt.timezone.utc)
+            elapsed=(now-normalized).total_seconds()
+            return normalized.isoformat(),elapsed if elapsed>=0 else None
+        except (ValueError,TypeError,OverflowError):return None,None
     # Сначала известные оператору агенты, затем остальные наблюдения.
     sampled=set(reports)|set(heartbeats)
     invalid={a for a in sampled if not isinstance(a,str) or not NAME.fullmatch(a)}
@@ -57,10 +66,10 @@ def inventory(store,threshold=180,expected=(),now=None):
     rows=[]
     for agent in sorted(agents):
         checkpoint()
-        h,r=heartbeats.get(agent),reports.get(agent);a,b=age(h),age(r)
+        h,a=timestamp(heartbeats.get(agent));r,b=timestamp(reports.get(agent))
         rows.append({'Agent':agent,'HeartbeatUTC':h,'LastReportUTC':r,'HeartbeatAgeSeconds':round(a,1) if a is not None else None,'ReportAgeSeconds':round(b,1) if b is not None else None,'HeartbeatStatus':'UNKNOWN' if a is None else 'FRESH' if a<=threshold else 'STALE','ReportStatus':'UNKNOWN' if b is None else 'FRESH' if b<=threshold else 'STALE'})
     checkpoint()
-    return {'ThresholdSeconds':threshold,'Agents':rows,'InvalidSampledAgents':len(invalid),'Truncated':len(configured|discovered)>len(agents) or report_total>len(reports) or heartbeat_total>len(heartbeats),'Note':'Свежесть по времени получения; STALE не доказывает отключение устройства.'}
+    return {'ThresholdSeconds':threshold,'Agents':rows,'InvalidSampledAgents':len(invalid),'InvalidExpectedAgents':invalid_expected,'Truncated':len(sample)>2000 or len(configured|discovered)>len(agents) or report_total>len(reports) or heartbeat_total>len(heartbeats),'Note':'Свежесть по времени получения; STALE не доказывает отключение устройства.'}
 
 
 def send(cfg,client_factory=httpx.Client):

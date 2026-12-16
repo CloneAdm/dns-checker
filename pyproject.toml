@@ -1,6 +1,6 @@
 [project]
 name = "dns-checker"
-version = "39.4.0"
+version = "39.5.0"
 description = "Кроссплатформенная диагностика DNS, DDNS и сетевой доступности"
 readme = "README.md"
 requires-python = ">=3.10"

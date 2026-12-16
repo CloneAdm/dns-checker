@@ -136,3 +136,62 @@ def test_agent_inventory_cancel_before_connect():
     from agent_health import inventory
     stop=threading.Event();stop.set()
     with scope(stop),pytest.raises(Cancelled):inventory(None)
+
+@pytest.mark.parametrize('expected',[None,'pc',42])
+def test_inventory_rejects_noniterable_or_string_expectations(expected):
+    from agent_health import inventory
+    with pytest.raises(ValueError,match='список'):inventory(None,expected=expected)
+
+
+def test_inventory_bounds_expected_iterable(tmp_path):
+    from observability import Store
+    from agent_health import inventory
+    def values():
+        for i in range(2001):yield f'agent-{i:04}'
+        pytest.fail('unbounded expected agent iteration')
+    result=inventory(Store(tmp_path/'db'),expected=values())
+    assert result['Truncated'] and len(result['Agents'])==400
+
+
+def test_inventory_sanitizes_invalid_timestamp(tmp_path):
+    from observability import Store
+    from agent_health import inventory
+    store=Store(tmp_path/'db')
+    with store.connect() as c:c.execute('INSERT INTO agent_heartbeat VALUES(?,?)',('pc','invalid'))
+    row=inventory(store)['Agents'][0]
+    assert row['HeartbeatUTC'] is None and row['HeartbeatStatus']=='UNKNOWN'
+
+
+def test_overview_queue_health_partitions_and_redacts(tmp_path):
+    import datetime as dt,json
+    from observability import Store
+    from operations_center import overview
+    from test_v6 import report
+    now=dt.datetime(2026,1,1,tzinfo=dt.timezone.utc);store=Store(tmp_path/'db')
+    for i in range(4):
+        ident=store.put(report(),collector='https://collector.example')
+        next_try=[0,now.timestamp()+60,now.timestamp()+120,'broken'][i]
+        error=['','IN_FLIGHT','private-error',''][i]
+        with store.connect() as c:c.execute('UPDATE outbox SET next_try=?,last_error=? WHERE id=?',(next_try,error,ident))
+    result=overview(store,now=now)
+    assert result['QueueHealth']['Collector']=={'Pending':4,'Due':1,'InFlight':1,'Deferred':1,'Invalid':1}
+    assert 'private-error' not in json.dumps(result) and 'collector.example' not in json.dumps(result)
+
+
+def test_overview_reads_single_snapshot(tmp_path,monkeypatch):
+    from observability import Store
+    from operations_center import overview
+    store=Store(tmp_path/'db');original=store.connect;calls=[]
+    def connect():
+        calls.append(1);return original()
+    monkeypatch.setattr(store,'connect',connect)
+    result=overview(store,expected=['pc'])
+    assert len(calls)==1 and result['Agents'][0]['Agent']=='pc'
+
+
+def test_overview_cancel_before_connection():
+    import threading
+    from cancellation import scope,Cancelled
+    from operations_center import overview
+    stop=threading.Event();stop.set()
+    with scope(stop),pytest.raises(Cancelled):overview(None)
