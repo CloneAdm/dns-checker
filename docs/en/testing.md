@@ -1,4 +1,6 @@
-# Isolated testing and CI (32.0.9)
+# Isolated testing and CI (32.1.0)
+
+Candidate 32.1.0: Restore unexpected-skip diagnostic priority without weakening passing-test floor; one regression. Minimum 429 tests.
 
 Candidate 32.0.9: normalized JUnit identities and explicit passing-test floor. Minimum 428 tests; new CI required.
 

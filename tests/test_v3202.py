@@ -153,3 +153,11 @@ def test_gate_passed_floor(monkeypatch,tmp_path):
     gate.verify(tmp_path/'results.xml','win32',minimum=428)
     gate.verify(tmp_path/'results.xml','linux',minimum=428)
     assert [c['minimum_passed'] for c in calls]==[422,428]
+
+def test_unexpected_skip_has_priority_over_passed_floor(tmp_path):
+    from ci_require_tests import check
+    p=junit(tmp_path,'m','unknown')
+    with pytest.raises(ValueError,match='Unexpected skipped'):
+        check(p,[],minimum=1,minimum_passed=1,allowed_skips=set())
+    with pytest.raises(ValueError,match='успешных'):
+        check(p,[],minimum=1,minimum_passed=1,allowed_skips={'m.unknown'})

@@ -37,7 +37,6 @@ def check(path,required,*,minimum=1,no_skips=False,minimum_passed=0,allowed_skip
             if 'skipped' in suite.attrib and int(suite.get('skipped'))!=sum(c.find('skipped') is not None for c in actual):raise ValueError('JUnit: счётчик пропусков не совпадает')
     if any(c.find(tag) is not None for c in cases for tag in ('failure','error')):raise ValueError('JUnit содержит ошибки тестов')
     if len(cases)<minimum:raise ValueError('Недостаточно тестов в JUnit')
-    if sum(c.find('skipped') is None for c in cases)<minimum_passed:raise ValueError('Недостаточно успешных тестов в JUnit')
     if no_skips and any(c.find('skipped') is not None for c in cases):raise ValueError('JUnit содержит пропущенные тесты')
     if len(required)!=len(set(required)):raise ValueError('Повторяющееся обязательное имя теста')
     for name in required:
@@ -47,6 +46,7 @@ def check(path,required,*,minimum=1,no_skips=False,minimum_passed=0,allowed_skip
     if allowed_skips is not None:
         unexpected=skipped-set(allowed_skips)
         if unexpected:raise ValueError('Unexpected skipped tests: '+', '.join(sorted(unexpected)))
+    if sum(c.find('skipped') is None for c in cases)<minimum_passed:raise ValueError('Недостаточно успешных тестов в JUnit')
     if details:return {'total':len(cases),'passed':sum(c.find('skipped') is None for c in cases),'allowed_skips':sorted(skipped)}
     return len(cases)
 
