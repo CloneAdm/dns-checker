@@ -1,4 +1,6 @@
-# Isolated testing and CI (37.9.0)
+# Isolated testing and CI (38.0.0)
+
+Candidate 38.0.0: require boolean consent flags for scheduled delivery. Minimum 566 tests; native CI and manual Windows verification pending.
 
 Candidate 37.9.0: propagate scheduled stop into notification delivery context. Minimum 564 tests; native CI and manual Windows verification pending.
 

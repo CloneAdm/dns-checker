@@ -314,3 +314,11 @@ def test_scheduled_delivery_propagates_explicit_stop(tmp_path,monkeypatch,channe
     monkeypatch.setattr(module,'deliver',deliver)
     ident,status=delivery.persist(store,cfg,{'name':'task','domain':'example.com','notify':True},report(),stop=stop)
     assert store.get(ident)==report() and status[channel]=={'Pending':0}
+
+@pytest.mark.parametrize('key,value',[('notify','false'),('collector',1)])
+def test_scheduled_delivery_rejects_nonboolean_consent(key,value):
+    from scheduled_delivery import persist
+    class NoStore:
+        def put(self,*args,**kwargs):pytest.fail('invalid consent reached persistence')
+    with pytest.raises(ValueError,match='Флаги'):
+        persist(NoStore(),config(),{'name':'task','domain':'example.com',key:value},report())

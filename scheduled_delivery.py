@@ -11,6 +11,8 @@ def persist(store,cfg,job,report,stop=None):
     def checkpoint():
         if stop is not None and stop.is_set():raise Cancelled('Проверка остановлена')
     checkpoint()
+    if not isinstance(job,dict) or any(type(job.get(k,False)) is not bool for k in ('notify','collector')):
+        raise ValueError('Флаги доставки должны быть логическими')
     current={**cfg,'NetworkProfile':job['name']}
     allow_notify=job.get('notify',False)
     allow_collector=job.get('collector',False) and bool(cfg.get('CollectorURL'))
