@@ -86,11 +86,59 @@ def public(root,output_dir):
             temp.unlink(missing_ok=True)
 
 
+def collection(base,archives,target):
+    """Build a sorted manifest for verified sibling archives; never overwrite."""
+    from release_collection import check,MAX_COLLECTION_BYTES
+    checkpoint()
+    base_version=version_tuple(base)
+    target=Path(target);ensure_new(target)
+    paths=[Path(p) for p in archives]
+    if not 1<=len(paths)<=100:raise ValueError('Требуется 1–100 архивов')
+    planned=[]
+    for path in paths:
+        checkpoint()
+        if path.parent.resolve()!=target.parent.resolve():
+            raise ValueError('Архивы и манифест должны быть в одном каталоге')
+        match=re.fullmatch(r'dns-checker-public-v('+VERSION_PATTERN+r')\.zip',path.name)
+        if not match:raise ValueError('Некорректное имя архива')
+        version=match.group(1);key=version_tuple(version)
+        if key<=base_version:raise ValueError('Версия архива должна быть новее базы')
+        planned.append((key,version,path))
+    planned.sort(key=lambda entry:entry[0])
+    if len({entry[0] for entry in planned})!=len(planned):raise ValueError('Повторяющаяся версия')
+    rows=[];total=0
+    for _,version,path in planned:
+        checkpoint()
+        result=verify(path)
+        if result['Version']!=version:raise ValueError('Имя архива и версия не совпадают')
+        total+=result['Bytes']
+        if total>MAX_COLLECTION_BYTES:raise ValueError('Превышен суммарный размер коллекции')
+        rows.append({'version':version,'archive':path.name,'sha256':result['SHA256'],'bytes':result['Bytes']})
+    manifest={'base':base,'latest':rows[-1]['version'],'releases':rows}
+    temp=temporary_output(target)
+    try:
+        temp.write_text(json.dumps(manifest,ensure_ascii=False,indent=2,sort_keys=True)+'\n',encoding='utf-8',newline='\n')
+        # Verify the actual serialized manifest, not only the in-memory object.
+        result=check(temp)
+        publish_file(temp,target)
+        return {**result,'Path':str(target),'Base':base,'Latest':manifest['latest']}
+    finally:
+        temp.unlink(missing_ok=True)
+
+
 def main():
     p=argparse.ArgumentParser(description=__doc__)
-    p.add_argument('--output-dir',required=True,type=Path)
+    p.add_argument('--output-dir',type=Path,help='Build one public source ZIP')
+    p.add_argument('--collection',type=Path,help='Write a verified collection manifest')
+    p.add_argument('--base',help='Base version for collection')
+    p.add_argument('archives',nargs='*',type=Path)
     a=p.parse_args()
-    try:print(json.dumps(public(ROOT,a.output_dir),ensure_ascii=False,indent=2))
+    if a.output_dir is not None and a.collection is None and a.base is None and not a.archives:
+        action=lambda:public(ROOT,a.output_dir)
+    elif a.collection is not None and a.output_dir is None and a.base is not None and a.archives:
+        action=lambda:collection(a.base,a.archives,a.collection)
+    else:p.error('Specify --output-dir OR --collection --base and archive paths')
+    try:print(json.dumps(action(),ensure_ascii=False,indent=2))
     except (ValueError,OSError,RuntimeError,zipfile.BadZipFile) as exc:p.exit(1,str(exc)+'\n')
 
 

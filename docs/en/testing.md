@@ -1,4 +1,8 @@
-# Isolated testing and CI (40.9.0)
+# Isolated testing and CI (41.0.0)
+
+Candidate 41.0.0: Collection manifest builder: semantic version ordering, archive name/version/size/hash verification, aggregate budget, serialized manifest revalidation, atomic no-overwrite publication. Ten regression cases. Minimum 760 tests; native CI and manual Windows verification pending.
+
+Build a manifest with `python release_build.py --collection <directory>/manifest.json --base 40.4.0 <directory>/dns-checker-public-v40.5.0.zip ...`. All ZIPs must be siblings of the manifest. Distribute the manifest hash via an independent trusted channel.
 
 Candidate 40.9.0: Local public source ZIP builder: manifest-only source snapshot and uv.lock, canonical member ordering and metadata, version and integrity validation, atomic no-overwrite publication and failure cleanup. Ten regression cases. Minimum 750 tests; native CI and manual Windows verification pending.
 

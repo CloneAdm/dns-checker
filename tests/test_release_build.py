@@ -83,3 +83,74 @@ def test_public_zip_invalid_version(tmp_path):
     root,out=source_fixture(tmp_path,'040.9.0')
     with pytest.raises(ValueError,match='версия'):build.public(root,out)
     assert not list(out.iterdir())
+
+
+def public_fixture(out,version):
+    path=out/f'dns-checker-public-v{version}.zip'
+    with zipfile.ZipFile(path,'w') as z:
+        for name,text in [('check_dns.py',f"VERSION = '{version}'"),('pyproject.toml',f'version = "{version}"'),('README.md','ok'),('config.json','{}')]:
+            z.writestr('dns-checker/'+name,text)
+    return path
+
+
+def test_collection_builder_orders_and_verifies(tmp_path):
+    import json
+    from release_collection import check
+    a=public_fixture(tmp_path,'41.2.0');b=public_fixture(tmp_path,'41.10.0')
+    target=tmp_path/'manifest.json'
+    result=build.collection('41.0.0',[b,a],target)
+    manifest=json.loads(target.read_text())
+    assert [r['version'] for r in manifest['releases']]==['41.2.0','41.10.0']
+    assert result['Latest']=='41.10.0' and check(target,result['ManifestSHA256'])['Verified']==2
+
+
+def test_collection_builder_duplicate_before_verify(tmp_path,monkeypatch):
+    a=tmp_path/'dns-checker-public-v41.1.0.zip'
+    monkeypatch.setattr(build,'verify',lambda *args:pytest.fail('verified before preflight'))
+    with pytest.raises(ValueError,match='Повторяющаяся'):build.collection('41.0.0',[a,a],tmp_path/'manifest.json')
+
+
+def test_collection_builder_refuses_external_archive(tmp_path):
+    out=tmp_path/'out';out.mkdir();a=public_fixture(tmp_path,'41.1.0')
+    with pytest.raises(ValueError,match='одном каталоге'):build.collection('41.0.0',[a],out/'manifest.json')
+
+
+def test_collection_builder_bad_archive_name(tmp_path):
+    a=tmp_path/'wrong.zip'
+    with pytest.raises(ValueError,match='имя архива'):build.collection('41.0.0',[a],tmp_path/'manifest.json')
+
+
+def test_collection_builder_version_not_newer(tmp_path):
+    a=tmp_path/'dns-checker-public-v41.0.0.zip'
+    with pytest.raises(ValueError,match='новее'):build.collection('41.0.0',[a],tmp_path/'manifest.json')
+
+
+def test_collection_builder_embedded_version_mismatch(tmp_path):
+    a=public_fixture(tmp_path,'41.1.0');b=tmp_path/'dns-checker-public-v41.2.0.zip';a.rename(b)
+    with pytest.raises(ValueError,match='Имя архива'):build.collection('41.0.0',[b],tmp_path/'manifest.json')
+
+
+def test_collection_builder_existing_preserved(tmp_path):
+    target=tmp_path/'manifest.json';target.write_text('keep')
+    with pytest.raises(FileExistsError):build.collection('41.0.0',[],target)
+    assert target.read_text()=='keep'
+
+
+def test_collection_builder_revalidation_failure_cleanup(tmp_path,monkeypatch):
+    import release_collection
+    a=public_fixture(tmp_path,'41.1.0')
+    def fail(*args):raise ValueError('revalidation failed')
+    monkeypatch.setattr(release_collection,'check',fail)
+    with pytest.raises(ValueError,match='revalidation failed'):build.collection('41.0.0',[a],tmp_path/'manifest.json')
+    assert list(tmp_path.iterdir())==[a]
+
+
+def test_collection_builder_budget(tmp_path,monkeypatch):
+    import release_collection
+    a=public_fixture(tmp_path,'41.1.0');monkeypatch.setattr(release_collection,'MAX_COLLECTION_BYTES',1)
+    with pytest.raises(ValueError,match='суммарный'):build.collection('41.0.0',[a],tmp_path/'manifest.json')
+    assert not (tmp_path/'manifest.json').exists()
+
+
+def test_collection_builder_empty(tmp_path):
+    with pytest.raises(ValueError,match='1–100'):build.collection('41.0.0',[],tmp_path/'manifest.json')
