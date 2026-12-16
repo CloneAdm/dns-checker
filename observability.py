@@ -46,6 +46,16 @@ def validate_report(report):
     return raw
 
 
+def decode_indexed_report(row):
+    from strict_json import loads
+    if row[0] is None:raise ValueError('Повреждённый или слишком большой отчёт')
+    result=loads(row[0]);validate_report(result)
+    summary=result['Summary']
+    if (summary['Domain'],summary['Queries'],summary['Successful'],summary['UniqueIPs'])!=tuple(row)[1:]:
+        raise ValueError('Индекс и отчёт не согласованы')
+    return result
+
+
 class Store:
     def __init__(self,path):
         self.path=Path(path); self.path.parent.mkdir(parents=True,exist_ok=True)
@@ -124,19 +134,15 @@ class Store:
             return [{**dict(r),'detail':json.loads(r['detail'])} for r in c.execute(sql,(*vals,max(1,min(1000,int(limit)))))]
 
     def get(self,id):
-        with self.connect() as c: row=c.execute('SELECT CASE WHEN length(CAST(payload AS BLOB))<=? THEN payload ELSE NULL END FROM runs WHERE id=?',(MAX_REPORT,id)).fetchone()
+        with self.connect() as c: row=c.execute('SELECT CASE WHEN length(CAST(payload AS BLOB))<=? THEN payload ELSE NULL END,domain,queries,successful,ips FROM runs WHERE id=?',(MAX_REPORT,id)).fetchone()
         if row is None:return None
-        from strict_json import loads
-        if row[0] is None:raise ValueError('Повреждённый или слишком большой отчёт')
-        result=loads(row[0]);validate_report(result);return result
+        return decode_indexed_report(row)
     def latest(self,agent,profile,domain):
         # Один снимок: prune между list и get не может потерять выбранный отчёт.
         with self.connect() as c:
-            row=c.execute('SELECT CASE WHEN length(CAST(payload AS BLOB))<=? THEN payload ELSE NULL END FROM runs WHERE agent=? AND profile=? AND domain=? ORDER BY received DESC,id DESC LIMIT 1',(MAX_REPORT,agent,profile,domain)).fetchone()
+            row=c.execute('SELECT CASE WHEN length(CAST(payload AS BLOB))<=? THEN payload ELSE NULL END,domain,queries,successful,ips FROM runs WHERE agent=? AND profile=? AND domain=? ORDER BY received DESC,id DESC LIMIT 1',(MAX_REPORT,agent,profile,domain)).fetchone()
         if row is None:return None
-        from strict_json import loads
-        if row[0] is None:raise ValueError('Повреждённый или слишком большой отчёт')
-        result=loads(row[0]);validate_report(result);return result
+        return decode_indexed_report(row)
     def prune(self,days):
         cutoff=(dt.datetime.now(dt.timezone.utc)-dt.timedelta(days=days)).isoformat()
         with self.connect() as c: return c.execute("DELETE FROM runs WHERE received<? AND id NOT IN (SELECT id FROM outbox) AND id NOT IN (SELECT id FROM notifications WHERE state='PENDING') AND id NOT IN (SELECT id FROM telegram_outbox WHERE state='PENDING')",(cutoff,)).rowcount

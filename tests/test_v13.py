@@ -227,3 +227,11 @@ def test_report_complexity_rejected_before_json_serialization(monkeypatch):
     r=report();r['Extra']=[0]*250001
     monkeypatch.setattr(observability.json,'dumps',lambda *a,**kw:pytest.fail('oversized structure serialized'))
     with pytest.raises(ValueError,match='сложный'):observability.validate_report(r)
+
+@pytest.mark.parametrize('latest',[False,True])
+def test_history_reads_reject_index_mismatch(tmp_path,latest):
+    from observability import Store
+    store=Store(tmp_path/'db');ident=store.put(report())
+    with store.connect() as c:c.execute('UPDATE runs SET successful=0 WHERE id=?',(ident,))
+    with pytest.raises(ValueError,match='Индекс'):
+        store.latest('local','default','example.com') if latest else store.get(ident)

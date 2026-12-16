@@ -1,4 +1,6 @@
-# Isolated testing and CI (34.5.13)
+# Isolated testing and CI (34.5.14)
+
+Candidate 34.5.14: Single and latest report reads cross-check JSON and SQLite metadata. Two regressions. Minimum 505 tests.
 
 Candidate 34.5.13: Local report persistence checks structural complexity before serialization; rejects excessively wide structures. One regression. Minimum 503 tests.
 
