@@ -4,6 +4,8 @@ from pathlib import Path
 
 
 def load(path):
+    from cancellation import checkpoint
+    checkpoint()
     path=Path(path)
     if path.stat().st_size>100_000:raise ValueError('Файл правил слишком большой')
     from strict_json import read_file

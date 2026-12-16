@@ -304,3 +304,10 @@ def test_availability_rejects_invalid_domain_before_sql(domain):
     class NoStore:
         def connect(self):pytest.fail('invalid domain reached SQLite')
     with pytest.raises(ValueError,match='домен'):summarize(NoStore(),'pc','direct',domain)
+
+def test_rules_load_cancel_before_stat(tmp_path):
+    import threading
+    from cancellation import scope,Cancelled
+    from report_rules import load
+    stop=threading.Event();stop.set()
+    with scope(stop),pytest.raises(Cancelled):load(tmp_path/'missing.json')
