@@ -23,6 +23,16 @@ def add_args(p):
     p.add_argument('--interfaces',action='store_true',help='Список сетевых интерфейсов')
 
 
+def validate_http_url(url):
+    if not isinstance(url,str) or not url or any(c.isspace() or ord(c)<32 or ord(c)==127 for c in url):
+        raise ValueError('Некорректный HTTP(S) URL')
+    u=urlsplit(url)
+    if u.scheme not in ('http','https') or not u.hostname or u.username is not None or u.password is not None:
+        raise ValueError('Требуется HTTP(S) URL без учётных данных')
+    if u.port is not None and not 1<=u.port<=65535:raise ValueError('Некорректный HTTP порт')
+    return u
+
+
 def apply(cfg,a):
     for flag,key in {**FLAGS,**VALUES}.items():
         v=getattr(a,flag.replace('-','_'));
@@ -41,8 +51,7 @@ def apply(cfg,a):
     if not all(isinstance(cfg[k],str) and obs.NAME.fullmatch(cfg[k]) for k in ('AgentName','NetworkProfile')): raise ValueError('Некорректное имя агента или профиля')
     if not isinstance(cfg['HTTPURLs'],list) or len(cfg['HTTPURLs'])>8: raise ValueError('Не более восьми URL')
     for url in cfg['HTTPURLs']+[cfg['PublicIPv4URL'],cfg['PublicIPv6URL']]:
-        u=urlsplit(url)
-        if u.scheme not in ('http','https') or not u.hostname or u.username or u.password: raise ValueError('Требуется HTTP(S) URL без учётных данных')
+        u=validate_http_url(url)
         if url in (cfg['PublicIPv4URL'],cfg['PublicIPv6URL']) and u.scheme!='https': raise ValueError('Сервисы внешнего IP требуют HTTPS')
     return cfg
 

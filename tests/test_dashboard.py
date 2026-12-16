@@ -85,3 +85,11 @@ def test_invalid_menu_choice_does_not_mutate(key,value):
     c=cfg();before=copy.deepcopy(c)
     with pytest.raises(ValueError):b.update_value(c,key,value,d)
     assert c==before
+
+@pytest.mark.parametrize('url',['https://example.com:65536','https://example.com:0','https://@example.com','https://exam\nple.com'])
+def test_http_url_validation_consistent(url):
+    import copy
+    c=cfg();before=copy.deepcopy(c)
+    with pytest.raises(ValueError):b.update_value(c,'HTTPURLs',url,d)
+    assert c==before
+    with pytest.raises(SystemExit):d.parse_args(['--config',str(d.ROOT/'config.json'),'--http-url',url])

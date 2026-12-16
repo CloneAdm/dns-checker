@@ -1,4 +1,6 @@
-# Isolated testing and CI (34.5.0)
+# Isolated testing and CI (34.6.0)
+
+Candidate 34.6.0: Shared CLI/TUI HTTP URL validation rejects invalid ports, control characters and empty credentials; four regressions. Minimum 482 tests.
 
 Candidate 34.5.0: portable builds on main and release/* after successful hosted tests, version agreement and --help smoke check; minimum 478 tests.
 

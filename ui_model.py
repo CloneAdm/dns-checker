@@ -30,9 +30,10 @@ def update_value(cfg, key, value, engine):
     elif key=='WANIPv4':
         value=str(ipaddress.IPv4Address(value.strip())) if value.strip() else ''
     elif key=='HTTPURLs':
-        from urllib.parse import urlsplit
+        from suite import validate_http_url
         value=engine.split(value)
-        if len(value)>8 or any(urlsplit(x).scheme not in ('http','https') or not urlsplit(x).hostname or urlsplit(x).username or urlsplit(x).password for x in value): raise ValueError('До восьми HTTP(S) URL без учётных данных')
+        if len(value)>8:raise ValueError('До восьми HTTP(S) URL без учётных данных')
+        for url in value:validate_http_url(url)
     elif key in ('NetworkProfile','AgentName'):
         import observability
         if not observability.NAME.fullmatch(value): raise ValueError('Имя без пробелов, допустимы буквы, цифры, точка, дефис и подчёркивание')
