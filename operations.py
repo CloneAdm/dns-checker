@@ -43,14 +43,16 @@ def add(sub):
 
 
 def routes(left,right):
-    from route_history import compare
+    from route_history import compare,index_routes
     if left['Summary']['Domain']!=right['Summary']['Domain']:raise ValueError('Нужен один домен')
-    def index(r):
-        values=r.get('Network',{}).get('Routes',[])
-        if not isinstance(values,list):return {}
-        return {(x['IP'],x['Tool']):x for x in values[:64] if isinstance(x,dict) and all(isinstance(x.get(k),str) for k in ('IP','Tool'))}
-    a,b=index(left),index(right)
-    return {'Routes':[{'IP':k[0],'Tool':k[1],**compare(a[k],b[k])} for k in sorted(a.keys()&b.keys())],'OnlyLeft':[list(k) for k in sorted(a.keys()-b.keys())],'OnlyRight':[list(k) for k in sorted(b.keys()-a.keys())]}
+    a,amb_a,bad_a,cut_a=index_routes(left);b,amb_b,bad_b,cut_b=index_routes(right)
+    # Не считаем неоднозначную пару отсутствующей на одной стороне.
+    excluded=set(amb_a)|set(amb_b)
+    ak=set(a)-excluded;bk=set(b)-excluded
+    result={'Routes':[{'IP':k[0],'Tool':k[1],**compare(a[k],b[k])} for k in sorted(ak&bk)],'OnlyLeft':[list(k) for k in sorted(ak-bk)],'OnlyRight':[list(k) for k in sorted(bk-ak)]}
+    if excluded or bad_a or bad_b or cut_a or cut_b:
+        result['Coverage']={'AmbiguousLeft':[list(k) for k in amb_a],'AmbiguousRight':[list(k) for k in amb_b],'IgnoredLeft':bad_a,'IgnoredRight':bad_b,'Truncated':cut_a or cut_b}
+    return result
 
 
 def main(a,engine):

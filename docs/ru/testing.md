@@ -1,4 +1,6 @@
-# Тестирование 39.8.0: изолированная среда
+# Тестирование 39.9.0: изолированная среда
+
+Кандидат 39.9.0: Комплексный анализ маршрутов: канонические идентификаторы IPv4/IPv6, исключение неоднозначных пар, покрытие наблюдений и достижение цели, медианы RTT только для неизменившихся IP, вывод потерь ответов и предупреждений в HTML. Восемь регрессий. Минимум 656 тестов; CI и ручная проверка Windows требуют подтверждения.
 
 Кандидат 39.8.0: Новая команда tools db-export: локальный атомарный JSONL, фильтры, лимит строк и 32 МиБ, метаданные по умолчанию, полный отчёт только --include-payload, проверка индекса, отмена и очистка временных файлов. Десять регрессий. Минимум 648 тестов; CI и ручная проверка Windows требуют подтверждения.
 
@@ -200,7 +202,7 @@ Docker строит отдельный Linux-образ из снимка фай
 ```powershell
 $img = docker inspect dns-checker-ci-runner-1 --format '{{.Image}}'
 $base = docker image inspect $img --format '{{index .RepoDigests 0}}'
-Get-Content -Raw Dockerfile.runner | docker build --build-arg "RUNNER_BASE=$base" -t dns-checker-runner:39.8.0 -
+Get-Content -Raw Dockerfile.runner | docker build --build-arg "RUNNER_BASE=$base" -t dns-checker-runner:39.9.0 -
 ```
 
 Если контейнер уже удалён, возьмите digest сохранённого исходного образа через `docker image ls --digests`. Если digest отсутствует, укажите проверенный version tag вручную. Образ не содержит кода, конфигурации или токенов проектов. После безопасной перерегистрации, из папки существующего Compose с его фактическим именем файла (здесь `compose.yaml` — пример), используйте `compose.runner.override.yaml` из DNS Checker:

@@ -1,4 +1,6 @@
-# Isolated testing and CI (39.8.0)
+# Isolated testing and CI (39.9.0)
+
+Candidate 39.9.0: Route analysis: canonical IPv4/IPv6 identities, ambiguous-pair exclusion, observed coverage and target visibility, RTT medians for unchanged IP sets, HTML response loss and coverage warnings; eight regressions. Minimum 656 tests; native CI and manual Windows verification pending.
 
 Candidate 39.8.0: New tools db-export command: atomic local JSONL, filters, row and 32 MiB budgets, metadata by default, explicit --include-payload, indexed validation, cancellation and cleanup; ten regressions. Minimum 648 tests; native CI and manual Windows verification pending.
 

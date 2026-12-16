@@ -10,7 +10,13 @@ def ip(value):
     except (ValueError,AttributeError,TypeError):return None
 
 
+TOOLS={'mtr','traceroute','traceroute6','tracert'}
+
+
 def hops(route):
+    from cancellation import checkpoint
+    checkpoint()
+    if not isinstance(route,dict):return []
     output=route.get('Output',''); tool=route.get('Tool',''); rows=[]
     if not isinstance(output,str):return []
     output=output[-20000:]
@@ -20,6 +26,7 @@ def hops(route):
         except (ValueError,KeyError,TypeError):return []
         if not isinstance(items,list):return []
         for h in items[:64]:
+            checkpoint()
             if not isinstance(h,dict):continue
             n=h.get('count'); a=ip(h.get('host',''))
             if type(n) is not int or not 1<=n<=64:continue
@@ -29,6 +36,7 @@ def hops(route):
             rows.append({'Hop':n,'IPs':[a] if a else [],'RTT_ms':[avg] if avg is not None and a else [],'Loss_pct':loss if loss is not None and loss<=100 else None})
     elif tool in ('traceroute','traceroute6','tracert'):
         for line in output.splitlines():
+            checkpoint()
             m=re.match(r'^\s*(\d{1,2})\s+(.+)$',line)
             if not m or not 1<=int(m[1])<=64:continue
             ips=list(dict.fromkeys(a for token in m[2].split() if (a:=ip(token)) and ('.' in token or ':' in token)))
@@ -40,14 +48,51 @@ def hops(route):
             rows.append({'Hop':int(m[1]),'IPs':ips,'RTT_ms':times,'Loss_pct':None})
     from collections import Counter
     counts=Counter(r['Hop'] for r in rows)
-    return [r for r in rows if counts[r['Hop']]==1][:64]
+    checkpoint()
+    return sorted((r for r in rows if counts[r['Hop']]==1),key=lambda r:r['Hop'])[:64]
 
 
 def compare(left,right):
-    target=ip(left.get('IP'))
-    if target is None or target!=ip(right.get('IP')) or left.get('Tool')!=right.get('Tool'):
+    from cancellation import checkpoint
+    from statistics import median
+    checkpoint()
+    if not isinstance(left,dict) or not isinstance(right,dict):
         return {'Status':'INCOMPARABLE','Changes':[]}
-    a={r['Hop']:r['IPs'] for r in hops(left)}; b={r['Hop']:r['IPs'] for r in hops(right)}
-    common=[n for n in a.keys()&b.keys() if a[n] and b[n]]
-    changes=[{'Hop':n,'Before':a[n],'After':b[n]} for n in sorted(common) if set(a[n])!=set(b[n])]
-    return {'Status':'DIFFERENT' if changes else 'SAME_OBSERVED' if common else 'INCONCLUSIVE','Changes':changes,'ComparableHops':len(common),'UnobservedHops':sorted((a.keys()|b.keys())-set(common)),'Note':'Сравниваются только видимые IP переходов; балансировка и отсутствие ответа не доказывают сбой.'}
+    target=ip(left.get('IP'));tool=left.get('Tool')
+    if target is None or target!=ip(right.get('IP')) or not isinstance(tool,str) or tool not in TOOLS or tool!=right.get('Tool'):
+        return {'Status':'INCOMPARABLE','Changes':[]}
+    a={r['Hop']:r for r in hops(left)};b={r['Hop']:r for r in hops(right)}
+    common=sorted(n for n in a.keys()&b.keys() if a[n]['IPs'] and b[n]['IPs'])
+    changes=[];latency=[]
+    for n in common:
+        checkpoint()
+        old,new=a[n],b[n]
+        if set(old['IPs'])!=set(new['IPs']):
+            changes.append({'Hop':n,'Before':old['IPs'],'After':new['IPs']})
+        elif old['RTT_ms'] and new['RTT_ms']:
+            x,y=median(old['RTT_ms']),median(new['RTT_ms'])
+            latency.append({'Hop':n,'BeforeMedian_ms':x,'AfterMedian_ms':y,'Delta_ms':round(y-x,3)})
+    missing=sorted((a.keys()|b.keys())-set(common))
+    reached=[any(target in v['IPs'] for v in rows.values()) for rows in (a,b)]
+    return {'Status':'DIFFERENT' if changes else 'SAME_OBSERVED' if common else 'INCONCLUSIVE','Changes':changes,'ComparableHops':len(common),'UnobservedHops':missing,'TargetObservedBefore':reached[0],'TargetObservedAfter':reached[1],'Partial':bool(missing) or not all(reached),'LatencyComparisons':latency,'Note':'Сравниваются видимые IP и медианы наблюдаемых RTT; это не доказательство причины потерь или задержек.'}
+
+
+def index_routes(report,limit=64):
+    from cancellation import checkpoint
+    checkpoint()
+    network=report.get('Network',{}) if isinstance(report,dict) else {}
+    values=network.get('Routes',[]) if isinstance(network,dict) else []
+    if not isinstance(values,list):return {},[],1,False
+    indexed={};ambiguous=set();ignored=0
+    for row in values[:limit]:
+        checkpoint()
+        target=ip(row.get('IP')) if isinstance(row,dict) else None
+        tool=row.get('Tool') if isinstance(row,dict) else None
+        if target is None or not isinstance(tool,str) or tool not in TOOLS:
+            ignored+=1;continue
+        key=target,tool
+        if key in ambiguous:continue
+        if key in indexed:
+            indexed.pop(key);ambiguous.add(key)
+        else:indexed[key]=row
+    return indexed,sorted(ambiguous),ignored,len(values)>limit

@@ -134,3 +134,49 @@ def test_scheduler_errors_and_bad_routes():
     assert result['Errors']==1
     r=report();r['Network']={'Routes':[None,{}, {'IP':'192.0.2.1','Tool':'mtr','Output':None}]}
     assert operations.routes(r,r)['Routes'][0]['Status']=='INCONCLUSIVE'
+
+def test_route_comparison_latency_and_target_coverage():
+    from route_history import compare
+    a={'IP':'192.0.2.5','Tool':'traceroute','Output':'1 192.0.2.1 2 ms 4 ms\n2 192.0.2.5 10 ms'}
+    b={**a,'Output':'1 192.0.2.1 6 ms\n2 * * *'}
+    result=compare(a,b)
+    assert result['Status']=='SAME_OBSERVED' and result['Partial']
+    assert result['TargetObservedBefore'] and not result['TargetObservedAfter']
+    assert result['LatencyComparisons']==[{'Hop':1,'BeforeMedian_ms':3.0,'AfterMedian_ms':6.0,'Delta_ms':3.0}]
+
+
+def test_route_comparison_never_compares_latency_across_changed_ips():
+    from route_history import compare
+    a={'IP':'192.0.2.5','Tool':'traceroute','Output':'1 192.0.2.1 2 ms'}
+    b={**a,'Output':'1 192.0.2.2 10 ms'}
+    assert compare(a,b)['LatencyComparisons']==[]
+
+
+def test_route_index_canonical_ipv6_and_duplicate_exclusion():
+    from route_history import index_routes
+    r={'Network':{'Routes':[{'IP':'2001:0db8::1','Tool':'traceroute6'},{'IP':'2001:db8::1','Tool':'traceroute6'}]}}
+    rows,ambiguous,ignored,truncated=index_routes(r)
+    assert rows=={} and ambiguous==[('2001:db8::1','traceroute6')] and not ignored and not truncated
+
+
+def test_ops_route_compare_excludes_ambiguous_pair_on_both_sides():
+    from operations import routes
+    a=report();b=report()
+    x={'IP':'192.0.2.1','Tool':'traceroute','Output':'1 192.0.2.1 1 ms'}
+    a['Network']={'Routes':[x,x]};b['Network']={'Routes':[x]}
+    result=routes(a,b)
+    assert result['Routes']==result['OnlyLeft']==result['OnlyRight']==[]
+    assert result['Coverage']['AmbiguousLeft']==[['192.0.2.1','traceroute']]
+
+
+@pytest.mark.parametrize('bad',[None,{'IP':'bad','Tool':'mtr'},{'IP':'192.0.2.1','Tool':[]}])
+def test_route_index_rejects_invalid_metadata(bad):
+    from route_history import index_routes
+    rows,ambiguous,ignored,truncated=index_routes({'Network':{'Routes':[bad]}})
+    assert rows=={} and ambiguous==[] and ignored==1 and not truncated
+
+
+def test_route_view_marks_excluded_ambiguous_routes():
+    from route_view import page
+    r=report();x={'IP':'192.0.2.1','Tool':'mtr','Output':'{}'};r['Network']={'Routes':[x,x]}
+    assert 'неоднозначные или повреждённые' in page(r)
