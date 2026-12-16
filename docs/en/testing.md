@@ -1,4 +1,6 @@
-# Isolated testing and CI (36.5.0)
+# Isolated testing and CI (36.6.0)
+
+Candidate 36.6.0: exclude invalid agent identities from matrix output. Minimum 537 tests; native CI and manual Windows verification pending.
 
 Candidate 36.5.0: reject malformed matrix domains before SQLite. Minimum 536 tests; native CI and manual Windows verification pending.
 

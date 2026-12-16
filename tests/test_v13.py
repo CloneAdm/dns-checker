@@ -281,3 +281,12 @@ def test_matrix_rejects_invalid_domain_before_sql(domain):
     class NoStore:
         def connect(self):pytest.fail('invalid domain reached SQLite')
     with pytest.raises(ValueError,match='домен'):latest_matrix(NoStore(),domain,'default')
+
+def test_matrix_excludes_invalid_agent_names(tmp_path):
+    from observability import Store
+    from agent_matrix import latest_matrix
+    store=Store(tmp_path/'db');ident=store.put(report(),'bad');store.put(report(),'good')
+    with store.connect() as c:c.execute('UPDATE runs SET agent=? WHERE id=?',('bad\nname',ident))
+    result=latest_matrix(store,'example.com','default')
+    assert [row['agent'] for row in result['Agents']]==['good']
+    assert result['InvalidSampledNames']==1 and result['Rows'][0]['Comparable']==1
