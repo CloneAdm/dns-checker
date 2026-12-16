@@ -38,12 +38,14 @@ def validate(report):
             raise ValueError('Некорректный блок '+key)
         return value
     for row in rows(report,'UniqueIPs',10000):
-        if 'IP' not in row:raise ValueError('Нет IP в ICMP')
+        if not isinstance(row.get('IP'),str):raise ValueError('Нет строкового IP в ICMP')
         ipaddress.ip_address(row['IP'])
         if 'Resolvers' in row and (type(row['Resolvers']) is not int or not 0<=row['Resolvers']<=10000):raise ValueError('Некорректный счётчик резолверов')
     for row in rows(report,'Ports',20000):
         if type(row.get('Port')) is not int or not 1<=row['Port']<=65535:raise ValueError('Некорректный TCP-порт')
-        if 'IP' in row:ipaddress.ip_address(row['IP'])
+        if 'IP' in row:
+            if not isinstance(row['IP'],str):raise ValueError('Некорректный IP TCP')
+            ipaddress.ip_address(row['IP'])
     network=report.get('Network',{})
     for field in ('HTTP','PinnedHTTPS','Routes','PublicIPs','ASN'):
         for row in rows(network,field,1000):

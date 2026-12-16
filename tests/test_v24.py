@@ -110,3 +110,10 @@ def test_dns_rule_inconsistent_summary():
     assert evaluate(r,rule)['Status']=='UNKNOWN'  # устаревшее число уникальных IP
     r['Summary']['UniqueIPs']=0
     assert evaluate(r,rule)['Status']=='FAIL'
+
+@pytest.mark.parametrize('field,row',[('UniqueIPs',{'IP':True}),('Ports',{'IP':1,'Port':443})])
+def test_collector_requires_string_ip(field,row):
+    from collector_validation import validate
+    from test_v6 import report
+    r=report();r[field]=[row]
+    with pytest.raises(ValueError,match='IP'):validate(r)
