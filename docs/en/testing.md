@@ -1,4 +1,6 @@
-# Isolated testing and CI (44.5.0)
+# Isolated testing and CI (44.6.0)
+
+44.6.0: Repair observed CI fixture failures: synthetic JUnit tracks the current policy floor rather than a fixed size; expose MINIMUM_TESTS and add two threshold regressions. Real gate remains strict.
 
 44.5.0: Evidence schema 4 combines verified JUnit and portable ZIPs for all three OSes; validates names, nine unique artifact IDs, sizes and SHA-256 before acceptance. Nine regression cases.
 

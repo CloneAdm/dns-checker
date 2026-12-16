@@ -89,7 +89,10 @@ def required_names(platform):
     return tuple(sorted(set(COMMON_REQUIRED) | (set(LINUX_REQUIRED) if platform=='linux' else set())))
 
 
-def verify(path, platform=None, minimum=1060, *, require_critical=False):
+MINIMUM_TESTS=1062
+
+
+def verify(path, platform=None, minimum=MINIMUM_TESTS, *, require_critical=False):
     platform = sys.platform if platform is None else platform
     if platform not in ALLOWED:
         raise ValueError('Unsupported release test platform: '+platform)

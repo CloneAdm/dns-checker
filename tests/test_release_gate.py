@@ -139,12 +139,12 @@ def test_release_gate_required_names_match_workflow():
 
 @pytest.mark.parametrize('platform',['linux','win32','darwin'])
 def test_release_gate_rejects_large_junit_missing_named_regression(tmp_path,platform):
-    from ci_skip_policy import required_names,verify
+    from ci_skip_policy import required_names,verify,MINIMUM_TESTS
     names=list(required_names(platform));missing=names.pop()
     path=tmp_path/'results.xml'
     import xml.etree.ElementTree as ET
     root=ET.Element('testsuite')
-    for name in names+[f'filler_{n}' for n in range(1000)]:
+    for name in names+[f'filler_{n}' for n in range(max(0,MINIMUM_TESTS-len(names)))]:
         ET.SubElement(root,'testcase',name=name)
     ET.ElementTree(root).write(path,encoding='utf-8')
     with pytest.raises(ValueError,match=missing.replace('[',r'\[').replace(']',r'\]')):
@@ -355,3 +355,23 @@ def test_release_gate_schema3_cannot_claim_verified_portable(tmp_path,monkeypatc
     monkeypatch.setattr(gate,'verify',lambda p,platform:{'platform':platform,'inventory_sha256':'c'*64})
     assert not gate.audit(path,COMMIT,write(path,data),VERSION)['PortableHashesVerified']
     with pytest.raises(ValueError,match='portable ZIP'):gate.audit(path,COMMIT,write(path,data),VERSION,require_portable=True)
+
+
+def test_ci_policy_default_matches_declared_minimum():
+    import inspect
+    import ci_skip_policy as policy
+    assert inspect.signature(policy.verify).parameters['minimum'].default==policy.MINIMUM_TESTS
+    assert policy.MINIMUM_TESTS>=1051
+
+
+def test_ci_policy_exact_floor_succeeds_and_underflow_rejected(tmp_path):
+    import xml.etree.ElementTree as ET
+    from ci_skip_policy import MINIMUM_TESTS,required_names,verify
+    names=list(required_names('linux'))
+    root=ET.Element('testsuite')
+    for name in names+[f'filler_{i}' for i in range(MINIMUM_TESTS-len(names))]:
+        ET.SubElement(root,'testcase',name=name)
+    path=tmp_path/'results.xml';ET.ElementTree(root).write(path,encoding='utf-8')
+    assert verify(path,'linux',require_critical=True)['passed']==MINIMUM_TESTS
+    root.remove(root[-1]);ET.ElementTree(root).write(path,encoding='utf-8')
+    with pytest.raises(ValueError,match='Недостаточно'):verify(path,'linux',require_critical=True)
