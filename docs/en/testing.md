@@ -1,4 +1,8 @@
-# Isolated testing and CI (43.0.0)
+# Isolated testing and CI (43.1.0)
+
+Candidate 43.1.0: Source release collections schema 2: manifest and source-tree hashes for every ZIP, strict revalidation, no legacy fallback in source mode. Six regression cases. Minimum 948 tests; native CI and manual Windows verification pending.
+
+Build strict source collections with `python release_build.py --collection manifest.json --base 42.2.0 --source <ZIP> ...`; verify with `python release_collection.py manifest.json --source --sha256 <trusted SHA256>`. Legacy archives remain supported only in legacy mode.
 
 Candidate 43.0.0: Verifiable public source ZIP inventory: exact source manifest and uv.lock membership, streaming member SHA-256, canonical tree digest independent of compression. Public builder uses strict source verification. Eight regression cases. Minimum 942 tests; native CI and manual Windows verification pending.
 

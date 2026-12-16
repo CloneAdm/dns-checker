@@ -86,10 +86,11 @@ def public(root,output_dir):
             temp.unlink(missing_ok=True)
 
 
-def collection(base,archives,target):
+def collection(base,archives,target,*,source=False):
     """Build a sorted manifest for verified sibling archives; never overwrite."""
     from release_collection import check,MAX_COLLECTION_BYTES
     checkpoint()
+    if type(source) is not bool:raise ValueError('source must be bool')
     base_version=version_tuple(base)
     target=Path(target);ensure_new(target)
     paths=[Path(p) for p in archives]
@@ -109,12 +110,15 @@ def collection(base,archives,target):
     rows=[];total=0
     for _,version,path in planned:
         checkpoint()
-        result=verify(path)
+        result=verify(path,source=True) if source else verify(path)
         if result['Version']!=version:raise ValueError('Имя архива и версия не совпадают')
         total+=result['Bytes']
         if total>MAX_COLLECTION_BYTES:raise ValueError('Превышен суммарный размер коллекции')
-        rows.append({'version':version,'archive':path.name,'sha256':result['SHA256'],'bytes':result['Bytes']})
+        row={'version':version,'archive':path.name,'sha256':result['SHA256'],'bytes':result['Bytes']}
+        if source:row.update(source_tree_sha256=result['SourceTreeSHA256'],source_manifest_sha256=result['SourceManifestSHA256'])
+        rows.append(row)
     manifest={'base':base,'latest':rows[-1]['version'],'releases':rows}
+    if source:manifest['schema']=2
     temp=temporary_output(target)
     try:
         temp.write_text(json.dumps(manifest,ensure_ascii=False,indent=2,sort_keys=True)+'\n',encoding='utf-8',newline='\n')
@@ -131,12 +135,13 @@ def main():
     p.add_argument('--output-dir',type=Path,help='Build one public source ZIP')
     p.add_argument('--collection',type=Path,help='Write a verified collection manifest')
     p.add_argument('--base',help='Base version for collection')
+    p.add_argument('--source',action='store_true',help='Require strict source inventory for a collection')
     p.add_argument('archives',nargs='*',type=Path)
     a=p.parse_args()
-    if a.output_dir is not None and a.collection is None and a.base is None and not a.archives:
+    if a.output_dir is not None and a.collection is None and a.base is None and not a.archives and not a.source:
         action=lambda:public(ROOT,a.output_dir)
     elif a.collection is not None and a.output_dir is None and a.base is not None and a.archives:
-        action=lambda:collection(a.base,a.archives,a.collection)
+        action=lambda:collection(a.base,a.archives,a.collection,source=a.source)
     else:p.error('Specify --output-dir OR --collection --base and archive paths')
     try:print(json.dumps(action(),ensure_ascii=False,indent=2))
     except (ValueError,OSError,RuntimeError,zipfile.BadZipFile) as exc:p.exit(1,str(exc)+'\n')

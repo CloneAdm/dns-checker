@@ -202,3 +202,53 @@ def test_public_builder_returns_verified_source_inventory(tmp_path):
     result=build.public(root,out)
     assert result['SourceManifestVerified'] and result['SourceFiles']==7
     assert len(result['SourceTreeSHA256'])==64
+
+
+def strict_collection(tmp_path):
+    p=tmp_path/'dns-checker-public-v43.0.0.zip';source_zip(p)
+    target=tmp_path/'manifest.json'
+    result=build.collection('42.9.0',[p],target,source=True)
+    return target,result
+
+
+def test_source_collection_roundtrip(tmp_path):
+    from release_collection import check
+    target,result=strict_collection(tmp_path)
+    assert result['Schema']==2 and result['SourceInventoryVerified']
+    verified=check(target,result['ManifestSHA256'],require_source=True)
+    assert verified['Verified']==1 and verified['SourceInventoryVerified']
+    assert len(verified['Releases'][0]['SourceTreeSHA256'])==64
+
+
+@pytest.mark.parametrize('field',['source_tree_sha256','source_manifest_sha256'])
+def test_source_collection_tampered_inventory(tmp_path,field):
+    import json
+    from release_collection import check
+    target,_=strict_collection(tmp_path)
+    data=json.loads(target.read_text());data['releases'][0][field]='0'*64
+    target.write_text(json.dumps(data))
+    with pytest.raises(ValueError,match='Отпечатки'):check(target)
+
+
+def test_source_collection_legacy_cannot_pass_source_gate(tmp_path,monkeypatch):
+    import release_collection
+    archive=public_fixture(tmp_path,'43.0.0');target=tmp_path/'manifest.json'
+    result=build.collection('42.9.0',[archive],target)
+    assert result['Schema']==1 and not result['SourceInventoryVerified']
+    monkeypatch.setattr(release_collection,'verify',lambda *a,**k:pytest.fail('legacy source claim reached archive'))
+    with pytest.raises(ValueError,match='схема'):release_collection.check(target,require_source=True)
+
+
+def test_source_collection_refuses_legacy_archive(tmp_path):
+    archive=public_fixture(tmp_path,'43.0.0');target=tmp_path/'manifest.json'
+    with pytest.raises(ValueError):build.collection('42.9.0',[archive],target,source=True)
+    assert not target.exists()
+
+
+def test_source_collection_preflights_inventory_digest(tmp_path,monkeypatch):
+    import json,release_collection
+    target,_=strict_collection(tmp_path)
+    data=json.loads(target.read_text());data['releases'][0]['source_tree_sha256']='bad'
+    target.write_text(json.dumps(data))
+    monkeypatch.setattr(release_collection,'verify',lambda *a,**k:pytest.fail('malformed digest reached archive'))
+    with pytest.raises(ValueError,match='отпечатки'):release_collection.check(target)
