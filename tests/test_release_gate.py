@@ -93,3 +93,34 @@ def test_release_gate_future_manual_before_reports(tmp_path,monkeypatch):
     data['manual_windows']['checked_utc']='2026-01-01T00:06:00Z'
     monkeypatch.setattr(gate,'verify',lambda *a:pytest.fail('future evidence reached JUnit'))
     with pytest.raises(ValueError,match='будущим'):gate.audit(path,COMMIT,write(path,data),VERSION,now=now)
+
+
+
+@pytest.mark.parametrize('count',['+1','01',' 1','-1','1.0'])
+def test_junit_rejects_ambiguous_counters(tmp_path,count):
+    from ci_require_tests import check
+    path=tmp_path/'result.xml'
+    path.write_text(f'<testsuite tests="{count}"><testcase name="a"/></testsuite>')
+    with pytest.raises(ValueError,match='счётчик'):check(path,[])
+
+
+def test_junit_namespaced_hidden_outcome(tmp_path):
+    from ci_require_tests import check
+    path=tmp_path/'result.xml'
+    path.write_text('<testsuite xmlns:x="urn:x"><testcase name="a"><system-out><x:failure/></system-out></testcase></testsuite>')
+    with pytest.raises(ValueError,match='JUnit'):check(path,[])
+
+
+def test_junit_rejects_deep_xml(tmp_path):
+    from ci_require_tests import check
+    path=tmp_path/'result.xml'
+    path.write_text('<testsuite><testcase name="a"><system-out>'+'<x>'*40+'</x>'*40+'</system-out></testcase></testsuite>')
+    with pytest.raises(ValueError,match='структура'):check(path,[])
+
+
+def test_junit_cancel_before_read(tmp_path):
+    from ci_require_tests import check
+    from cancellation import scope,Cancelled
+    import threading
+    stop=threading.Event();stop.set()
+    with scope(stop),pytest.raises(Cancelled):check(tmp_path/'missing',[])

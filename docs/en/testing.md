@@ -1,4 +1,6 @@
-# Isolated testing and CI (42.3.0)
+# Isolated testing and CI (42.4.0)
+
+Candidate 42.4.0: JUnit gate hardening: bounded tree depth and nodes, namespace rejection, canonical counters, indexed required tests, stable file reads and cooperative cancellation. Eight regression cases. Minimum 889 tests; native CI and manual Windows verification pending.
 
 Candidate 42.3.0: Release evidence timestamps: Python 3.10-compatible UTC Z and offsets, strict timestamp grammar, future manual evidence rejected before reading reports. Eight regression cases. Minimum 881 tests; native CI and manual Windows verification pending.
 
