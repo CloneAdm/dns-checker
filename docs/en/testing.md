@@ -1,4 +1,8 @@
-# Isolated testing and CI (44.4.0)
+# Isolated testing and CI (44.5.0)
+
+44.5.0: Evidence schema 4 combines verified JUnit and portable ZIPs for all three OSes; validates names, nine unique artifact IDs, sizes and SHA-256 before acceptance. Nine regression cases.
+
+For a complete local bundle, place all nine original ZIPs next to the manifest and use `release_evidence.py ... --artifacts artifacts.json --portable`; `release_gate.py ... --require-portable` requires schema 4. Hashes do not replace trusted provenance or manual TUI testing.
 
 44.4.0: Portable artifacts: bind three platform ZIPs to a successful CI attempt, validate OS/arch and artifact identities, stream SHA-256 and size without extracting or executing binaries; attempt-specific workflow names. Thirteen regression cases.
 

@@ -73,7 +73,25 @@ def artifact_pins(rows,attempt):
     return rows
 
 
-def audit(manifest,expected_commit,expected_hash,expected_version,*,now=None,expected_repo=None,require_artifacts=False):
+def portable_pins(rows,attempt,artifact_ids):
+    from release_artifacts import PORTABLE_OS,PORTABLE_ARCH,MAX_PORTABLE_ZIP
+    if not isinstance(rows,dict) or set(rows)!=PORTABLE_OS:raise ValueError('Требуются ZIP portable для трёх ОС')
+    ids=set(artifact_ids)
+    for system,row in rows.items():
+        checkpoint()
+        if not isinstance(row,dict) or set(row)!={'Name','ArtifactID','Bytes','SHA256'}:raise ValueError('Некорректная схема portable ZIP')
+        allowed={f'dns-checker-{system}-{arch}-attempt-{attempt}' for arch in PORTABLE_ARCH}
+        if attempt==1:allowed|={f'dns-checker-{system}-{arch}' for arch in PORTABLE_ARCH}
+        if not isinstance(row['Name'],str) or row['Name'] not in allowed:raise ValueError('Имя portable ZIP не соответствует ОС или попытке')
+        ident=positive_id(row['ArtifactID'])
+        if ident in ids:raise ValueError('Повторный ID артефакта')
+        ids.add(ident)
+        if type(row['Bytes']) is not int or not 1<=row['Bytes']<=MAX_PORTABLE_ZIP:raise ValueError('Некорректный размер portable ZIP')
+        digest(row['SHA256'])
+    return rows
+
+
+def audit(manifest,expected_commit,expected_hash,expected_version,*,now=None,expected_repo=None,require_artifacts=False,require_portable=False):
     checkpoint()
     expected_commit=digest(expected_commit,40);expected_hash=digest(expected_hash)
     version_tuple(expected_version)
@@ -82,12 +100,14 @@ def audit(manifest,expected_commit,expected_hash,expected_version,*,now=None,exp
     observed=hashlib.sha256(raw).hexdigest()
     if not hmac.compare_digest(observed,expected_hash):raise ValueError('SHA256 манифеста не совпадает')
     data=loads(raw.decode('utf-8-sig'))
-    if not isinstance(data,dict) or type(data.get('schema')) is not int or data['schema'] not in (1,2,3):
+    if not isinstance(data,dict) or type(data.get('schema')) is not int or data['schema'] not in (1,2,3,4):
         raise ValueError('Некорректная схема свидетельств')
     schema=data['schema']
-    if type(require_artifacts) is not bool or require_artifacts and schema!=3:raise ValueError('Требуются свидетельства с ZIP артефактами')
+    if type(require_artifacts) is not bool or require_artifacts and schema<3:raise ValueError('Требуются свидетельства с ZIP артефактами')
+    if type(require_portable) is not bool or require_portable and schema!=4:raise ValueError('Требуются свидетельства с portable ZIP')
     fields=BASE_FIELDS if schema==1 else BASE_FIELDS|{'repository','run_attempt','portable_jobs'}
-    if schema==3:fields=fields|{'artifacts'}
+    if schema>=3:fields=fields|{'artifacts'}
+    if schema==4:fields=fields|{'portable_artifacts'}
     if set(data)!=fields:
         raise ValueError('Некорректная схема свидетельств')
     repository=attempt=None;portable={}
@@ -101,7 +121,8 @@ def audit(manifest,expected_commit,expected_hash,expected_version,*,now=None,exp
             raise ValueError('Требуются три portable-задания')
         for ident in portable.values():positive_id(ident)
         if len(set(portable.values()))!=len(portable):raise ValueError('Повтор portable-задания')
-    artifacts=artifact_pins(data['artifacts'],attempt) if schema==3 else {}
+    artifacts=artifact_pins(data['artifacts'],attempt) if schema>=3 else {}
+    portable_artifacts=portable_pins(data['portable_artifacts'],attempt,{row['ArtifactID'] for row in artifacts.values()}) if schema==4 else {}
     if expected_repo is not None and repository!=expected_repo:
         raise ValueError('Репозиторий свидетельств не совпадает')
     if data['version']!=expected_version or data['commit']!=expected_commit:
@@ -139,7 +160,7 @@ def audit(manifest,expected_commit,expected_hash,expected_version,*,now=None,exp
     with tempfile.TemporaryDirectory(prefix='dns-checker-evidence-') as temp:
         for pair,ident,name,expected in sorted(planned):
             checkpoint()
-            if schema==3:
+            if schema>=3:
                 from release_artifacts import junit_bytes
                 pin=artifacts[name.removesuffix('.xml')]
                 xml=junit_bytes(manifest.parent/(pin['Name']+'.zip'),pin['Bytes'],pin['SHA256'])
@@ -154,10 +175,16 @@ def audit(manifest,expected_commit,expected_hash,expected_version,*,now=None,exp
                 raise ValueError('Наборы тестов Python на одной ОС различаются: '+pair[0])
             inventories[pair[0]]=inventory
             results.append({'OS':pair[0],'Python':pair[1],'JobID':ident,'ReportSHA256':expected,**result})
+    verified_portable={}
+    if schema==4:
+        from release_artifacts import portable_digest
+        for system,row in sorted(portable_artifacts.items()):
+            checkpoint()
+            verified_portable[system]={**row,**portable_digest(manifest.parent/(row['Name']+'.zip'),row['Bytes'],row['SHA256'])}
     checkpoint()
     return {'Status':'EVIDENCE_CONSISTENT','Version':expected_version,'Commit':expected_commit,'RunID':run,'ManifestSHA256':observed,
             'Jobs':results,'TestInventories':inventories,'CrossPlatformInventoryEqual':len(set(inventories.values()))==1,'TotalJUnitBytes':total_bytes,'ManualWindowsUTC':checked,'EvidenceSchema':schema,
-            'Repository':repository,'RunAttempt':attempt,'PortableJobIDs':portable,'PortableEvidence':'INCLUDED' if schema>=2 else 'NOT_INCLUDED','ArtifactZIPsVerified':schema==3,
+            'Repository':repository,'RunAttempt':attempt,'PortableJobIDs':portable,'PortableEvidence':'INCLUDED' if schema>=2 else 'NOT_INCLUDED','ArtifactZIPsVerified':schema>=3,'PortableHashesVerified':schema==4,'PortableArtifacts':verified_portable,
             'Note':'Проверена согласованность локальных свидетельств. Подлинность CI, доверие к SHA256 и реальность ручной проверки подтверждаются отдельно; теги не создаются.'}
 
 
@@ -165,9 +192,10 @@ def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('manifest',type=Path);p.add_argument('--commit',required=True);p.add_argument('--sha256',required=True)
     p.add_argument('--repo',help='Require schema 2 or newer and this repository')
-    p.add_argument('--require-artifacts',action='store_true',help='Require schema 3 ZIP evidence')
+    p.add_argument('--require-artifacts',action='store_true',help='Require schema 3 or newer ZIP evidence')
+    p.add_argument('--require-portable',action='store_true',help='Require schema 4 with all portable archive hashes')
     a=p.parse_args()
-    try:print(json.dumps(audit(a.manifest,a.commit,a.sha256,project_version(ROOT),expected_repo=a.repo,require_artifacts=a.require_artifacts),ensure_ascii=False,indent=2))
+    try:print(json.dumps(audit(a.manifest,a.commit,a.sha256,project_version(ROOT),expected_repo=a.repo,require_artifacts=a.require_artifacts,require_portable=a.require_portable),ensure_ascii=False,indent=2))
     except (OSError,ValueError,RuntimeError,ET.ParseError,zipfile.BadZipFile) as exc:p.exit(1,str(exc)+'\n')
 
 

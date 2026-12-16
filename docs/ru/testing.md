@@ -1,4 +1,8 @@
-# Тестирование 44.4.0: изолированная среда
+# Тестирование 44.5.0: изолированная среда
+
+44.5.0: Манифест schema 4 объединяет проверенные JUnit ZIP и portable ZIP всех трёх ОС; проверяет имена, уникальность девяти artifact ID, размеры и SHA-256 перед завершением приёмки. Девять регрессий.
+
+Для полного локального пакета поместите девять исходных ZIP рядом с манифестом и используйте `release_evidence.py ... --artifacts artifacts.json --portable`; проверка `release_gate.py ... --require-portable` требует schema 4. Хеши не заменяют подтверждение происхождения и ручной TUI.
 
 44.4.0: Portable: привязка трёх платформенных архивов к успешной попытке CI, уникальность OS/arch и идентификаторов, потоковая сверка SHA-256 и размера без распаковки/запуска бинарников; суффикс attempt в workflow. 13 регрессий.
 
@@ -308,7 +312,7 @@ Docker строит отдельный Linux-образ из снимка фай
 ```powershell
 $img = docker inspect dns-checker-ci-runner-1 --format '{{.Image}}'
 $base = docker image inspect $img --format '{{index .RepoDigests 0}}'
-Get-Content -Raw Dockerfile.runner | docker build --build-arg "RUNNER_BASE=$base" -t dns-checker-runner:44.4.0 -
+Get-Content -Raw Dockerfile.runner | docker build --build-arg "RUNNER_BASE=$base" -t dns-checker-runner:44.5.0 -
 ```
 
 Если контейнер уже удалён, возьмите digest сохранённого исходного образа через `docker image ls --digests`. Если digest отсутствует, укажите проверенный version tag вручную. Образ не содержит кода, конфигурации или токенов проектов. После безопасной перерегистрации, из папки существующего Compose с его фактическим именем файла (здесь `compose.yaml` — пример), используйте `compose.runner.override.yaml` из DNS Checker:

@@ -314,3 +314,44 @@ def test_release_gate_schema3_rejects_tampered_zip(tmp_path,monkeypatch):
 def test_release_gate_requires_artifact_schema(tmp_path):
     path,data=fixture(tmp_path);schema2(data)
     with pytest.raises(ValueError,match='ZIP'):gate.audit(path,COMMIT,write(path,data),VERSION,require_artifacts=True)
+
+
+def schema4(path,data):
+    schema3(path,data);data['schema']=4;data['portable_artifacts']={}
+    for i,(system,arch) in enumerate([('Linux','X64'),('Windows','X64'),('macOS','ARM64')],101):
+        name=f'dns-checker-{system}-{arch}-attempt-1';raw=name.encode()
+        (path.parent/(name+'.zip')).write_bytes(raw)
+        data['portable_artifacts'][system]={'Name':name,'ArtifactID':i,'Bytes':len(raw),'SHA256':hashlib.sha256(raw).hexdigest()}
+    return data
+
+
+def test_release_gate_schema4_all_nine_pins(tmp_path,monkeypatch):
+    path,data=fixture(tmp_path);schema4(path,data)
+    monkeypatch.setattr(gate,'verify',lambda p,platform:{'platform':platform,'inventory_sha256':'c'*64})
+    result=gate.audit(path,COMMIT,write(path,data),VERSION,require_artifacts=True,require_portable=True)
+    assert result['ArtifactZIPsVerified'] and result['PortableHashesVerified'] and len(result['PortableArtifacts'])==3
+
+
+@pytest.mark.parametrize('mutation',['os','name','duplicate','size'])
+def test_release_gate_schema4_preflights_portable(tmp_path,monkeypatch,mutation):
+    path,data=fixture(tmp_path);schema4(path,data);rows=data['portable_artifacts']
+    if mutation=='os':rows.pop('Linux')
+    elif mutation=='name':rows['Linux']['Name']='../wrong'
+    elif mutation=='duplicate':rows['Linux']['ArtifactID']=next(iter(data['artifacts'].values()))['ArtifactID']
+    else:rows['Linux']['Bytes']=True
+    monkeypatch.setattr(gate,'verify',lambda *a:pytest.fail('invalid portable metadata reached JUnit'))
+    with pytest.raises(ValueError):gate.audit(path,COMMIT,write(path,data),VERSION)
+
+
+def test_release_gate_schema4_rejects_tampered_portable(tmp_path,monkeypatch):
+    path,data=fixture(tmp_path);schema4(path,data)
+    monkeypatch.setattr(gate,'verify',lambda p,platform:{'platform':platform,'inventory_sha256':'c'*64})
+    data['portable_artifacts']['Linux']['SHA256']='0'*64
+    with pytest.raises(ValueError,match='SHA256 portable'):gate.audit(path,COMMIT,write(path,data),VERSION)
+
+
+def test_release_gate_schema3_cannot_claim_verified_portable(tmp_path,monkeypatch):
+    path,data=fixture(tmp_path);schema3(path,data)
+    monkeypatch.setattr(gate,'verify',lambda p,platform:{'platform':platform,'inventory_sha256':'c'*64})
+    assert not gate.audit(path,COMMIT,write(path,data),VERSION)['PortableHashesVerified']
+    with pytest.raises(ValueError,match='portable ZIP'):gate.audit(path,COMMIT,write(path,data),VERSION,require_portable=True)

@@ -46,16 +46,19 @@ def metadata(run,jobs,repo,commit,version):
     return run_id,by_name
 
 
-def assemble(run_file,jobs_file,manual_file,target,repo,commit,version,*,artifacts_file=None):
+def assemble(run_file,jobs_file,manual_file,target,repo,commit,version,*,artifacts_file=None,portable=False):
     """All reports must be siblings of target. Exported metadata is not signed."""
     checkpoint()
     target=Path(target);ensure_new(target)
     run=read_json(run_file);jobs=read_json(jobs_file);manual=read_json(manual_file)
     run_id,by_name=metadata(run,jobs,repo,commit,version)
-    artifacts=None
+    if type(portable) is not bool or portable and artifacts_file is None:raise ValueError('Portable требует список артефактов')
+    artifacts=None;portable_rows=None
     if artifacts_file is not None:
-        from release_artifacts import artifact_plan,junit_bytes
-        artifacts=artifact_plan(run,read_json(artifacts_file),repo,commit,version)
+        from release_artifacts import artifact_plan,junit_bytes,portable_plan
+        listing=read_json(artifacts_file)
+        artifacts=artifact_plan(run,listing,repo,commit,version)
+        if portable:portable_rows=portable_plan(run,listing,repo,commit,version)
     rows=[]
     for name,(os,python) in sorted(TEST_NAMES.items()):
         checkpoint()
@@ -67,12 +70,15 @@ def assemble(run_file,jobs_file,manual_file,target,repo,commit,version,*,artifac
     data={'schema':2,'version':version,'commit':commit,'run_id':run_id,'workflow_conclusion':'success','jobs':rows,'manual_windows':manual,
           'repository':repo,'run_attempt':run['run_attempt'],'portable_jobs':{name:by_name[name] for name in sorted(PORTABLE_NAMES)}}
     if artifacts is not None:data.update(schema=3,artifacts=artifacts)
+    if portable_rows is not None:data.update(schema=4,portable_artifacts=portable_rows)
     raw=(json.dumps(data,ensure_ascii=False,indent=2,sort_keys=True)+'\n').encode('utf-8')
     pin=hashlib.sha256(raw).hexdigest()
     temp=temporary_output(target)
     try:
         temp.write_bytes(raw)
-        result=audit(temp,commit,pin,version,expected_repo=repo,require_artifacts=True) if artifacts is not None else audit(temp,commit,pin,version,expected_repo=repo)
+        if portable_rows is not None:result=audit(temp,commit,pin,version,expected_repo=repo,require_portable=True)
+        elif artifacts is not None:result=audit(temp,commit,pin,version,expected_repo=repo,require_artifacts=True)
+        else:result=audit(temp,commit,pin,version,expected_repo=repo)
         publish_file(temp,target)
         return {**result,'Path':str(target),'Repository':repo,'RunAttempt':run['run_attempt'],'PortableJobIDs':{name:by_name[name] for name in sorted(PORTABLE_NAMES)},
                 'Note':'Локальная согласованность экспортированных данных; доверие к GitHub и реальность ручной проверки подтверждаются отдельно.'}
@@ -85,8 +91,9 @@ def main():
     p.add_argument('--run',required=True,type=Path);p.add_argument('--jobs',required=True,type=Path);p.add_argument('--manual',required=True,type=Path)
     p.add_argument('--output',required=True,type=Path);p.add_argument('--repo',required=True);p.add_argument('--commit',required=True)
     p.add_argument('--artifacts',type=Path,help='GitHub REST artifact listing; original ZIPs must be siblings of output')
+    p.add_argument('--portable',action='store_true',help='Require all three original portable ZIPs as well')
     a=p.parse_args()
-    try:print(json.dumps(assemble(a.run,a.jobs,a.manual,a.output,a.repo,a.commit,project_version(ROOT),artifacts_file=a.artifacts),ensure_ascii=False,indent=2))
+    try:print(json.dumps(assemble(a.run,a.jobs,a.manual,a.output,a.repo,a.commit,project_version(ROOT),artifacts_file=a.artifacts,portable=a.portable),ensure_ascii=False,indent=2))
     except (OSError,ValueError,RuntimeError,ET.ParseError,zipfile.BadZipFile) as exc:p.exit(1,str(exc)+'\n')
 
 

@@ -87,3 +87,29 @@ def test_evidence_assemble_schema3_roundtrip(tmp_path,monkeypatch):
     target=tmp_path/'manifest.json'
     result=evidence.assemble(*saved(tmp_path,run,jobs,manual),target,REPO,COMMIT,VERSION,artifacts_file=listing)
     assert result['ArtifactZIPsVerified'] and json.loads(target.read_text())['schema']==3
+
+
+def test_evidence_portable_requires_artifact_listing(tmp_path):
+    run,jobs,manual=inputs(tmp_path)
+    with pytest.raises(ValueError,match='Portable'):evidence.assemble(*saved(tmp_path,run,jobs,manual),tmp_path/'manifest.json',REPO,COMMIT,VERSION,portable=True)
+
+
+def test_evidence_schema4_portable_roundtrip(tmp_path,monkeypatch):
+    import zipfile
+    import release_gate
+    run,jobs,manual=inputs(tmp_path);run['repository']['id']=456
+    rows=[]
+    source={'id':123,'repository_id':456,'head_repository_id':456,'head_sha':COMMIT,'head_branch':'release/'+VERSION}
+    for i,(os,python) in enumerate(evidence.TEST_NAMES.values(),1):
+        base=f'junit-{os}-{python}';name=base+'-attempt-1';archive=tmp_path/(name+'.zip')
+        with zipfile.ZipFile(archive,'w') as z:z.writestr('results.xml',(tmp_path/(base+'.xml')).read_bytes())
+        raw=archive.read_bytes()
+        rows.append({'id':i,'name':name,'expired':False,'digest':'sha256:'+hashlib.sha256(raw).hexdigest(),'size_in_bytes':len(raw),'workflow_run':source})
+    for i,(system,arch) in enumerate([('Linux','X64'),('Windows','X64'),('macOS','ARM64')],101):
+        name=f'dns-checker-{system}-{arch}-attempt-1';raw=name.encode();(tmp_path/(name+'.zip')).write_bytes(raw)
+        rows.append({'id':i,'name':name,'expired':False,'digest':'sha256:'+hashlib.sha256(raw).hexdigest(),'size_in_bytes':len(raw),'workflow_run':source})
+    listing=tmp_path/'artifacts.json';listing.write_text(json.dumps({'total_count':9,'artifacts':rows}))
+    monkeypatch.setattr(release_gate,'verify',lambda p,platform:{'platform':platform,'inventory_sha256':'c'*64})
+    target=tmp_path/'manifest.json'
+    result=evidence.assemble(*saved(tmp_path,run,jobs,manual),target,REPO,COMMIT,VERSION,artifacts_file=listing,portable=True)
+    assert result['PortableHashesVerified'] and json.loads(target.read_text())['schema']==4
