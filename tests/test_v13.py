@@ -207,3 +207,17 @@ def test_history_comparison_invalid_ipv6_records(records):
     from observability import compare_reports
     a=report('2001:db8::1');a['Queries'][0].update(Type='AAAA',Records=records)
     with pytest.raises(ValueError):compare_reports(a,a)
+
+def test_incidents_do_not_report_equivalent_ipv6():
+    from incidents import events
+    a,b=report('2001:0db8::1'),report('2001:db8::1')
+    a['Queries'][0].update(Type='AAAA',DNS='2001:0db8::53')
+    b['Queries'][0].update(Type='AAAA',DNS='2001:db8::53')
+    assert events(a,b)==[]
+
+
+def test_incidents_do_not_alert_on_ambiguous_failed_rows():
+    from incidents import events
+    a=report(status='TIMEOUT')
+    a['Queries'].append(a['Queries'][0].copy());a['Summary']['Queries']=2
+    assert events(None,a)==[]

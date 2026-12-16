@@ -1,4 +1,6 @@
-# Isolated testing and CI (34.5.11)
+# Isolated testing and CI (34.5.12)
+
+Candidate 34.5.12: Incidents use the same normalized DNS identities, preventing false IPv6 changes and events from ambiguous records. Two regressions. Minimum 502 tests.
 
 Candidate 34.5.11: Historical comparison canonicalizes resolver and answer addresses and rejects ambiguous addresses or wrong address family. Three regressions. Minimum 500 tests.
 

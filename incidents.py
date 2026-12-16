@@ -3,13 +3,16 @@ import json
 
 
 def events(previous, current):
+    from observability import measurement_key,measurement_addresses
     s=current['Summary']; result=[]
     def rows(report):
         out={}
-        for q in report['Queries']:
-            key=(q['DNS'],q['Type'],q['Transport'],q.get('ResolverPort',53))
-            if key in out:return None  # неоднозначные записи
-            out[key]=(q['Status'],frozenset(q['Records']),q.get('Endpoint',''),q.get('ActualTransport',''))
+        try:
+            for q in report['Queries']:
+                key=measurement_key(q)
+                if key in out:return None  # неоднозначные записи
+                out[key]=(q['Status'],frozenset(measurement_addresses(q)),q.get('Endpoint',''),q.get('ActualTransport',''))
+        except (ValueError,TypeError,KeyError):return None
         return out
     def consistent(report):
         summary=report['Summary']; queries=report['Queries']
@@ -17,6 +20,7 @@ def events(previous, current):
     if not consistent(current):return result
     if previous is not None and not consistent(previous):previous=None
     a=rows(previous) if previous is not None else None; b=rows(current)
+    if b is None:return result
     comparable=previous is not None and a is not None and b is not None and bool(a) and a.keys()==b.keys() and previous.get('Network',{}).get('Interface','')==current.get('Network',{}).get('Interface','')
     if comparable and any(a[k][2:]!=b[k][2:] for k in a):comparable=False
     if s['Queries'] and s['Successful']==0:

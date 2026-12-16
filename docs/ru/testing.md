@@ -1,4 +1,6 @@
-# Тестирование 34.5.11: изолированная среда
+# Тестирование 34.5.12: изолированная среда
+
+Кандидат 34.5.12: Инциденты используют те же нормализованные DNS-идентичности, исключая ложные изменения IPv6 и события по неоднозначным записям. Две регрессии. Минимум 502 тестов.
 
 Кандидат 34.5.11: Историческое сравнение нормализует адреса резолверов и ответов, отклоняет неоднозначные адреса и неправильное семейство. Три регрессии. Минимум 500 тестов.
 
@@ -114,7 +116,7 @@ Docker строит отдельный Linux-образ из снимка фай
 ```powershell
 $img = docker inspect dns-checker-ci-runner-1 --format '{{.Image}}'
 $base = docker image inspect $img --format '{{index .RepoDigests 0}}'
-Get-Content -Raw Dockerfile.runner | docker build --build-arg "RUNNER_BASE=$base" -t dns-checker-runner:34.5.11 -
+Get-Content -Raw Dockerfile.runner | docker build --build-arg "RUNNER_BASE=$base" -t dns-checker-runner:34.5.12 -
 ```
 
 Если контейнер уже удалён, возьмите digest сохранённого исходного образа через `docker image ls --digests`. Если digest отсутствует, укажите проверенный version tag вручную. Образ не содержит кода, конфигурации или токенов проектов. После безопасной перерегистрации, из папки существующего Compose с его фактическим именем файла (здесь `compose.yaml` — пример), используйте `compose.runner.override.yaml` из DNS Checker:
