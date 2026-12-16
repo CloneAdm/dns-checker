@@ -7,6 +7,7 @@ import json
 from pathlib import Path
 import re
 import tempfile
+import zipfile
 import xml.etree.ElementTree as ET
 
 from cancellation import checkpoint
@@ -50,7 +51,29 @@ def utc_time(value):
     return stamp.astimezone(dt.timezone.utc).isoformat()
 
 
-def audit(manifest,expected_commit,expected_hash,expected_version,*,now=None,expected_repo=None):
+def artifact_pins(rows,attempt):
+    from release_artifacts import MAX_ZIP
+    expected={f'junit-{os}-{python}' for os,python in MATRIX}
+    if not isinstance(rows,dict) or set(rows)!=expected:raise ValueError('Требуется полный набор ZIP артефактов')
+    ids=set()
+    for base,row in rows.items():
+        checkpoint()
+        if not isinstance(row,dict) or set(row)!={'Name','ArtifactID','Bytes','SHA256'}:
+            raise ValueError('Некорректная схема ZIP артефакта')
+        allowed={base+f'-attempt-{attempt}'}
+        if attempt==1:allowed.add(base)
+        if not isinstance(row['Name'],str) or row['Name'] not in allowed:
+            raise ValueError('Имя ZIP не соответствует попытке')
+        ident=positive_id(row['ArtifactID'])
+        if ident in ids:raise ValueError('Повторный ID ZIP артефакта')
+        ids.add(ident)
+        if type(row['Bytes']) is not int or not 1<=row['Bytes']<=MAX_ZIP:
+            raise ValueError('Некорректный размер ZIP артефакта')
+        digest(row['SHA256'])
+    return rows
+
+
+def audit(manifest,expected_commit,expected_hash,expected_version,*,now=None,expected_repo=None,require_artifacts=False):
     checkpoint()
     expected_commit=digest(expected_commit,40);expected_hash=digest(expected_hash)
     version_tuple(expected_version)
@@ -59,13 +82,16 @@ def audit(manifest,expected_commit,expected_hash,expected_version,*,now=None,exp
     observed=hashlib.sha256(raw).hexdigest()
     if not hmac.compare_digest(observed,expected_hash):raise ValueError('SHA256 манифеста не совпадает')
     data=loads(raw.decode('utf-8-sig'))
-    if not isinstance(data,dict) or type(data.get('schema')) is not int or data['schema'] not in (1,2):
+    if not isinstance(data,dict) or type(data.get('schema')) is not int or data['schema'] not in (1,2,3):
         raise ValueError('Некорректная схема свидетельств')
     schema=data['schema']
-    if set(data)!=(BASE_FIELDS if schema==1 else BASE_FIELDS|{'repository','run_attempt','portable_jobs'}):
+    if type(require_artifacts) is not bool or require_artifacts and schema!=3:raise ValueError('Требуются свидетельства с ZIP артефактами')
+    fields=BASE_FIELDS if schema==1 else BASE_FIELDS|{'repository','run_attempt','portable_jobs'}
+    if schema==3:fields=fields|{'artifacts'}
+    if set(data)!=fields:
         raise ValueError('Некорректная схема свидетельств')
     repository=attempt=None;portable={}
-    if schema==2:
+    if schema>=2:
         repository=data['repository']
         if not isinstance(repository,str) or not re.fullmatch(r'[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}',repository):
             raise ValueError('Некорректный репозиторий')
@@ -75,6 +101,7 @@ def audit(manifest,expected_commit,expected_hash,expected_version,*,now=None,exp
             raise ValueError('Требуются три portable-задания')
         for ident in portable.values():positive_id(ident)
         if len(set(portable.values()))!=len(portable):raise ValueError('Повтор portable-задания')
+    artifacts=artifact_pins(data['artifacts'],attempt) if schema==3 else {}
     if expected_repo is not None and repository!=expected_repo:
         raise ValueError('Репозиторий свидетельств не совпадает')
     if data['version']!=expected_version or data['commit']!=expected_commit:
@@ -112,7 +139,11 @@ def audit(manifest,expected_commit,expected_hash,expected_version,*,now=None,exp
     with tempfile.TemporaryDirectory(prefix='dns-checker-evidence-') as temp:
         for pair,ident,name,expected in sorted(planned):
             checkpoint()
-            xml=read_bounded_file(manifest.parent/name,16_000_000)
+            if schema==3:
+                from release_artifacts import junit_bytes
+                pin=artifacts[name.removesuffix('.xml')]
+                xml=junit_bytes(manifest.parent/(pin['Name']+'.zip'),pin['Bytes'],pin['SHA256'])
+            else:xml=read_bounded_file(manifest.parent/name,16_000_000)
             total_bytes+=len(xml)
             if not hmac.compare_digest(hashlib.sha256(xml).hexdigest(),expected):
                 raise ValueError('SHA256 JUnit не совпадает: '+name)
@@ -126,17 +157,18 @@ def audit(manifest,expected_commit,expected_hash,expected_version,*,now=None,exp
     checkpoint()
     return {'Status':'EVIDENCE_CONSISTENT','Version':expected_version,'Commit':expected_commit,'RunID':run,'ManifestSHA256':observed,
             'Jobs':results,'TestInventories':inventories,'CrossPlatformInventoryEqual':len(set(inventories.values()))==1,'TotalJUnitBytes':total_bytes,'ManualWindowsUTC':checked,'EvidenceSchema':schema,
-            'Repository':repository,'RunAttempt':attempt,'PortableJobIDs':portable,'PortableEvidence':'INCLUDED' if schema==2 else 'NOT_INCLUDED',
+            'Repository':repository,'RunAttempt':attempt,'PortableJobIDs':portable,'PortableEvidence':'INCLUDED' if schema>=2 else 'NOT_INCLUDED','ArtifactZIPsVerified':schema==3,
             'Note':'Проверена согласованность локальных свидетельств. Подлинность CI, доверие к SHA256 и реальность ручной проверки подтверждаются отдельно; теги не создаются.'}
 
 
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('manifest',type=Path);p.add_argument('--commit',required=True);p.add_argument('--sha256',required=True)
-    p.add_argument('--repo',help='Require schema 2 and this repository')
+    p.add_argument('--repo',help='Require schema 2 or newer and this repository')
+    p.add_argument('--require-artifacts',action='store_true',help='Require schema 3 ZIP evidence')
     a=p.parse_args()
-    try:print(json.dumps(audit(a.manifest,a.commit,a.sha256,project_version(ROOT),expected_repo=a.repo),ensure_ascii=False,indent=2))
-    except (OSError,ValueError,RuntimeError,ET.ParseError) as exc:p.exit(1,str(exc)+'\n')
+    try:print(json.dumps(audit(a.manifest,a.commit,a.sha256,project_version(ROOT),expected_repo=a.repo,require_artifacts=a.require_artifacts),ensure_ascii=False,indent=2))
+    except (OSError,ValueError,RuntimeError,ET.ParseError,zipfile.BadZipFile) as exc:p.exit(1,str(exc)+'\n')
 
 
 if __name__=='__main__':main()

@@ -271,3 +271,46 @@ def test_release_gate_requires_test_inventory_digest(tmp_path,monkeypatch):
     path,data=fixture(tmp_path)
     monkeypatch.setattr(gate,'verify',lambda p,platform:{'platform':platform})
     with pytest.raises(ValueError,match='хеш'):gate.audit(path,COMMIT,write(path,data),VERSION)
+
+
+def schema3(path,data):
+    import zipfile
+    schema2(data);data['schema']=3;data['artifacts']={}
+    for i,row in enumerate(data['jobs'],1):
+        base=f"junit-{row['os']}-{row['python']}";xml=path.parent/(base+'.xml')
+        name=base+'-attempt-1';archive=path.parent/(name+'.zip')
+        with zipfile.ZipFile(archive,'w') as z:z.writestr('results.xml',xml.read_bytes())
+        raw=archive.read_bytes();xml.unlink()
+        data['artifacts'][base]={'Name':name,'ArtifactID':i,'Bytes':len(raw),'SHA256':hashlib.sha256(raw).hexdigest()}
+    return data
+
+
+def test_release_gate_schema3_reads_verified_zip_not_xml(tmp_path,monkeypatch):
+    path,data=fixture(tmp_path);schema3(path,data)
+    monkeypatch.setattr(gate,'verify',lambda p,platform:{'platform':platform,'inventory_sha256':'c'*64})
+    result=gate.audit(path,COMMIT,write(path,data),VERSION,require_artifacts=True)
+    assert result['ArtifactZIPsVerified'] and result['EvidenceSchema']==3
+
+
+@pytest.mark.parametrize('mutation',['name','id','size','missing'])
+def test_release_gate_schema3_preflight(tmp_path,monkeypatch,mutation):
+    path,data=fixture(tmp_path);schema3(path,data)
+    rows=data['artifacts'];a,b=list(rows)[:2]
+    if mutation=='name':rows[a]['Name']='../other'
+    elif mutation=='id':rows[a]['ArtifactID']=rows[b]['ArtifactID']
+    elif mutation=='size':rows[a]['Bytes']=True
+    elif mutation=='missing':rows.pop(a)
+    monkeypatch.setattr(gate,'verify',lambda *a:pytest.fail('invalid ZIP metadata reached JUnit'))
+    with pytest.raises(ValueError):gate.audit(path,COMMIT,write(path,data),VERSION)
+
+
+def test_release_gate_schema3_rejects_tampered_zip(tmp_path,monkeypatch):
+    path,data=fixture(tmp_path);schema3(path,data)
+    row=next(iter(data['artifacts'].values()));row['SHA256']='0'*64
+    monkeypatch.setattr(gate,'verify',lambda *a:pytest.fail('tampered ZIP reached JUnit'))
+    with pytest.raises(ValueError,match='SHA256'):gate.audit(path,COMMIT,write(path,data),VERSION)
+
+
+def test_release_gate_requires_artifact_schema(tmp_path):
+    path,data=fixture(tmp_path);schema2(data)
+    with pytest.raises(ValueError,match='ZIP'):gate.audit(path,COMMIT,write(path,data),VERSION,require_artifacts=True)

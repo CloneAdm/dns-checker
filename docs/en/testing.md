@@ -1,4 +1,8 @@
-# Isolated testing and CI (44.2.0)
+# Isolated testing and CI (44.3.0)
+
+44.3.0: Evidence schema 3 verifies JUnit directly from GitHub ZIPs with artifact IDs, sizes, SHA-256 and XML/inventory checks; assembler supports --artifacts. Eight regression cases.
+
+Place downloaded ZIPs with original artifact names next to the manifest, export the full artifacts JSON listing, and pass `--artifacts artifacts.json` to release_evidence.py. Verify with `release_gate.py ... --require-artifacts` to reject legacy evidence without ZIPs.
 
 44.2.0: Bind six JUnit artifacts to commit, repository, run and attempt; attempt-specific artifact names; 12 regression cases. Minimum 1030 tests; native CI and manual Windows verification pending.
 

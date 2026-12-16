@@ -68,3 +68,22 @@ def test_evidence_no_overwrite(tmp_path):
     target=tmp_path/'manifest.json';target.write_text('keep')
     with pytest.raises(FileExistsError):evidence.assemble(None,None,None,target,REPO,COMMIT,VERSION)
     assert target.read_text()=='keep'
+
+
+def test_evidence_assemble_schema3_roundtrip(tmp_path,monkeypatch):
+    import zipfile
+    import release_gate
+    run,jobs,manual=inputs(tmp_path);run['repository']['id']=456
+    rows=[]
+    for i,(os,python) in enumerate(evidence.TEST_NAMES.values(),1):
+        base=f'junit-{os}-{python}';name=base+'-attempt-1'
+        xml=tmp_path/(base+'.xml');archive=tmp_path/(name+'.zip')
+        with zipfile.ZipFile(archive,'w') as z:z.writestr('results.xml',xml.read_bytes())
+        raw=archive.read_bytes();xml.unlink()
+        rows.append({'id':i,'name':name,'expired':False,'digest':'sha256:'+hashlib.sha256(raw).hexdigest(),'size_in_bytes':len(raw),
+            'workflow_run':{'id':123,'repository_id':456,'head_repository_id':456,'head_sha':COMMIT,'head_branch':'release/'+VERSION}})
+    listing=tmp_path/'artifacts.json';listing.write_text(json.dumps({'total_count':6,'artifacts':rows}))
+    monkeypatch.setattr(release_gate,'verify',lambda p,platform:{'platform':platform,'inventory_sha256':'c'*64})
+    target=tmp_path/'manifest.json'
+    result=evidence.assemble(*saved(tmp_path,run,jobs,manual),target,REPO,COMMIT,VERSION,artifacts_file=listing)
+    assert result['ArtifactZIPsVerified'] and json.loads(target.read_text())['schema']==3
