@@ -29,7 +29,7 @@ import suite
 import network_tools
 
 ROOT = Path(sys.executable if getattr(sys, "frozen", False) else __file__).resolve().parent
-VERSION = '41.1.0'
+VERSION = '41.2.0'
 GROUPS = ('All', 'RU', 'Global', 'ISP', 'System', 'Custom')
 TRANSPORTS = ('Auto', 'UDP', 'TCP', 'DoH', 'DoT', 'All')
 TYPES = ('A', 'AAAA', 'Both')
@@ -329,34 +329,90 @@ def key(q): return (q['DNS'],q['Type'],q.get('Transport','Auto'),q.get('Resolver
 def signature(q): return (q['Status'],tuple(sorted(q.get('Records',{}))))
 
 def compare_transports(queries):
-    grouped=collections.defaultdict(dict)
-    for q in queries: grouped[(q['DNS'],q['Type'],q.get('ResolverPort',53))][q['Transport']]=q
+    from answer_groups import canonical_signature,resolver_identity,text_transport,DETERMINATE
+    grouped=collections.defaultdict(lambda:collections.defaultdict(list))
+    for q in queries:
+        try:
+            address,port=resolver_identity(q);transport=text_transport(q.get('Transport'))
+            kind=q['Type']
+            if kind not in ('A','AAAA'):continue
+        except (ValueError,TypeError,KeyError,AttributeError):continue
+        grouped[(address,kind,port)][transport].append(q)
     result=[]
-    meaningful={'OK','NXDOMAIN','NO_RECORDS'}
-    for (address,kind,port),g in grouped.items():
+    for (address,kind,port),g in sorted(grouped.items()):
         for left,right in [('UDP','DoH'),('UDP','DoT'),('TCP','DoH'),('TCP','DoT'),('Auto','DoH'),('Auto','DoT'),('DoH','DoT')]:
-            if left not in g or right not in g: continue
-            a,b=g[left],g[right]
-            if a['Status'] not in meaningful or b['Status'] not in meaningful: state='INCONCLUSIVE'
-            else: state='SAME' if signature(a)==signature(b) else 'DIFFERENT'
-            result.append(dict(DNS=address,Type=kind,Pair=left+'/'+right,Status=state,Left=str(signature(a)),Right=str(signature(b))))
+            if left not in g or right not in g:continue
+            a,b=g[left],g[right];state='INCONCLUSIVE';reason='';sa=sb=None
+            actual_left=actual_right=None
+            if len(a)!=1 or len(b)!=1:reason='AMBIGUOUS_ROWS'
+            else:
+                a,b=a[0],b[0]
+                try:
+                    sa=canonical_signature(a);sb=canonical_signature(b)
+                    actual_left=text_transport(a['ActualTransport']) if a.get('ActualTransport') else None
+                    actual_right=text_transport(b['ActualTransport']) if b.get('ActualTransport') else None
+                    if sa[0] not in DETERMINATE or sb[0] not in DETERMINATE:reason='UNKNOWN_ANSWER'
+                    elif actual_left and actual_right and actual_left==actual_right:reason='SAME_ACTUAL_TRANSPORT'
+                    else:state='SAME' if sa==sb else 'DIFFERENT'
+                except (ValueError,TypeError,KeyError):reason='INVALID_ANSWER'
+            result.append(dict(DNS=address,Type=kind,Port=port,Pair=left+'/'+right,Status=state,Left=str(sa),Right=str(sb),
+                               ActualLeft=actual_left,ActualRight=actual_right,LegacyContext=not(actual_left and actual_right),Reason=reason))
     return result
 
+
 def compare_history(directory,domain,queries,agent="local",profile="default",interface=""):
-    remaining={key(q):q for q in queries}; changes=[]
-    for path in sorted(directory.glob('dns-results-*.json'),reverse=True):
+    from answer_groups import canonical_signature,resolver_identity,text_transport,DETERMINATE
+    from cancellation import checkpoint
+    from release_verify import read_bounded_file
+    from strict_json import loads
+    from heapq import nlargest
+    checkpoint()
+    def index(rows):
+        result={};ambiguous=set()
+        if not isinstance(rows,list):return result,ambiguous
+        for q in rows:
+            checkpoint()
+            try:
+                address,port=resolver_identity(q);k=(address,q['Type'],text_transport(q['Transport']),port)
+                if k[1] not in ('A','AAAA'):continue
+            except (ValueError,TypeError,KeyError,AttributeError):continue
+            if k in result or k in ambiguous:
+                result.pop(k,None);ambiguous.add(k);continue
+            try:
+                sig=canonical_signature(q)
+                actual=q.get('ActualTransport','');endpoint=q.get('Endpoint','')
+                if not isinstance(actual,str) or not isinstance(endpoint,str) or len(actual)>64 or len(endpoint)>2048 or (actual and not actual.isprintable()) or (endpoint and not endpoint.isprintable()):raise ValueError('Некорректный контекст')
+            except (ValueError,TypeError,KeyError):
+                ambiguous.add(k);continue
+            result[k]=(sig,(actual,endpoint))
+        return result,ambiguous
+    remaining,_=index(list(queries));changes=[];compared=0
+    def candidates():
+        for path in directory.glob('dns-results-*.json'):
+            checkpoint()
+            yield path
+    # Bound memory and the number of report payloads read, newest names first.
+    for path in nlargest(500,candidates(),key=lambda p:p.name):
+        checkpoint()
+        if not remaining:break
         try:
-            old=json.loads(path.read_text(encoding='utf-8-sig'))
-            if old.get('Summary',{}).get('Domain')!=domain: continue
-            if tuple(old.get('Summary',{}).get(k,v) for k,v in [('Agent','local'),('Profile','default'),('Interface','')])!=(agent,profile,interface): continue
-            for prev in old['Queries']:
-                k=key(prev)
-                if k not in remaining or 'Records' not in prev: continue
-                now=remaining.pop(k)
-                if signature(prev)!=signature(now): changes.append(dict(DNS=k[0],Type=k[1],Transport=k[2],Previous=str(signature(prev)),Current=str(signature(now)),Report=path.name))
-            if not remaining: break
-        except (OSError,ValueError,TypeError,KeyError): continue
-    return changes,len(queries)-len(remaining)
+            old=loads(read_bounded_file(path,16*1024*1024).decode('utf-8-sig'))
+            if not isinstance(old,dict) or not isinstance(old.get('Summary'),dict):continue
+            if old['Summary'].get('Domain')!=domain:continue
+            if tuple(old['Summary'].get(k,v) for k,v in [('Agent','local'),('Profile','default'),('Interface','')])!=(agent,profile,interface):continue
+            previous,ambiguous=index(old.get('Queries'))
+            for k in ambiguous:
+                remaining.pop(k,None)
+            for k in sorted(previous.keys()&remaining.keys()):
+                before,before_context=previous[k];now,now_context=remaining.pop(k);compared+=1
+                if before!=now:
+                    same_context=before_context==now_context
+                    changes.append(dict(DNS=k[0],Type=k[1],Transport=k[2],Port=k[3],Previous=str(before),Current=str(now),Report=path.name,
+                                        ContextChanged=not same_context,ConfirmedIPChange=same_context and before[0] in DETERMINATE and now[0] in DETERMINATE and before[1]!=now[1]))
+        except (OSError,ValueError,TypeError,KeyError):continue
+    checkpoint()
+    return changes,compared
+
 
 def table(rows,fields):
     values=[[str(r.get(f,'-') if r.get(f) is not None else '-') for f in fields] for r in rows]

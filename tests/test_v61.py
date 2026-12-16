@@ -127,3 +127,69 @@ def test_groups_generator_and_invalid_row():
 def test_groups_invalid_resolver_port():
     data=ag.analyze([dict(q(1,{'192.0.2.1':30}),ResolverPort=True)])
     assert data['Invalid']=={'A':1} and not data['Groups']
+
+
+def test_transport_comparison_canonical_ipv6():
+    a=dict(q(1,{'2001:0db8::1':30},kind='AAAA',transport='UDP'),DNS='2001:0db8::53')
+    b=dict(a,DNS='2001:db8::53',Transport='DoH',Records={'2001:db8::1':60})
+    result=d.compare_transports([a,b])
+    assert result[0]['Status']=='SAME' and result[0]['DNS']=='2001:db8::53'
+
+
+def test_transport_comparison_duplicate_inconclusive():
+    a=q(1,{'192.0.2.1':30},transport='UDP');b=dict(a,Transport='DoH')
+    assert d.compare_transports([a,a,b])[0]['Reason']=='AMBIGUOUS_ROWS'
+
+
+def test_transport_same_actual_not_independent():
+    a=dict(q(1,{'192.0.2.1':30},transport='Auto'),ActualTransport='UDP')
+    b=dict(a,Transport='DoH',Records={'192.0.2.2':30})
+    result=d.compare_transports([a,b])[0]
+    assert result['Status']=='INCONCLUSIVE' and result['Reason']=='SAME_ACTUAL_TRANSPORT'
+
+
+def test_transport_distinct_ports_not_compared():
+    a=q(1,{'192.0.2.1':30},transport='UDP');b=dict(a,Transport='DoH',ResolverPort=5353)
+    assert d.compare_transports([a,b])==[]
+
+
+def history_file(path,rows,**summary):
+    import json
+    path.write_text(json.dumps({'Summary':{'Domain':'example.com',**summary},'Queries':rows}),encoding='utf-8')
+
+
+def test_history_canonical_ipv6_no_false_change(tmp_path):
+    old=q(1,{'2001:0db8::1':30},kind='AAAA');now=dict(old,Records={'2001:db8::1':90})
+    history_file(tmp_path/'dns-results-1.json',[old])
+    assert d.compare_history(tmp_path,'example.com',[now])==([],1)
+
+
+def test_history_ambiguous_latest_not_older_baseline(tmp_path):
+    old=q(1,{'192.0.2.1':30});now=dict(old,Records={'192.0.2.2':30})
+    history_file(tmp_path/'dns-results-1.json',[old]);history_file(tmp_path/'dns-results-2.json',[old,now])
+    assert d.compare_history(tmp_path,'example.com',[now])==([],0)
+
+
+def test_history_context_change_not_confirmed(tmp_path):
+    old=dict(q(1,{'192.0.2.1':30}),ActualTransport='UDP',Endpoint='192.0.2.53')
+    now=dict(old,ActualTransport='TCP',Records={'192.0.2.2':30})
+    history_file(tmp_path/'dns-results-1.json',[old])
+    changes,count=d.compare_history(tmp_path,'example.com',[now])
+    assert count==1 and changes[0]['ContextChanged'] and not changes[0]['ConfirmedIPChange']
+
+
+def test_history_same_context_confirmed_change(tmp_path):
+    old=q(1,{'192.0.2.1':30});now=dict(old,Records={'192.0.2.2':30})
+    history_file(tmp_path/'dns-results-1.json',[old])
+    assert d.compare_history(tmp_path,'example.com',[now])[0][0]['ConfirmedIPChange']
+
+
+def test_history_duplicate_json_skipped(tmp_path):
+    old=q(1,{'192.0.2.1':30});history_file(tmp_path/'dns-results-1.json',[old])
+    (tmp_path/'dns-results-2.json').write_text('{"Summary":{},"Summary":{}}',encoding='utf-8')
+    assert d.compare_history(tmp_path,'example.com',[old])==([],1)
+
+
+def test_history_current_ambiguous_not_compared(tmp_path):
+    old=q(1,{'192.0.2.1':30});history_file(tmp_path/'dns-results-1.json',[old])
+    assert d.compare_history(tmp_path,'example.com',[old,old])==([],0)

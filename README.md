@@ -1,4 +1,4 @@
-# DNS Checker 41.1.0
+# DNS Checker 41.2.0
 
 [Изолированное тестирование и CI](docs/ru/testing.md)
 
