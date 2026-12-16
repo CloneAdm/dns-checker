@@ -1,4 +1,6 @@
-# Isolated testing and CI (34.5.2)
+# Isolated testing and CI (34.5.3)
+
+Candidate 34.5.3: Bound test snapshot manifest size and entries; reject parent-directory spelling collisions before copying. Two regressions. Minimum 482 tests.
 
 Candidate 34.5.2: Portable smoke runs from a separate empty working directory, fails immediately for empty or mismatching version and checks web --help. Minimum 480 tests.
 

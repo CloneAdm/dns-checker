@@ -11,7 +11,7 @@ import tempfile
 import uuid
 
 ROOT=Path(__file__).resolve().parent
-IMAGE='dns-checker-test:34.5.2'
+IMAGE='dns-checker-test:34.5.3'
 
 
 def run(args, *, cwd=None, env=None):
@@ -36,15 +36,21 @@ def safe_local(root, relative):
 
 def snapshot(root, target):
     """Only shipped source files + lock; never copy live settings or database."""
-    files=safe_local(root,'test-source-files.txt').read_text(encoding='utf-8').splitlines()
-    if not files or len({unicodedata.normalize('NFC',name).casefold() for name in files+['uv.lock']})!=len(files)+1:raise ValueError('Invalid source manifest')
-    copies=[]
+    with safe_local(root,'test-source-files.txt').open('rb') as handle:raw=handle.read(262145)
+    if len(raw)>262144:raise ValueError('Source manifest too large')
+    files=raw.decode('utf-8').splitlines()
+    if not 1<=len(files)<=2000 or len({unicodedata.normalize('NFC',name).casefold() for name in files+['uv.lock']})!=len(files)+1:raise ValueError('Invalid source manifest')
+    copies=[];spellings={}
     for name in files+['uv.lock']:
         p=PurePosixPath(name)
         if not p.parts or p.as_posix()!=name or p.is_absolute() or '..' in p.parts or '\\' in name or ':' in name or any(part.endswith((' ','.')) for part in p.parts):raise ValueError('Unsafe source path')
         if any(not part.isprintable() or any(c in '<>"|?*' for c in part) or unicodedata.normalize('NFC',part)!=part or re.fullmatch(r'(?i)(CON|PRN|AUX|NUL|CONIN\$|CONOUT\$|COM[1-9¹²³]|LPT[1-9¹²³])',part.split('.')[0].rstrip(' ')) for part in p.parts):raise ValueError('Unsafe source path')
         if any(part.casefold() in {'.git','.venv','.venv-test','.tools','.test-results','data','reports','config.local.json','.env','__pycache__','.pytest_cache','dist','build'} or part.casefold().startswith('.env.') for part in p.parts):raise ValueError('Private path in source manifest')
         if p.name.casefold().endswith(('.key','.pem','.sqlite','.sqlite3','.db','.pfx','.p12','.sqlite-wal','.sqlite-shm','.sqlite3-wal','.sqlite3-shm','.db-wal','.db-shm','.pyc','.schedule.lock')):raise ValueError('Private file in source manifest')
+        for i in range(1,len(p.parts)+1):
+            spelling='/'.join(p.parts[:i]);key=spelling.casefold()
+            if key in spellings and spellings[key]!=spelling:raise ValueError('Source path collision')
+            spellings[key]=spelling
         src=safe_local(root,name)
         if not src.is_file():raise ValueError(f'Missing source file: {name}')
         copies.append((src,target/name))

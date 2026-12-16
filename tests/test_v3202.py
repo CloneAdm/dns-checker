@@ -200,3 +200,15 @@ def test_portable_smoke_checks_version_from_separate_directory():
     assert 'smoke_dir="$(mktemp -d)"' in workflow
     assert workflow.index('cd "$smoke_dir"')<workflow.index('actual="$("$exe" --version')
     assert '"$exe" web --help' in workflow
+
+def test_snapshot_bounds_manifest_before_copy(tmp_path):
+    root=tmp_path/'source';source(root,'x'*262145)
+    with pytest.raises(ValueError,match='manifest too large'):launcher.snapshot(root,tmp_path/'target')
+    assert not (tmp_path/'target').exists()
+
+
+def test_snapshot_rejects_parent_case_collision(tmp_path):
+    root=tmp_path/'source';source(root,'docs/a.txt\nDOCS/b.txt\n')
+    (root/'docs').mkdir();(root/'docs/a.txt').write_text('a',encoding='utf-8')
+    with pytest.raises(ValueError,match='collision'):launcher.snapshot(root,tmp_path/'target')
+    assert not (tmp_path/'target').exists()
