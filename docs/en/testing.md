@@ -1,4 +1,6 @@
-# Isolated testing and CI (37.6.0)
+# Isolated testing and CI (37.7.0)
+
+Candidate 37.7.0: honor cancellation while streaming Telegram acknowledgement. Minimum 561 tests; native CI and manual Windows verification pending.
 
 Candidate 37.6.0: check webhook cancellation before opening HTTP client. Minimum 560 tests; native CI and manual Windows verification pending.
 

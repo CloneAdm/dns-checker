@@ -37,11 +37,14 @@ def status(store):
 
 
 def read_response(response,deadline):
+    from cancellation import checkpoint
+    checkpoint()
     from strict_json import loads
     if response.headers.get('content-encoding','identity').lower()!='identity':
         raise ValueError('Неожиданное сжатие Telegram')
     raw=bytearray()
     for chunk in response.iter_bytes(chunk_size=4096):
+        checkpoint()
         raw.extend(chunk)
         if len(raw)>65536 or time.monotonic()>=deadline:
             raise ValueError('Превышен бюджет Telegram')

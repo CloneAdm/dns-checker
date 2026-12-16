@@ -212,3 +212,17 @@ def test_webhook_cancel_after_payload_validation(tmp_path,monkeypatch):
     with scope(stop):
         result=n.deliver(store,cfg,client_factory=lambda **kw:pytest.fail('network after cancellation'))
     assert result['Pending']==1 and result['Attempts'][0]['Status']=='PENDING'
+
+def test_telegram_ack_cancel_during_stream():
+    import threading,time,telegram_queue
+    from cancellation import scope,Cancelled
+    stop=threading.Event()
+    class Response:
+        headers={}
+        def iter_bytes(self,chunk_size):
+            yield b'{'
+            stop.set()
+            yield b'"ok":true'
+            pytest.fail('continued reading after cancellation')
+    with scope(stop),pytest.raises(Cancelled):
+        telegram_queue.read_response(Response(),time.monotonic()+10)
