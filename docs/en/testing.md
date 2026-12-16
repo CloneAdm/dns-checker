@@ -1,4 +1,6 @@
-# Isolated testing and CI (42.2.0)
+# Isolated testing and CI (42.3.0)
+
+Candidate 42.3.0: Release evidence timestamps: Python 3.10-compatible UTC Z and offsets, strict timestamp grammar, future manual evidence rejected before reading reports. Eight regression cases. Minimum 881 tests; native CI and manual Windows verification pending.
 
 Candidate 42.2.0: Offline release evidence gate: six successful matrix jobs tied to one commit, independently pinned manifest and JUnit hashes, strict skip policy, manual Windows checklist tied to the same commit. Consistency checks, not external authenticity. Twelve regression cases. Minimum 873 tests; native CI and manual Windows verification pending.
 

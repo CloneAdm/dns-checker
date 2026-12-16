@@ -1,3 +1,4 @@
+import datetime as dt
 import hashlib
 import json
 import pytest
@@ -15,7 +16,7 @@ def fixture(tmp_path):
         (tmp_path/name).write_bytes(xml)
         jobs.append({'os':os,'python':python,'job_id':index,'conclusion':'success','report_sha256':hashlib.sha256(xml).hexdigest()})
     data={'schema':1,'version':VERSION,'commit':COMMIT,'run_id':123,'workflow_conclusion':'success','jobs':jobs,
-          'manual_windows':{'commit':COMMIT,'version':VERSION,'checked_utc':'2026-12-16T12:00:00Z','checks':{k:True for k in gate.MANUAL_CHECKS}}}
+          'manual_windows':{'commit':COMMIT,'version':VERSION,'checked_utc':dt.datetime.now(dt.timezone.utc).isoformat().replace('+00:00','Z'),'checks':{k:True for k in gate.MANUAL_CHECKS}}}
     return tmp_path/'manifest.json',data
 
 
@@ -74,3 +75,21 @@ def test_release_gate_cancel_before_access(tmp_path):
     from cancellation import scope,Cancelled
     stop=threading.Event();stop.set()
     with scope(stop),pytest.raises(Cancelled):gate.audit(tmp_path/'missing',COMMIT,'b'*64,VERSION)
+
+
+@pytest.mark.parametrize('stamp',['2026-01-01T12:00:00Z','2026-01-01T15:00:00+03:00','2026-01-01T12:00:00+00:00'])
+def test_release_gate_normalizes_timestamp(stamp):
+    assert gate.utc_time(stamp)=='2026-01-01T12:00:00+00:00'
+
+
+@pytest.mark.parametrize('stamp',['2026-01-01','2026-01-01T12:00:00','2026-01-01 12:00:00Z',True])
+def test_release_gate_rejects_ambiguous_timestamp(stamp):
+    with pytest.raises(ValueError):gate.utc_time(stamp)
+
+
+def test_release_gate_future_manual_before_reports(tmp_path,monkeypatch):
+    path,data=fixture(tmp_path)
+    now=dt.datetime(2026,1,1,tzinfo=dt.timezone.utc)
+    data['manual_windows']['checked_utc']='2026-01-01T00:06:00Z'
+    monkeypatch.setattr(gate,'verify',lambda *a:pytest.fail('future evidence reached JUnit'))
+    with pytest.raises(ValueError,match='будущим'):gate.audit(path,COMMIT,write(path,data),VERSION,now=now)

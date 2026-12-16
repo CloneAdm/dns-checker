@@ -34,13 +34,15 @@ def positive_id(value):
 
 
 def utc_time(value):
-    if not isinstance(value,str) or len(value)>64:raise ValueError('Некорректное время ручной проверки')
-    stamp=dt.datetime.fromisoformat(value)
+    if not isinstance(value,str) or len(value)>64 or not re.fullmatch(r'\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|[+-]\d{2}:\d{2})',value):
+        raise ValueError('Некорректное время ручной проверки')
+    # Python 3.10 does not accept the ISO UTC designator Z.
+    stamp=dt.datetime.fromisoformat(value[:-1]+'+00:00' if value.endswith('Z') else value)
     if stamp.tzinfo is None or stamp.utcoffset() is None:raise ValueError('Ручная проверка требует часовой пояс')
     return stamp.astimezone(dt.timezone.utc).isoformat()
 
 
-def audit(manifest,expected_commit,expected_hash,expected_version):
+def audit(manifest,expected_commit,expected_hash,expected_version,*,now=None):
     checkpoint()
     expected_commit=digest(expected_commit,40);expected_hash=digest(expected_hash)
     version_tuple(expected_version)
@@ -77,6 +79,9 @@ def audit(manifest,expected_commit,expected_hash,expected_version):
     if not isinstance(checks,dict) or set(checks)!=MANUAL_CHECKS or any(value is not True for value in checks.values()):
         raise ValueError('Ручная проверка Windows не завершена')
     checked=utc_time(manual['checked_utc'])
+    now=dt.datetime.now(dt.timezone.utc) if now is None else now
+    if not isinstance(now,dt.datetime) or now.utcoffset() is None:raise ValueError('Требуется время проверки с часовым поясом')
+    if dt.datetime.fromisoformat(checked)>now+dt.timedelta(minutes=5):raise ValueError('Ручная проверка датирована будущим')
     results=[];total_bytes=0
     # Validate all metadata before opening any report. Verify the same immutable
     # bytes whose hash was checked, rather than reopening the source path.
