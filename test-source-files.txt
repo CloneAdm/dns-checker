@@ -142,6 +142,7 @@ parallel_schedule.py
 path_mtu.py
 prometheus.example.yml
 pyproject.toml
+queue_guard.py
 release_build.py
 release_collection.py
 release_verify.py
@@ -180,6 +181,7 @@ tests/test_console.py
 tests/test_dashboard.py
 tests/test_incident_integrity.py
 tests/test_next.py
+tests/test_queue_integrity.py
 tests/test_release_build.py
 tests/test_v10.py
 tests/test_v11.py

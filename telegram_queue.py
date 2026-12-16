@@ -5,6 +5,7 @@ import os
 import re
 import time
 import httpx
+from queue_guard import claim,restore_unsent,retry_delay
 
 
 def destination():
@@ -57,23 +58,26 @@ def read_response(response,deadline):
 def deliver(store,cfg,force=False,client_factory=httpx.Client):
     token,chat,target=destination(); attempts=[]
     with store.connect() as c:
-        ids=[r[0] for r in c.execute("SELECT t.id FROM telegram_outbox t JOIN runs r ON t.id=r.id WHERE t.target=? AND r.agent=? AND t.state='PENDING' AND t.next_try<=? ORDER BY t.created LIMIT ?",(target,cfg['AgentName'],time.time()+(3600 if force else 0),10 if force else 3))]
-    from cancellation import current,checkpoint
+        ids=[r[0] for r in c.execute("SELECT t.id FROM telegram_outbox t JOIN runs r ON t.id=r.id WHERE t.target=? AND r.agent=? AND t.state='PENDING' AND t.next_try<=? ORDER BY t.created,t.id LIMIT ?",(target,cfg['AgentName'],time.time()+(3600 if force else 0),10 if force else 3))]
+    from cancellation import current,checkpoint,Cancelled
     for ident in ids:
         stop=current.get()
         if stop is not None and stop.is_set():break
         with store.connect() as c:
             c.execute('BEGIN IMMEDIATE')
-            row=c.execute('SELECT id,state,next_try,last_error,attempts,CASE WHEN length(CAST(body AS BLOB))<=16384 THEN body ELSE NULL END AS body FROM telegram_outbox WHERE id=?',(ident,)).fetchone()
-            now=time.time()
-            if not row or row['state']!='PENDING' or row['next_try']>now+(3600 if force else 0) or row['last_error'] in ('IN_FLIGHT','RATE_LIMIT') and row['next_try']>now:continue
-            c.execute("UPDATE telegram_outbox SET attempts=attempts+1,next_try=?,last_error='IN_FLIGHT' WHERE id=?",(now+120,ident))
-        delay=min(3600,5*2**min(row['attempts'],10));error=''
+            row,state=claim(c,'telegram_outbox',ident,target,cfg['AgentName'],time.time(),force,16384)
+        if state=='INVALID':
+            attempts.append({'ID':ident,'Status':'INVALID'});continue
+        if row is None:continue
+        sent=False
+        delay=retry_delay(row['attempts']);error=''
         try:
             if not isinstance(row['body'],str) or len(row['body'])>4096 or not row['body'].endswith('\nID: '+ident):raise ValueError('Повреждённое сообщение Telegram')
             checkpoint()
             with client_factory(timeout=cfg['NetworkTimeout'],trust_env=False,follow_redirects=False) as client:
                 deadline=time.monotonic()+min(90,max(1,cfg['NetworkTimeout']*3))
+                checkpoint()
+                sent=True
                 with client.stream('POST','https://api.telegram.org/bot'+token+'/sendMessage',json={'chat_id':chat,'text':row['body']},headers={'Accept-Encoding':'identity'}) as response:
                     if response.status_code==429:
                         try:
@@ -82,6 +86,12 @@ def deliver(store,cfg,force=False,client_factory=httpx.Client):
                         except (ValueError,TypeError,KeyError,httpx.HTTPError):pass
                     response.raise_for_status()
                     if read_response(response,deadline).get('ok') is not True:raise ValueError('Telegram не подтвердил сообщение')
+        except Cancelled:
+            if not sent:
+                with store.connect() as c:changed=restore_unsent(c,'telegram_outbox',row)
+                attempts.append({'ID':ident,'Status':'PENDING' if changed else 'SUPERSEDED'})
+                break
+            error='Cancelled'
         except Exception as exc:
             error=type(exc).__name__
             # Не сохраняем исключение или URL: в URL присутствует токен.

@@ -1,4 +1,6 @@
-# Isolated testing and CI (41.9.0)
+# Isolated testing and CI (42.0.0)
+
+Candidate 42.0.0: Shared durable notification guard: agent and destination rechecked within claim transaction, retry metadata validation, stable ordering, cancelled unsent claims restored without losing messages. Ten regression cases. Minimum 851 tests; native CI and manual Windows verification pending.
 
 Candidate 41.9.0: Heartbeat and inventory: invalid/future timestamp accounting, cancellable expected-agent sampling, deadline at headers, cancelled acknowledgements never counted. Seven regression cases. Minimum 841 tests; native CI and manual Windows verification pending.
 

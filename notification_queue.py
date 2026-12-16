@@ -6,6 +6,7 @@ import os
 import time
 from urllib.parse import urlsplit
 import httpx
+from queue_guard import claim,restore_unsent,retry_delay
 
 
 def destination():
@@ -44,17 +45,18 @@ def deliver(store, cfg, force=False, client_factory=httpx.Client):
     now = time.time()
     results = []
     with store.connect() as c:
-        ids = [r[0] for r in c.execute('SELECT n.id FROM notifications n JOIN runs r ON n.id=r.id WHERE n.target=? AND r.agent=? AND n.state=? AND n.next_try<=? ORDER BY n.created LIMIT ?', (target, cfg['AgentName'], 'PENDING', now + (3600 if force else 0), 10 if force else 3))]
-    from cancellation import current,checkpoint
+        ids = [r[0] for r in c.execute('SELECT n.id FROM notifications n JOIN runs r ON n.id=r.id WHERE n.target=? AND r.agent=? AND n.state=? AND n.next_try<=? ORDER BY n.created,n.id LIMIT ?', (target, cfg['AgentName'], 'PENDING', now + (3600 if force else 0), 10 if force else 3))]
+    from cancellation import current,checkpoint,Cancelled
     for ident in ids:
         stop=current.get()
         if stop is not None and stop.is_set():break
         with store.connect() as c:
             c.execute('BEGIN IMMEDIATE')
-            row = c.execute('SELECT id,state,next_try,last_error,attempts,CASE WHEN length(CAST(body AS BLOB))<=65536 THEN body ELSE NULL END AS body FROM notifications WHERE id=?', (ident,)).fetchone()
-            if not row or row['state'] != 'PENDING' or row['next_try'] > time.time() + (3600 if force else 0) or row['last_error'] == 'IN_FLIGHT' and row['next_try'] > time.time():
-                continue
-            c.execute('UPDATE notifications SET attempts=attempts+1,next_try=?,last_error=? WHERE id=?', (time.time()+120, 'IN_FLIGHT', ident))
+            row,state=claim(c,'notifications',ident,target,cfg['AgentName'],time.time(),force,65536)
+        if state=='INVALID':
+            results.append({'ID':ident,'Status':'INVALID'});continue
+        if row is None:continue
+        sent=False
         try:
             from strict_json import loads
             if not isinstance(row['body'],str):raise ValueError('Повреждённое или слишком большое уведомление')
@@ -66,11 +68,22 @@ def deliver(store, cfg, force=False, client_factory=httpx.Client):
             signature = hmac.new(secret.encode(), stamp.encode()+b'.'+body, hashlib.sha256).hexdigest()
             checkpoint()
             with client_factory(timeout=cfg['NetworkTimeout'], trust_env=False, follow_redirects=False) as client:
+                checkpoint()
+                sent=True
                 with client.stream('POST',url,content=body,headers={'Content-Type':'application/json', 'X-DNS-Checker-Timestamp':stamp, 'X-DNS-Checker-Signature':'sha256='+signature, 'Idempotency-Key':ident}) as response:
                     response.raise_for_status()
+        except Cancelled:
+            if not sent:
+                with store.connect() as c:changed=restore_unsent(c,'notifications',row)
+                results.append({'ID':ident,'Status':'PENDING' if changed else 'SUPERSEDED'})
+                break
+            with store.connect() as c:
+                changed=c.execute("UPDATE notifications SET next_try=?,last_error='Cancelled' WHERE id=? AND attempts=? AND last_error='IN_FLIGHT'",(time.time()+retry_delay(row['attempts']),ident,row['attempts']+1)).rowcount
+            results.append({'ID':ident,'Status':'PENDING' if changed else 'SUPERSEDED'})
+            break
         except Exception as exc:
             with store.connect() as c:
-                changed=c.execute('UPDATE notifications SET next_try=?,last_error=? WHERE id=? AND attempts=? AND last_error=?', (time.time()+min(3600,5*2**min(row['attempts'],10)), type(exc).__name__, ident,row['attempts']+1,'IN_FLIGHT')).rowcount
+                changed=c.execute('UPDATE notifications SET next_try=?,last_error=? WHERE id=? AND attempts=? AND last_error=?', (time.time()+retry_delay(row['attempts']), type(exc).__name__, ident,row['attempts']+1,'IN_FLIGHT')).rowcount
             results.append({'ID':ident,'Status':'PENDING' if changed else 'SUPERSEDED'})
         else:
             with store.connect() as c:
