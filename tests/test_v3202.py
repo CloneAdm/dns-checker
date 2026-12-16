@@ -186,3 +186,15 @@ def test_portable_candidate_requires_successful_hosted_matrix():
     portable=(root/'.github/workflows/portable.yml').read_text(encoding='utf-8')
     assert 'test "$actual" = "$expected"' in portable and '"$exe" --help' in portable
     assert 'contents: read' in portable and 'self-hosted' not in portable
+
+def test_snapshot_bounds_manifest_before_copy(tmp_path):
+    root=tmp_path/'source';source(root,'x'*262145)
+    with pytest.raises(ValueError,match='manifest too large'):launcher.snapshot(root,tmp_path/'target')
+    assert not (tmp_path/'target').exists()
+
+
+def test_snapshot_rejects_parent_case_collision(tmp_path):
+    root=tmp_path/'source';source(root,'docs/a.txt\nDOCS/b.txt\n')
+    (root/'docs').mkdir();(root/'docs/a.txt').write_text('a',encoding='utf-8')
+    with pytest.raises(ValueError,match='collision'):launcher.snapshot(root,tmp_path/'target')
+    assert not (tmp_path/'target').exists()
