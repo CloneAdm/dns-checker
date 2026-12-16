@@ -1,4 +1,6 @@
-# Isolated testing and CI (42.8.0)
+# Isolated testing and CI (42.9.0)
+
+Candidate 42.9.0: Strict JSON boundary: UTF-8 bytes only, explicit input types and pre-parse bounds, stable regular-file reads without redirection, local UTF-8 BOM preserved. Ten regression cases. Minimum 934 tests; native CI and manual Windows verification pending.
 
 Candidate 42.8.0: Source snapshot consistency: stable manifest reads, ctime and redirection checks, no-follow opening where available, chunk cancellation and final revalidation of every source. Six regression cases. Minimum 924 tests; native CI and manual Windows verification pending.
 

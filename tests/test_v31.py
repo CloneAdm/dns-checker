@@ -493,3 +493,31 @@ def test_history_export_cancel_before_source(tmp_path):
     from database_tools import export_history
     stop=threading.Event();stop.set()
     with scope(stop),pytest.raises(Cancelled):export_history(tmp_path/'missing',tmp_path/'out')
+
+
+@pytest.mark.parametrize('encoding',['utf-16','utf-16-le','utf-32'])
+def test_strict_json_bytes_refuses_other_encodings(encoding):
+    from strict_json import loads
+    with pytest.raises(ValueError):loads('{"a":1}'.encode(encoding))
+
+
+def test_strict_json_utf8_bytes_bom_allowed():
+    from strict_json import loads
+    assert loads(b'\xef\xbb\xbf{"a":1}')=={'a':1}
+
+
+@pytest.mark.parametrize('raw',[None,True,123,{}])
+def test_strict_json_rejects_nontext_input(raw):
+    from strict_json import loads
+    with pytest.raises(ValueError,match='UTF-8'):loads(raw)
+
+
+def test_strict_json_limits_bytes_before_decode(monkeypatch):
+    import strict_json
+    monkeypatch.setattr(strict_json,'MAX_JSON_BYTES',2)
+    with pytest.raises(ValueError,match='большой'):strict_json.loads(b'\xff\xff\xff')
+
+
+def test_strict_json_local_directory_not_a_document(tmp_path):
+    from strict_json import read_file
+    with pytest.raises(ValueError,match='обычный файл'):read_file(tmp_path)

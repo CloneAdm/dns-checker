@@ -2,10 +2,17 @@
 import json
 import math
 
+MAX_JSON_BYTES=16_000_000
+
 
 def loads(raw):
     from cancellation import checkpoint
     checkpoint()
+    if isinstance(raw,(bytes,bytearray)):
+        if len(raw)>MAX_JSON_BYTES:raise ValueError('JSON слишком большой')
+        raw=bytes(raw).decode('utf-8-sig')
+    elif not isinstance(raw,str):raise ValueError('JSON требует UTF-8 текст')
+    if len(raw)>MAX_JSON_BYTES:raise ValueError('JSON слишком большой')
     def pairs(items):
         result={}
         for index,(key,value) in enumerate(items):
@@ -42,9 +49,7 @@ def read_file(path, limit=100_000):
     """Ограничиваем чтение до разбора; BOM разрешён для локальных файлов Windows."""
     from cancellation import checkpoint
     checkpoint()
-    if type(limit) is not int or limit<1:raise ValueError('Некорректный лимит JSON')
-    from pathlib import Path
-    with Path(path).open('rb') as handle:
-        raw=handle.read(limit+1)
-    if len(raw)>limit:raise ValueError('JSON-файл слишком большой')
+    if type(limit) is not int or not 1<=limit<=MAX_JSON_BYTES:raise ValueError('Некорректный лимит JSON')
+    from release_verify import read_bounded_file
+    raw=read_bounded_file(path,limit,'JSON-файл слишком большой')
     return loads(raw.decode('utf-8-sig'))
