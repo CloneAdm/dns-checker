@@ -1,4 +1,6 @@
-# Isolated testing and CI (42.4.0)
+# Isolated testing and CI (42.5.0)
+
+Candidate 42.5.0: Offline evidence enforces named critical tests, Linux-specific coverage, workflow-policy drift checks and Python 3.10-compatible fractional timestamps. Nine regression cases. Minimum 898 tests; native CI and manual Windows verification pending.
 
 Candidate 42.4.0: JUnit gate hardening: bounded tree depth and nodes, namespace rejection, canonical counters, indexed required tests, stable file reads and cooperative cancellation. Eight regression cases. Minimum 889 tests; native CI and manual Windows verification pending.
 

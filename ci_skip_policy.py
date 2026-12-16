@@ -11,11 +11,82 @@ WINDOWS_ONLY_EXCLUSIONS = {'test_dashboard.test_launcher_uv_and_explicit_python'
 ALLOWED = {'linux': set(), 'win32': LINUX_ONLY | BUSYBOX | WINDOWS_ONLY_EXCLUSIONS, 'darwin': LINUX_ONLY | BUSYBOX}
 
 
-def verify(path, platform=None, minimum=889):
+COMMON_REQUIRED = (
+    'test_anchor_hash_and_length',
+    'test_anchor_stage_no_overwrite',
+    'test_atomic_backup_and_db_audit',
+    'test_availability_oversize_payload_is_unknown',
+    'test_backup_cancel_during_copy',
+    'test_backup_rotation',
+    'test_backup_rotation_ignores_corrupt_future_file',
+    'test_backup_run_propagates_explicit_stop',
+    'test_benchmark_live_terminal_focus_and_stop',
+    'test_catalog_cancel_does_not_change',
+    'test_catalog_local_save_reset',
+    'test_confirm_exit_cancel_and_accept',
+    'test_database_backup',
+    'test_database_readonly_snapshot',
+    'test_ddr_http_send_consumes_deadline',
+    'test_dns_exchange_cancel_after_response',
+    'test_export_failure_leaves_no_partial_report',
+    'test_favorites_and_recent_local_only',
+    'test_heartbeat_explicit_stop_inside_send',
+    'test_history_compare_in_tui',
+    'test_plain_tui_dispatch',
+    'test_profiles_roundtrip_and_validation',
+    'test_public_ip_cancel_during_response',
+    'test_real_dialog_with_pipe',
+    'test_rotate_cancel',
+    'test_router_import_cancel_before_file_access',
+    'test_scenario_prepares_without_running_and_disables_delivery',
+    'test_sse_corrupt_database_row_is_not_success',
+    'test_support_pack_atomic_failure',
+    'test_support_pack_numeric_and_cancel',
+    'test_support_pack_privacy',
+    'test_telegram_rate_limit_preserves_retry',
+    'test_textual_pilot',
+    'test_theme_preserves_existing_default',
+    'test_tui_noninteractive_no_scan',
+    'test_ui_backend_selection',
+    'test_ui_error_visible',
+    'test_unexpected_skip_has_priority_over_passed_floor',
+    'test_watch_stops_on_cancelled_scan',
+    'test_webhook_does_not_read_response_body',
+    'test_writable_fsync_for_artifacts',
+)
+LINUX_REQUIRED = (
+    'test_ddr_doq_live',
+    'test_ddr_dot_transaction',
+    'test_ddr_h2_transaction',
+    'test_exact_insecure_delegation',
+    'test_exact_nsec3_optout',
+    'test_negative_alias_chain[False]',
+    'test_negative_alias_chain[True]',
+    'test_nsec3_positive_wildcard',
+    'test_nsec3_wildcard_nodata',
+    'test_nsec_positive_wildcard',
+    'test_optout_possible_delegation',
+    'test_quic_live[DoQ]',
+    'test_quic_live[H3]',
+    'test_root_cms_local',
+    'test_signed_anchor_stage',
+    'test_textual_pilot',
+    'test_wildcard_nsec_nodata',
+)
+
+
+def required_names(platform):
+    if platform not in ALLOWED:raise ValueError('Unsupported release test platform: '+str(platform))
+    return tuple(sorted(set(COMMON_REQUIRED) | (set(LINUX_REQUIRED) if platform=='linux' else set())))
+
+
+def verify(path, platform=None, minimum=898, *, require_critical=False):
     platform = sys.platform if platform is None else platform
     if platform not in ALLOWED:
         raise ValueError('Unsupported release test platform: '+platform)
-    return {'platform':platform,**check(path,[],minimum=minimum,minimum_passed=max(0,minimum-len(ALLOWED[platform])),allowed_skips=ALLOWED[platform],details=True)}
+    if type(require_critical) is not bool:raise ValueError('require_critical must be bool')
+    required=required_names(platform) if require_critical else []
+    return {'platform':platform,**check(path,required,minimum=minimum,minimum_passed=max(0,minimum-len(ALLOWED[platform])),allowed_skips=ALLOWED[platform],details=True)}
 
 
 def main():

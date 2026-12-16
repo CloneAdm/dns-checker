@@ -124,3 +124,43 @@ def test_junit_cancel_before_read(tmp_path):
     import threading
     stop=threading.Event();stop.set()
     with scope(stop),pytest.raises(Cancelled):check(tmp_path/'missing',[])
+
+
+def test_release_gate_required_names_match_workflow():
+    import shlex
+    from ci_skip_policy import required_names
+    workflow=(gate.ROOT/'.github/workflows/ci.yml').read_text(encoding='utf-8')
+    lines=[shlex.split(line.split('results.xml ',1)[1].split(' --',1)[0]) for line in workflow.splitlines() if 'python ci_require_tests.py results.xml ' in line]
+    assert len(lines)==3
+    common=set(lines[0]+lines[1])
+    assert set(required_names('win32'))==set(required_names('darwin'))==common
+    assert set(required_names('linux'))==common|set(lines[2])
+
+
+@pytest.mark.parametrize('platform',['linux','win32','darwin'])
+def test_release_gate_rejects_large_junit_missing_named_regression(tmp_path,platform):
+    from ci_skip_policy import required_names,verify
+    names=list(required_names(platform));missing=names.pop()
+    path=tmp_path/'results.xml'
+    import xml.etree.ElementTree as ET
+    root=ET.Element('testsuite')
+    for name in names+[f'filler_{n}' for n in range(1000)]:
+        ET.SubElement(root,'testcase',name=name)
+    ET.ElementTree(root).write(path,encoding='utf-8')
+    with pytest.raises(ValueError,match=missing.replace('[',r'\[').replace(']',r'\]')):
+        verify(path,platform,require_critical=True)
+
+
+def test_release_gate_calls_critical_policy(monkeypatch,tmp_path):
+    calls=[]
+    def fake(path,platform,**kwargs):
+        calls.append((platform,kwargs))
+        return {'platform':platform}
+    monkeypatch.setattr(gate,'verify_policy',fake)
+    assert gate.verify(tmp_path/'report.xml','linux')=={'platform':'linux'}
+    assert calls==[('linux',{'require_critical':True})]
+
+
+@pytest.mark.parametrize('digits',['1','12','1234','12345'])
+def test_release_gate_fractional_timestamp_compatible(digits):
+    assert gate.utc_time('2026-01-01T00:00:00.'+digits+'Z')=='2026-01-01T00:00:00.'+digits.ljust(6,'0')+'+00:00'

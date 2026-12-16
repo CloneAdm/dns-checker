@@ -10,7 +10,11 @@ import tempfile
 import xml.etree.ElementTree as ET
 
 from cancellation import checkpoint
-from ci_skip_policy import verify
+from ci_skip_policy import verify as verify_policy
+
+
+def verify(path,platform):
+    return verify_policy(path,platform,require_critical=True)
 from release_build import project_version,version_tuple
 from release_verify import read_bounded_file
 from strict_json import loads
@@ -37,7 +41,9 @@ def utc_time(value):
     if not isinstance(value,str) or len(value)>64 or not re.fullmatch(r'\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|[+-]\d{2}:\d{2})',value):
         raise ValueError('Некорректное время ручной проверки')
     # Python 3.10 does not accept the ISO UTC designator Z.
-    stamp=dt.datetime.fromisoformat(value[:-1]+'+00:00' if value.endswith('Z') else value)
+    normalized=value[:-1]+'+00:00' if value.endswith('Z') else value
+    normalized=re.sub(r'\.(\d{1,6})(?=[+-]\d{2}:\d{2}$)',lambda match:'.'+match.group(1).ljust(6,'0'),normalized)
+    stamp=dt.datetime.fromisoformat(normalized)
     if stamp.tzinfo is None or stamp.utcoffset() is None:raise ValueError('Ручная проверка требует часовой пояс')
     return stamp.astimezone(dt.timezone.utc).isoformat()
 
