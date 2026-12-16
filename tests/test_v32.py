@@ -204,3 +204,15 @@ def test_network_capture_existing_target_skips_inventory(tmp_path,monkeypatch):
     monkeypatch.setattr(local_network,'inventory',lambda:pytest.fail('inventory for existing target'))
     with pytest.raises(FileExistsError):network_snapshot.capture(p)
     assert p.read_text(encoding='utf-8')=='keep'
+
+def test_network_compare_cancel_before_validation():
+    import threading,network_snapshot
+    from cancellation import scope,Cancelled
+    stop=threading.Event();stop.set()
+    with scope(stop),pytest.raises(Cancelled):network_snapshot.compare(None,None)
+
+
+@pytest.mark.parametrize('bad',[None,{},{'Network':[]}])
+def test_network_compare_rejects_invalid_envelope(bad):
+    import network_snapshot
+    with pytest.raises(ValueError,match='снимок'):network_snapshot.compare(bad,bad)

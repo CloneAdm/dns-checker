@@ -1,4 +1,6 @@
-# Тестирование 37.3.0: изолированная среда
+# Тестирование 37.4.0: изолированная среда
+
+Кандидат 37.4.0: Сравнение сетевых снимков проверяет структуру входа и отмену, включая обход интерфейсов и маршрутов. Четыре регрессии. Минимум 554 тестов; CI и ручная проверка Windows требуют подтверждения.
 
 Кандидат 37.3.0: Сетевой снимок проверяет существование назначения до выполнения инвентаризации, не меняет существующий файл. Регрессия. Минимум 550 тестов; CI и ручная проверка Windows требуют подтверждения.
 
@@ -150,7 +152,7 @@ Docker строит отдельный Linux-образ из снимка фай
 ```powershell
 $img = docker inspect dns-checker-ci-runner-1 --format '{{.Image}}'
 $base = docker image inspect $img --format '{{index .RepoDigests 0}}'
-Get-Content -Raw Dockerfile.runner | docker build --build-arg "RUNNER_BASE=$base" -t dns-checker-runner:37.3.0 -
+Get-Content -Raw Dockerfile.runner | docker build --build-arg "RUNNER_BASE=$base" -t dns-checker-runner:37.4.0 -
 ```
 
 Если контейнер уже удалён, возьмите digest сохранённого исходного образа через `docker image ls --digests`. Если digest отсутствует, укажите проверенный version tag вручную. Образ не содержит кода, конфигурации или токенов проектов. После безопасной перерегистрации, из папки существующего Compose с его фактическим именем файла (здесь `compose.yaml` — пример), используйте `compose.runner.override.yaml` из DNS Checker:

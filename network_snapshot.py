@@ -42,12 +42,15 @@ def load(path):
 
 
 def validate_network(data):
+    from cancellation import checkpoint
+    checkpoint()
     if not isinstance(data,dict):raise ValueError('Некорректная сеть')
     for k in ('Interfaces','DefaultRoutes','SystemDNS'):
         if not isinstance(data.get(k),list) or len(data[k])>1000:raise ValueError('Некорректный блок '+k)
     import ipaddress
     names=set()
     for row in data['Interfaces']:
+        checkpoint()
         if not isinstance(row,dict) or not isinstance(row.get('Name'),str) or not row['Name'].strip() or not row['Name'].isprintable() or len(row['Name'])>256 or row['Name'] in names or type(row.get('Up')) is not bool or not isinstance(row.get('Addresses'),list) or any(not isinstance(x,str) for x in row['Addresses']):raise ValueError('Некорректный интерфейс')
         if len(row['Addresses'])>1000:raise ValueError('Слишком много IP интерфейса')
         for value in row['Addresses']:ipaddress.ip_address(value)
@@ -55,6 +58,7 @@ def validate_network(data):
     if any(not isinstance(x,str) for x in data['SystemDNS']) or any(not isinstance(x,dict) for x in data['DefaultRoutes']):raise ValueError('Некорректный DNS или маршрут')
     for value in data['SystemDNS']:ipaddress.ip_address(value)
     for row in data['DefaultRoutes']:
+        checkpoint()
         family=row.get('Family');gateway=row.get('Gateway');interface=row.get('Interface');metric=row.get('Metric')
         if type(family) is not int or family not in (4,6) or not isinstance(interface,str) or not interface or not interface.isprintable():raise ValueError('Некорректный маршрут')
         if gateway is not None and (not isinstance(gateway,str) or ipaddress.ip_address(gateway).version!=family):raise ValueError('Некорректный шлюз')
@@ -62,6 +66,9 @@ def validate_network(data):
 
 
 def compare(left,right):
+    from cancellation import checkpoint
+    checkpoint()
+    if not all(isinstance(v,dict) and isinstance(v.get('Network'),dict) for v in (left,right)):raise ValueError('Некорректный сетевой снимок')
     a,b=left['Network'],right['Network']
     validate_network(a);validate_network(b)
     import ipaddress
@@ -73,4 +80,5 @@ def compare(left,right):
     x,y=indexed(a),indexed(b);ra,rb=routes(a),routes(b)
     changes=[{'Name':k,'Before':x.get(k),'After':y.get(k)} for k in sorted(x.keys()|y.keys()) if x.get(k)!=y.get(k)]
     dns_a,dns_b=([norm(x) for x in d['SystemDNS']] for d in (a,b))
+    checkpoint()
     return {'Interfaces':changes,'DNSAdded':sorted(set(dns_b)-set(dns_a)),'DNSRemoved':sorted(set(dns_a)-set(dns_b)),'DNSOrderChanged':dns_a!=dns_b,'RoutesAdded':[json.loads(v) for v in sorted(rb-ra)],'RoutesRemoved':[json.loads(v) for v in sorted(ra-rb)],'Partial':a.get('Status')!='OK' or b.get('Status')!='OK','Note':'Различия локальной конфигурации, не доказательство маршрута трафика или утечки DNS.'}
