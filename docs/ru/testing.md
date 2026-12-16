@@ -1,4 +1,6 @@
-# Тестирование 34.5.8: изолированная среда
+# Тестирование 34.5.9: изолированная среда
+
+Кандидат 34.5.9: Локальная инвентаризация проверяет отмену между системными командами, DNS и интерфейсами; после остановки не запускает следующий сбор. Две регрессии. Минимум 494 тестов.
 
 Кандидат 34.5.8: UDP и TCP наблюдатели учитывают наследуемый и явный stop до bind; завершение отменённого окна не выдаётся за полноценное наблюдение. Две регрессии. Минимум 492 тестов.
 
@@ -108,7 +110,7 @@ Docker строит отдельный Linux-образ из снимка фай
 ```powershell
 $img = docker inspect dns-checker-ci-runner-1 --format '{{.Image}}'
 $base = docker image inspect $img --format '{{index .RepoDigests 0}}'
-Get-Content -Raw Dockerfile.runner | docker build --build-arg "RUNNER_BASE=$base" -t dns-checker-runner:34.5.8 -
+Get-Content -Raw Dockerfile.runner | docker build --build-arg "RUNNER_BASE=$base" -t dns-checker-runner:34.5.9 -
 ```
 
 Если контейнер уже удалён, возьмите digest сохранённого исходного образа через `docker image ls --digests`. Если digest отсутствует, укажите проверенный version tag вручную. Образ не содержит кода, конфигурации или токенов проектов. После безопасной перерегистрации, из папки существующего Compose с его фактическим именем файла (здесь `compose.yaml` — пример), используйте `compose.runner.override.yaml` из DNS Checker:

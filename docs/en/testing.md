@@ -1,4 +1,6 @@
-# Isolated testing and CI (34.5.8)
+# Isolated testing and CI (34.5.9)
+
+Candidate 34.5.9: Local inventory checks cancellation between system commands, DNS and interfaces; no next collection after stop. Two regressions. Minimum 494 tests.
 
 Candidate 34.5.8: UDP and TCP observers respect inherited and explicit stop before bind; interrupted windows are reported explicitly. Two regressions. Minimum 492 tests.
 

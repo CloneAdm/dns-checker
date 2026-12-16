@@ -43,6 +43,8 @@ def gateways_macos(raw,family):
 
 
 def inventory(system=None, runner=subprocess.run):
+    from cancellation import checkpoint,Cancelled
+    checkpoint()
     from network_tools import interfaces
     import dns.resolver
     system=system or platform.system();routes=[];errors=[]
@@ -58,8 +60,13 @@ def inventory(system=None, runner=subprocess.run):
         commands=[(['route','-n','get','-inet'+('6' if f==6 else ''),'default'],lambda raw,f=f:gateways_macos(raw,f)) for f in (4,6)]
     else:commands=[];errors.append('ОС не поддерживается для чтения маршрутов')
     for cmd,parse in commands:
+        checkpoint()
         try:routes.extend(parse(invoke(cmd)))
         except (OSError,ValueError,TypeError,KeyError,AttributeError,subprocess.SubprocessError) as exc:errors.append(type(exc).__name__+' ('+cmd[0]+')')
+    checkpoint()
     try:servers=[str(x) for x in dns.resolver.Resolver().nameservers]
+    except Cancelled:raise
     except Exception as exc:servers=[];errors.append('DNS: '+type(exc).__name__)
-    return {'Interfaces':interfaces(),'DefaultRoutes':routes,'SystemDNS':servers,'Errors':errors,'Status':'PARTIAL' if errors else 'OK','Note':'Локальные параметры. Не WAN роутера, не проверка DNS-утечки и не доказательство выбранного маршрута.'}
+    checkpoint()
+    addresses=interfaces();checkpoint()
+    return {'Interfaces':addresses,'DefaultRoutes':routes,'SystemDNS':servers,'Errors':errors,'Status':'PARTIAL' if errors else 'OK','Note':'Локальные параметры. Не WAN роутера, не проверка DNS-утечки и не доказательство выбранного маршрута.'}

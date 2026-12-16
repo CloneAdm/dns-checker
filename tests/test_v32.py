@@ -174,3 +174,16 @@ def test_leak_observer_inherited_stop_before_bind(monkeypatch,tcp):
     with scope(stop):
         result=module.observe('probe.example.com','ab'*16)
     assert result['Cancelled'] and result['Observations']==[]
+
+@pytest.mark.parametrize('initial',[False,True])
+def test_inventory_cancel_stops_system_commands(initial):
+    import threading,local_network
+    from types import SimpleNamespace
+    from cancellation import scope,Cancelled
+    stop=threading.Event();calls=[]
+    if initial:stop.set()
+    def runner(args,**kwargs):
+        calls.append(args);stop.set()
+        return SimpleNamespace(stdout='[]')
+    with scope(stop),pytest.raises(Cancelled):local_network.inventory('Linux',runner)
+    assert len(calls)==(0 if initial else 1)
