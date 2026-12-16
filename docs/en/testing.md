@@ -1,4 +1,6 @@
-# Isolated testing and CI (44.3.0)
+# Isolated testing and CI (44.4.0)
+
+44.4.0: Portable artifacts: bind three platform ZIPs to a successful CI attempt, validate OS/arch and artifact identities, stream SHA-256 and size without extracting or executing binaries; attempt-specific workflow names. Thirteen regression cases.
 
 44.3.0: Evidence schema 3 verifies JUnit directly from GitHub ZIPs with artifact IDs, sizes, SHA-256 and XML/inventory checks; assembler supports --artifacts. Eight regression cases.
 

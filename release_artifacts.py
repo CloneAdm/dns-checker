@@ -4,6 +4,7 @@ import hashlib
 import hmac
 import io
 import json
+import os
 from pathlib import Path
 import stat
 import zipfile
@@ -12,10 +13,13 @@ from cancellation import checkpoint
 from release_build import ensure_new,publish_file,temporary_output
 from release_gate import MATRIX,digest,positive_id
 from release_build import version_tuple
-from release_verify import read_bounded_file,check_layout,check_member
+from release_verify import read_bounded_file,check_layout,check_member,file_signature
 
 MAX_ZIP=16_100_000
 MAX_XML=16_000_000
+MAX_PORTABLE_ZIP=200_000_000
+PORTABLE_OS={'Linux','Windows','macOS'}
+PORTABLE_ARCH={'X64','ARM64'}
 
 
 def junit_bytes(path,expected_size,expected_sha256):
@@ -56,18 +60,23 @@ def export_junit(path,target,expected_size,expected_sha256):
     finally:temp.unlink(missing_ok=True)
 
 
-def artifact_plan(run,listing,repo,commit,version):
-    """Bind six JUnit archives to a successful run and its named attempt."""
+def _plan(run,listing,repo,commit,version,*,portable=False):
+    """Bind named artifact archives to a successful run and its attempt."""
     checkpoint()
     digest(commit,40);version_tuple(version)
     if not isinstance(run,dict) or not isinstance(run.get('repository'),dict) or run['repository'].get('full_name')!=repo or run.get('head_sha')!=commit or run.get('path')!='.github/workflows/ci.yml' or run.get('head_branch') not in ('main','release/'+version) or run.get('status')!='completed' or run.get('conclusion')!='success':
         raise ValueError('Метаданные запуска не соответствуют кандидату')
     run_id=positive_id(run.get('id'));attempt=positive_id(run.get('run_attempt'));repository_id=positive_id(run['repository'].get('id'))
-    if not isinstance(listing,dict) or type(listing.get('total_count')) is not int or not isinstance(listing.get('artifacts'),list) or listing['total_count']!=len(listing['artifacts']) or not 6<=len(listing['artifacts'])<=100:
+    if not isinstance(listing,dict) or type(listing.get('total_count')) is not int or not isinstance(listing.get('artifacts'),list) or listing['total_count']!=len(listing['artifacts']) or not (3 if portable else 6)<=len(listing['artifacts'])<=100:
         raise ValueError('Неполный список артефактов')
-    expected={f'junit-{os}-{python}' for os,python in MATRIX}
-    names={name+f'-attempt-{attempt}':name for name in expected}
-    if attempt==1:names.update({name:name for name in expected})
+    if portable:
+        expected=PORTABLE_OS
+        bases={f'dns-checker-{os}-{arch}':os for os in PORTABLE_OS for arch in PORTABLE_ARCH}
+    else:
+        expected={f'junit-{os}-{python}' for os,python in MATRIX}
+        bases={name:name for name in expected}
+    names={name+f'-attempt-{attempt}':base for name,base in bases.items()}
+    if attempt==1:names.update(bases)
     rows={};ids=set()
     for item in listing['artifacts']:
         checkpoint()
@@ -80,11 +89,54 @@ def artifact_plan(run,listing,repo,commit,version):
         if not isinstance(source,dict) or type(source.get('id')) is not int or source['id']!=run_id or type(source.get('repository_id')) is not int or source['repository_id']!=repository_id or type(source.get('head_repository_id')) is not int or source['head_repository_id']!=repository_id or source.get('head_sha')!=commit or source.get('head_branch')!=run['head_branch']:
             raise ValueError('Артефакт относится к другому запуску или репозиторию')
         pin=item.get('digest');size=item.get('size_in_bytes')
-        if not isinstance(pin,str) or not pin.startswith('sha256:') or type(size) is not int or not 1<=size<=MAX_ZIP:
+        if not isinstance(pin,str) or not pin.startswith('sha256:') or type(size) is not int or not 1<=size<=(MAX_PORTABLE_ZIP if portable else MAX_ZIP):
             raise ValueError('Некорректный размер или SHA256 артефакта')
         rows[base]={'Name':name,'ArtifactID':ident,'Bytes':size,'SHA256':digest(pin[7:])};ids.add(ident)
-    if set(rows)!=expected:raise ValueError('Требуются все шесть JUnit-артефактов нужной попытки')
+    if set(rows)!=expected:raise ValueError('Требуются три portable-артефакта нужной попытки' if portable else 'Требуются все шесть JUnit-артефактов нужной попытки')
     return {base:rows[base] for base in sorted(rows)}
+
+
+def artifact_plan(run,listing,repo,commit,version):
+    return _plan(run,listing,repo,commit,version)
+
+
+def portable_plan(run,listing,repo,commit,version):
+    return _plan(run,listing,repo,commit,version,portable=True)
+
+
+def portable_digest(path,expected_size,expected_sha256):
+    """Verify exact bytes only, never extract or execute a portable binary."""
+    checkpoint();digest(expected_sha256)
+    if type(expected_size) is not int or not 1<=expected_size<=MAX_PORTABLE_ZIP:
+        raise ValueError('Некорректный размер portable')
+    path=Path(path);before=file_signature(path.lstat())
+    if before[2]!=expected_size:raise ValueError('Размер portable не совпадает')
+    flags=os.O_RDONLY|getattr(os,'O_BINARY',0)|getattr(os,'O_NONBLOCK',0)|getattr(os,'O_NOFOLLOW',0)
+    observed=hashlib.sha256();count=0
+    with os.fdopen(os.open(path,flags),'rb') as handle:
+        if file_signature(os.fstat(handle.fileno()))!=before:raise ValueError('Файл portable заменён')
+        while True:
+            checkpoint()
+            chunk=handle.read(65536)
+            if not chunk:break
+            count+=len(chunk)
+            if count>expected_size:raise ValueError('Файл portable вырос')
+            observed.update(chunk)
+        if count!=expected_size or file_signature(os.fstat(handle.fileno()))!=before or file_signature(path.lstat())!=before:
+            raise ValueError('Файл portable изменился')
+    checkpoint()
+    if not hmac.compare_digest(observed.hexdigest(),expected_sha256):raise ValueError('SHA256 portable не совпадает')
+    return {'Bytes':count,'SHA256':observed.hexdigest()}
+
+
+def verify_portable(run,listing,repo,commit,version,directory):
+    plan=portable_plan(run,listing,repo,commit,version)
+    directory=Path(directory);results={}
+    for system,row in plan.items():
+        checkpoint()
+        result=portable_digest(directory/(row['Name']+'.zip'),row['Bytes'],row['SHA256'])
+        results[system]={**row,**result}
+    return {'PortableArtifacts':results,'PortableHashesVerified':True,'Note':'Хеши файлов проверены; подлинность метаданных и выполнение smoke-тестов подтверждаются отдельно.'}
 
 
 def main():
