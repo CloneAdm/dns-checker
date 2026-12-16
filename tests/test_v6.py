@@ -219,3 +219,35 @@ def test_textual_pilot():
             button.focus(); await pilot.press('enter'); await pilot.pause()
             assert app.query_one('#Trace',Switch).value
     asyncio.run(run())
+
+def test_public_ip_rejects_trailing_content(monkeypatch):
+    import httpx
+    def fake(t,s,ca):
+        return httpx.Client(transport=httpx.MockTransport(lambda req:httpx.Response(200,content=b'8.8.8.8'+b' '*249+b'garbage')))
+    monkeypatch.setattr(n,'client',fake)
+    assert all(r['Status']=='ERROR' and r['IP'] is None for r in n.public_ips(config()))
+
+
+def test_public_ip_rejects_compressed_response(monkeypatch):
+    import httpx,gzip
+    def fake(t,s,ca):
+        def respond(req):
+            assert req.headers['Accept-Encoding']=='identity'
+            return httpx.Response(200,content=gzip.compress(b'8.8.8.8'),headers={'Content-Encoding':'gzip'})
+        return httpx.Client(transport=httpx.MockTransport(respond))
+    monkeypatch.setattr(n,'client',fake)
+    assert all(r['Status']=='ERROR' for r in n.public_ips(config()))
+
+
+def test_public_ip_cancel_during_response(monkeypatch):
+    import httpx,threading,pytest
+    from cancellation import scope,Cancelled
+    stop=threading.Event();calls=[]
+    def fake(t,s,ca):
+        def respond(req):
+            calls.append(req.url);stop.set()
+            return httpx.Response(200,text='8.8.8.8')
+        return httpx.Client(transport=httpx.MockTransport(respond))
+    monkeypatch.setattr(n,'client',fake)
+    with scope(stop),pytest.raises(Cancelled):n.public_ips(config())
+    assert len(calls)==1

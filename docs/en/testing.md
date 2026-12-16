@@ -1,4 +1,6 @@
-# Isolated testing and CI (32.4.0)
+# Isolated testing and CI (32.5.0)
+
+Candidate 32.5.0: Public IP probe validates the complete body within 256 bytes, rejects compression and respects cancellation/deadline; three regressions. Minimum 439 tests.
 
 Candidate 32.4.0: Synchronize task cancellation with start and terminal state; late cancellation does not change the completed task flag. One regression. Minimum 436 tests.
 
