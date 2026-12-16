@@ -251,3 +251,26 @@ def test_history_tied_timestamps_have_stable_order(tmp_path):
     with store.connect() as c:c.execute('UPDATE runs SET received=?',('2026-01-01T00:00:00+00:00',))
     assert [r['id'] for r in store.list()]==[b,a]
     assert store.latest('local','default','example.com')==store.get(b)
+
+def test_agent_matrix_cancel_before_open():
+    import threading
+    from cancellation import scope,Cancelled
+    from agent_matrix import latest_matrix
+    class NoStore:
+        def connect(self):pytest.fail('SQLite opened after cancellation')
+    stop=threading.Event();stop.set()
+    with scope(stop),pytest.raises(Cancelled):
+        latest_matrix(NoStore(),'example.com','default')
+
+
+def test_agent_matrix_cancel_during_report(tmp_path,monkeypatch):
+    import threading,observability
+    from cancellation import scope,Cancelled
+    from agent_matrix import latest_matrix
+    store=observability.Store(tmp_path/'db');store.put(report(),'pc')
+    stop=threading.Event();original=observability.validate_report
+    def checked(value):
+        result=original(value);stop.set();return result
+    monkeypatch.setattr(observability,'validate_report',checked)
+    with scope(stop),pytest.raises(Cancelled):
+        latest_matrix(store,'example.com','default')

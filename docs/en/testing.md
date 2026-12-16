@@ -1,4 +1,6 @@
-# Isolated testing and CI (36.1.0)
+# Isolated testing and CI (36.2.0)
+
+Candidate 36.2.0: honor cancellation throughout agent matrix aggregation. Minimum 532 tests; native CI and manual Windows verification pending.
 
 Candidate 36.1.0: integrate bounded snapshot manifest and directory collision checks. Minimum 530 tests; native CI and manual Windows verification pending.
 
