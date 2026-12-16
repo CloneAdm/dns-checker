@@ -1,4 +1,6 @@
-# Isolated testing and CI (32.8.0)
+# Isolated testing and CI (32.9.0)
+
+Candidate 32.9.0: SSE validates counter types and bounds server-side; corrupt rows produce an explicit invalid snapshot instead of broken streams or misleading totals. Two regressions. Minimum 446 tests.
 
 Candidate 32.8.0: Scheduled backup propagates explicit cancellation into copy and rotation instead of only inter-cycle waits; one regression. Minimum 444 tests.
 

@@ -131,3 +131,21 @@ def test_rules():
     r['Network']['HTTP'][0]['HTTPStatus']=503
     assert rr.evaluate(r,rules)['Status']=='FAIL'
     with pytest.raises(ValueError):rr.evaluate(r,[{'name':'run','kind':'shell','command':'echo hi'}])
+
+def test_sse_snapshot_rejects_invalid_counters():
+    from web_live import snapshot
+    row={'received':'2026-01-01','agent':'local','profile':'default','domain':'example.com','queries':2,'successful':1}
+    assert snapshot([row])['Successful']==1
+    for value in (-1,True,'2',100001):
+        assert snapshot([{**row,'queries':value}])=={'Error':'INVALID_SNAPSHOT'}
+
+
+def test_sse_corrupt_database_row_is_not_success(tmp_path):
+    from fastapi.testclient import TestClient
+    from web_dashboard import create_app
+    from observability import Store
+    store=Store(tmp_path/'db');ident=store.put(report())
+    with store.connect() as c:c.execute('UPDATE runs SET queries=? WHERE id=?',('invalid',ident))
+    with TestClient(create_app(store.path,'a'*32)) as c:
+        r=c.get('/api/v1/live?samples=1',auth=('checker','a'*32))
+    assert r.status_code==200 and 'INVALID_SNAPSHOT' in r.text

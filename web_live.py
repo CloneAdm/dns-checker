@@ -23,6 +23,18 @@ stream.onmessage=e=>{try{
 stream.onerror=()=>{state.textContent='Переподключение… (показаны последние полученные данные)'};window.addEventListener('pagehide',()=>stream.close());"""
 
 
+def snapshot(rows):
+    if not isinstance(rows,list) or len(rows)>20:
+        return {'Error':'INVALID_SNAPSHOT'}
+    for row in rows:
+        if not isinstance(row,dict) or not all(isinstance(row.get(k),str) for k in ('received','agent','profile','domain')):
+            return {'Error':'INVALID_SNAPSHOT'}
+        queries,successful=row.get('queries'),row.get('successful')
+        if type(queries) is not int or type(successful) is not int or not 0<=successful<=queries<=100000:
+            return {'Error':'INVALID_SNAPSHOT'}
+    return {'RecentRuns':rows,'Queries':sum(r['queries'] for r in rows),'Successful':sum(r['successful'] for r in rows)}
+
+
 def install(app, store, authorize):
     slots = asyncio.Semaphore(8)
 
@@ -52,7 +64,7 @@ def install(app, store, authorize):
                     if await request.is_disconnected():
                         break
                     rows = await run_in_threadpool(store.list, 20)
-                    data = {'RecentRuns': rows, 'Queries': sum(r['queries'] for r in rows), 'Successful': sum(r['successful'] for r in rows)}
+                    data = snapshot(rows)
                     yield 'data: ' + json.dumps(data, ensure_ascii=False) + '\n\n'
                     if i+1 < samples:
                         await asyncio.sleep(interval)

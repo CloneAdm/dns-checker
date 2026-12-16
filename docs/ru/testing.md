@@ -1,4 +1,6 @@
-# Тестирование 32.8.0: изолированная среда
+# Тестирование 32.9.0: изолированная среда
+
+Кандидат 32.9.0: SSE проверяет типы и границы счётчиков на сервере; повреждённая строка вызывает явный статус некорректного снимка вместо обрыва потока или ложных итогов. Две регрессии. Минимум 446 тестов.
 
 Кандидат 32.8.0: Плановая ротация резервных копий передаёт явный флаг остановки внутрь резервного копирования и ротации, а не только в ожидание между циклами; регрессия. Минимум 444 тестов.
 
@@ -58,7 +60,7 @@ Docker строит отдельный Linux-образ из снимка фай
 ```powershell
 $img = docker inspect dns-checker-ci-runner-1 --format '{{.Image}}'
 $base = docker image inspect $img --format '{{index .RepoDigests 0}}'
-Get-Content -Raw Dockerfile.runner | docker build --build-arg "RUNNER_BASE=$base" -t dns-checker-runner:32.8.0 -
+Get-Content -Raw Dockerfile.runner | docker build --build-arg "RUNNER_BASE=$base" -t dns-checker-runner:32.9.0 -
 ```
 
 Если контейнер уже удалён, возьмите digest сохранённого исходного образа через `docker image ls --digests`. Если digest отсутствует, укажите проверенный version tag вручную. Образ не содержит кода, конфигурации или токенов проектов. После безопасной перерегистрации, из папки существующего Compose с его фактическим именем файла (здесь `compose.yaml` — пример), используйте `compose.runner.override.yaml` из DNS Checker:
