@@ -180,3 +180,12 @@ def test_heartbeat_inventory_rejects_invalid_now(now):
     class NoStore:
         def connect(self):pytest.fail('invalid timestamp reached SQLite')
     with pytest.raises(ValueError,match='время'):inventory(NoStore(),now=now)
+
+def test_heartbeat_record_cancel_before_open():
+    import threading
+    from cancellation import scope,Cancelled
+    from agent_health import record
+    class NoStore:
+        def connect(self):pytest.fail('heartbeat opened SQLite after cancellation')
+    stop=threading.Event();stop.set()
+    with scope(stop),pytest.raises(Cancelled):record(NoStore(),'pc')

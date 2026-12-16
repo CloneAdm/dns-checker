@@ -12,11 +12,14 @@ def schema(c):
 
 
 def record(store,agent):
+    from cancellation import checkpoint
+    checkpoint()
     from observability import NAME
     if not isinstance(agent,str) or not NAME.fullmatch(agent):raise ValueError('Недопустимое имя агента')
     now=dt.datetime.now(dt.timezone.utc).isoformat()
     with store.connect() as c:
         c.execute('INSERT INTO agent_heartbeat VALUES(?,?) ON CONFLICT(agent) DO UPDATE SET received=excluded.received',(agent,now))
+        checkpoint()
     return {'Agent':agent,'Received':now,'Status':'stored'}
 
 

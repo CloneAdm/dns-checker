@@ -1,4 +1,6 @@
-# Isolated testing and CI (36.7.0)
+# Isolated testing and CI (36.8.0)
+
+Candidate 36.8.0: honor cancellation before heartbeat persistence. Minimum 541 tests; native CI and manual Windows verification pending.
 
 Candidate 36.7.0: validate explicit heartbeat inventory time. Minimum 540 tests; native CI and manual Windows verification pending.
 
