@@ -7,7 +7,7 @@ import re
 import zipfile
 from pathlib import Path
 from strict_json import loads
-from release_verify import verify,read_bounded_file
+from release_verify import verify,read_bounded_file,file_signature
 
 MAX_COLLECTION_BYTES=500_000_000
 
@@ -44,6 +44,12 @@ def check(manifest,expected=None,*,require_source=False):
         if total_bytes>MAX_COLLECTION_BYTES:raise ValueError('Превышен суммарный размер коллекции')
         pending.append((v,archive_name,row));previous=current
     if data.get('latest')!=rows[-1]['version']:raise ValueError('Некорректная последняя версия')
+    if schema==2:
+        # Preflight every physical size before opening any compressed content.
+        for v,archive_name,row in pending:
+            checkpoint()
+            if file_signature((manifest.parent/archive_name).lstat())[2]!=row['bytes']:
+                raise ValueError('Размер архива не соответствует манифесту')
     for v,archive_name,row in pending:
         checkpoint()
         result=verify(manifest.parent/archive_name,row['sha256'],source=True) if schema==2 else verify(manifest.parent/archive_name,row['sha256'])

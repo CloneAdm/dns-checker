@@ -93,7 +93,13 @@ def collection(base,archives,target,*,source=False):
     if type(source) is not bool:raise ValueError('source must be bool')
     base_version=version_tuple(base)
     target=Path(target);ensure_new(target)
-    paths=[Path(p) for p in archives]
+    if isinstance(archives,(str,bytes,Path)):raise ValueError('Требуется список архивов')
+    from itertools import islice
+    try:
+        paths=[]
+        for p in islice(iter(archives),101):
+            checkpoint();paths.append(Path(p))
+    except TypeError as exc:raise ValueError('Требуется список архивов') from exc
     if not 1<=len(paths)<=100:raise ValueError('Требуется 1–100 архивов')
     planned=[]
     for path in paths:
@@ -107,11 +113,22 @@ def collection(base,archives,target,*,source=False):
         planned.append((key,version,path))
     planned.sort(key=lambda entry:entry[0])
     if len({entry[0] for entry in planned})!=len(planned):raise ValueError('Повторяющаяся версия')
+    # Refuse impossible budgets before decompressing any archive.
+    from release_verify import file_signature
+    expected_sizes={};total=0
+    for _,version,path in planned:
+        checkpoint()
+        size=file_signature(path.lstat())[2]
+        if not 1<=size<=50_000_000:raise ValueError('Некорректный размер архива')
+        total+=size
+        if total>MAX_COLLECTION_BYTES:raise ValueError('Превышен суммарный размер коллекции')
+        expected_sizes[path]=size
     rows=[];total=0
     for _,version,path in planned:
         checkpoint()
         result=verify(path,source=True) if source else verify(path)
         if result['Version']!=version:raise ValueError('Имя архива и версия не совпадают')
+        if result['Bytes']!=expected_sizes[path]:raise ValueError('Размер архива изменился после предварительной проверки')
         total+=result['Bytes']
         if total>MAX_COLLECTION_BYTES:raise ValueError('Превышен суммарный размер коллекции')
         row={'version':version,'archive':path.name,'sha256':result['SHA256'],'bytes':result['Bytes']}

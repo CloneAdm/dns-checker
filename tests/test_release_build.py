@@ -252,3 +252,50 @@ def test_source_collection_preflights_inventory_digest(tmp_path,monkeypatch):
     target.write_text(json.dumps(data))
     monkeypatch.setattr(release_collection,'verify',lambda *a,**k:pytest.fail('malformed digest reached archive'))
     with pytest.raises(ValueError,match='отпечатки'):release_collection.check(target)
+
+
+
+def test_collection_builder_bounds_unlimited_iterable(tmp_path,monkeypatch):
+    calls=[]
+    def archives():
+        for i in range(102):
+            calls.append(i)
+            yield tmp_path/f'dns-checker-public-v43.{i}.0.zip'
+        pytest.fail('unbounded iterable consumed')
+    monkeypatch.setattr(build,'verify',lambda *a,**k:pytest.fail('oversized list opened'))
+    with pytest.raises(ValueError,match='1–100'):build.collection('42.9.0',archives(),tmp_path/'manifest.json')
+    assert len(calls)==101
+
+
+@pytest.mark.parametrize('archives',[None,'file.zip',b'file.zip'])
+def test_collection_builder_invalid_iterable(tmp_path,archives):
+    with pytest.raises(ValueError,match='список'):build.collection('42.9.0',archives,tmp_path/'manifest.json')
+
+
+def test_collection_builder_preflights_total_before_verification(tmp_path,monkeypatch):
+    import release_collection
+    a=public_fixture(tmp_path,'43.0.0');b=public_fixture(tmp_path,'43.1.0')
+    monkeypatch.setattr(release_collection,'MAX_COLLECTION_BYTES',a.stat().st_size+b.stat().st_size-1)
+    monkeypatch.setattr(build,'verify',lambda *a,**k:pytest.fail('archive opened before total budget'))
+    with pytest.raises(ValueError,match='суммарный'):build.collection('42.9.0',[a,b],tmp_path/'manifest.json')
+
+
+def test_source_collection_rejects_physical_size_before_decompression(tmp_path,monkeypatch):
+    import release_collection
+    target,_=strict_collection(tmp_path)
+    archive=tmp_path/'dns-checker-public-v43.0.0.zip'
+    archive.write_bytes(archive.read_bytes()+b'extra')
+    monkeypatch.setattr(release_collection,'verify',lambda *a,**k:pytest.fail('size mismatch decompressed'))
+    with pytest.raises(ValueError,match='Размер'):release_collection.check(target)
+
+
+def test_collection_builder_cancel_during_enumeration(tmp_path):
+    import threading
+    from cancellation import scope,Cancelled
+    stop=threading.Event()
+    def archives():
+        yield tmp_path/'a.zip'
+        stop.set()
+        yield tmp_path/'b.zip'
+        pytest.fail('continued after cancellation')
+    with scope(stop),pytest.raises(Cancelled):build.collection('42.9.0',archives(),tmp_path/'manifest.json')

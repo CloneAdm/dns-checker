@@ -1,4 +1,6 @@
-# Isolated testing and CI (43.1.0)
+# Isolated testing and CI (43.2.0)
+
+Candidate 43.2.0: Collection resource preflight: bounded iterable consumption, regular file and aggregate physical byte budget before decompression, verified size comparison and changed archive rejection. Seven regression cases. Minimum 955 tests; native CI and manual Windows verification pending.
 
 Candidate 43.1.0: Source release collections schema 2: manifest and source-tree hashes for every ZIP, strict revalidation, no legacy fallback in source mode. Six regression cases. Minimum 948 tests; native CI and manual Windows verification pending.
 
