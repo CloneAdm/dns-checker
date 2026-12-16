@@ -144,6 +144,7 @@ class Store:
         if row is None:return None
         return decode_indexed_report(row)
     def prune(self,days):
+        if type(days) is not int or not 1<=days<=3650:raise ValueError('Срок хранения 1–3650 дней')
         cutoff=(dt.datetime.now(dt.timezone.utc)-dt.timedelta(days=days)).isoformat()
         with self.connect() as c: return c.execute("DELETE FROM runs WHERE received<? AND id NOT IN (SELECT id FROM outbox) AND id NOT IN (SELECT id FROM notifications WHERE state='PENDING') AND id NOT IN (SELECT id FROM telegram_outbox WHERE state='PENDING')",(cutoff,)).rowcount
     def pending(self):

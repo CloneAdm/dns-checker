@@ -1,4 +1,6 @@
-# Isolated testing and CI (34.5.14)
+# Isolated testing and CI (34.5.15)
+
+Candidate 34.5.15: History pruning validates retention type and range before DELETE; three regressions. Minimum 508 tests.
 
 Candidate 34.5.14: Single and latest report reads cross-check JSON and SQLite metadata. Two regressions. Minimum 505 tests.
 

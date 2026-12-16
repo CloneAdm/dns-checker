@@ -235,3 +235,10 @@ def test_history_reads_reject_index_mismatch(tmp_path,latest):
     with store.connect() as c:c.execute('UPDATE runs SET successful=0 WHERE id=?',(ident,))
     with pytest.raises(ValueError,match='Индекс'):
         store.latest('local','default','example.com') if latest else store.get(ident)
+
+@pytest.mark.parametrize('days',[True,-1,3651])
+def test_prune_invalid_retention_preserves_history(tmp_path,days):
+    from observability import Store
+    store=Store(tmp_path/'db');ident=store.put(report())
+    with pytest.raises(ValueError):store.prune(days)
+    assert store.get(ident)==report()
