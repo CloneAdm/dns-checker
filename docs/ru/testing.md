@@ -1,4 +1,6 @@
-# Тестирование 34.5.5: изолированная среда
+# Тестирование 34.5.6: изолированная среда
+
+Кандидат 34.5.6: Матрица агентов исключает будущие метки времени и явно показывает усечение при количестве агентов больше 50. Две регрессии. Минимум 488 тестов.
 
 Кандидат 34.5.5: Сравнение агентов нормализует IPv6 резолверов и ответов; неоднозначные адреса, семейства и статусы не дают ложного SAME или DIFFERENT. Две регрессии. Минимум 486 тестов.
 
@@ -102,7 +104,7 @@ Docker строит отдельный Linux-образ из снимка фай
 ```powershell
 $img = docker inspect dns-checker-ci-runner-1 --format '{{.Image}}'
 $base = docker image inspect $img --format '{{index .RepoDigests 0}}'
-Get-Content -Raw Dockerfile.runner | docker build --build-arg "RUNNER_BASE=$base" -t dns-checker-runner:34.5.5 -
+Get-Content -Raw Dockerfile.runner | docker build --build-arg "RUNNER_BASE=$base" -t dns-checker-runner:34.5.6 -
 ```
 
 Если контейнер уже удалён, возьмите digest сохранённого исходного образа через `docker image ls --digests`. Если digest отсутствует, укажите проверенный version tag вручную. Образ не содержит кода, конфигурации или токенов проектов. После безопасной перерегистрации, из папки существующего Compose с его фактическим именем файла (здесь `compose.yaml` — пример), используйте `compose.runner.override.yaml` из DNS Checker:

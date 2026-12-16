@@ -1,4 +1,6 @@
-# Isolated testing and CI (34.5.5)
+# Isolated testing and CI (34.5.6)
+
+Candidate 34.5.6: Agent matrix excludes future timestamps and explicitly reports truncation beyond 50 agents. Two regressions. Minimum 488 tests.
 
 Candidate 34.5.5: Agent comparisons normalize IPv6 resolver and answer addresses; ambiguous addresses, families and statuses cannot produce false SAME or DIFFERENT. Two regressions. Minimum 486 tests.
 

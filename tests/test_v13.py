@@ -176,3 +176,19 @@ def test_agent_matrix_wrong_family_is_ambiguous(tmp_path):
     store=Store(tmp_path/'db');store.put(report('2001:db8::1'),'bad')
     result=latest_matrix(store,'example.com','default')['Rows'][0]
     assert result['Agents']['bad'][0]=='AMBIGUOUS' and result['Status']=='INCONCLUSIVE'
+
+def test_agent_matrix_excludes_future_received(tmp_path):
+    from observability import Store
+    from agent_matrix import latest_matrix
+    store=Store(tmp_path/'db');ident=store.put(report(),'future')
+    with store.connect() as c:c.execute('UPDATE runs SET received=? WHERE id=?',('9999-01-01T00:00:00+00:00',ident))
+    assert latest_matrix(store,'example.com','default')['Agents']==[]
+
+
+def test_agent_matrix_marks_truncated_agent_sample(tmp_path):
+    from observability import Store
+    from agent_matrix import latest_matrix
+    store=Store(tmp_path/'db')
+    for i in range(51):store.put(report(),f'agent-{i:02}')
+    result=latest_matrix(store,'example.com','default')
+    assert len(result['Agents'])==50 and result['Truncated']
