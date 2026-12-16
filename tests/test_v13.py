@@ -324,3 +324,35 @@ def test_rules_evaluation_cancel_during_rule(monkeypatch,count):
     rules=[{'name':f'http-{i}','kind':'http-status','status':200} for i in range(count)]
     with scope(stop),pytest.raises(Cancelled):report_rules.evaluate(r,rules)
     assert len(calls)==1
+
+@pytest.mark.parametrize("actual,endpoint",[("TCP",""),("UDP","https://other.example/dns-query")])
+def test_matrix_provenance_separates_different_paths(tmp_path,actual,endpoint):
+    from agent_matrix import latest_matrix
+    from observability import Store
+    s=Store(tmp_path/"matrix.db")
+    for name,ip,t,e in [("a","192.0.2.1","UDP",""),("b","192.0.2.2",actual,endpoint)]:
+        r={"Summary":{"Domain":"example.org","Queries":1,"Successful":1,"UniqueIPs":1},"Queries":[{"DNS":"192.0.2.53","Type":"A","Transport":"UDP","ActualTransport":t,"Endpoint":e,"Status":"OK","Records":{"%s"%ip:60}}]}
+        s.put(r,agent=name,profile="default")
+    row=latest_matrix(s,"example.org","default")["Rows"][0]
+    assert row["Status"]=="INCONCLUSIVE" and row["MatchedAgents"]==0 and row["Partial"]
+
+@pytest.mark.parametrize("same",[True,False])
+def test_matrix_provenance_compares_matching_paths(tmp_path,same):
+    from agent_matrix import latest_matrix
+    from observability import Store
+    s=Store(tmp_path/"matrix.db")
+    for name,ip in [("a","192.0.2.1"),("b","192.0.2.1" if same else "192.0.2.2")]:
+        s.put({"Summary":{"Domain":"example.org","Queries":1,"Successful":1,"UniqueIPs":1},"Queries":[{"DNS":"192.0.2.53","Type":"A","Transport":"UDP","ActualTransport":"TCP","Status":"OK","Records":{ip:60}}]},agent=name,profile="default")
+    row=latest_matrix(s,"example.org","default")["Rows"][0]
+    assert row["Status"]==("SAME" if same else "DIFFERENT")
+    assert row["MatchedAgents"]==2 and row["ProvenanceGroups"][0]["ActualTransport"]=="TCP"
+
+@pytest.mark.parametrize("bad",[123,{},["TCP"],"x"*65])
+def test_matrix_invalid_provenance_is_ambiguous(tmp_path,bad):
+    from agent_matrix import latest_matrix
+    from observability import Store
+    s=Store(tmp_path/"matrix.db")
+    r={"Summary":{"Domain":"example.org","Queries":1,"Successful":1,"UniqueIPs":1},"Queries":[{"DNS":"192.0.2.53","Type":"A","Transport":"UDP","ActualTransport":bad,"Status":"OK","Records":{"192.0.2.1":60}}]}
+    s.put(r,agent="a",profile="default")
+    row=latest_matrix(s,"example.org","default")["Rows"][0]
+    assert row["Status"]=="INCONCLUSIVE" and row["Comparable"]==0

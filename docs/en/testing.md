@@ -1,4 +1,6 @@
-# Isolated testing and CI (40.3.0)
+# Isolated testing and CI (40.4.0)
+
+Candidate 40.4.0: Agent matrix: comparable actual transport and endpoint cohorts, coverage and missing agents; eight regression cases. Minimum 703 tests; native CI and manual Windows verification pending.
 
 Candidate 40.3.0: Declarative rule extensions: dns-p95-ms nearest rank over positive answers, http-max-ms and tls-min-days, shared canonical DNS evidence validation and cached evidence, UNKNOWN for missing measurements; 12 regressions. Minimum 695 tests; native CI and manual Windows verification pending.
 
