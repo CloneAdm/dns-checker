@@ -1,4 +1,6 @@
-# Isolated testing and CI (38.4.0)
+# Isolated testing and CI (38.5.0)
+
+Candidate 38.5.0: honor cancellation in direct collector send. Minimum 578 tests; native CI and manual Windows verification pending.
 
 Candidate 38.4.0: propagate cancellation through collector outbox delivery. Minimum 577 tests; native CI and manual Windows verification pending.
 

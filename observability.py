@@ -271,6 +271,8 @@ def collector_address(url):
 
 
 def agent_send(cfg, report, run_id, require_ack=False):
+    from cancellation import checkpoint
+    checkpoint()
     url=cfg.get('CollectorURL'); token=os.environ.get('DNS_CHECKER_AGENT_TOKEN')
     if not url: return
     url=collector_address(url)
@@ -284,10 +286,12 @@ def agent_send(cfg, report, run_id, require_ack=False):
                 if r.status_code!=200 or r.headers.get('content-encoding','identity').lower()!='identity':raise ValueError('Некорректное подтверждение коллектора')
                 raw=bytearray()
                 for chunk in r.iter_bytes(chunk_size=4096):
+                    checkpoint()
                     raw.extend(chunk)
                     if len(raw)>16384 or time.monotonic()>=deadline:raise ValueError('Превышен бюджет подтверждения коллектора')
                 if time.monotonic()>=deadline:raise ValueError('Превышен бюджет подтверждения коллектора')
                 ack=loads(raw.decode('utf-8'))
+                checkpoint()
                 if not isinstance(ack,dict) or ack.get('id')!=run_id or ack.get('status')!='stored':raise ValueError('Нет подтверждения UUID от коллектора')
 
 

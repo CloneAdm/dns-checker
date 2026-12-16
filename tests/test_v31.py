@@ -293,3 +293,10 @@ def test_collector_outbox_cancel_keeps_attempt_count(tmp_path,monkeypatch,explic
     with scope(None if explicit else stop):
         result=store.deliver(cfg,stop=stop if explicit else None)
     assert result=={'Attempts':[],'Pending':1} and store.pending()['Entries'][0]['attempts']==0
+
+def test_agent_send_cancel_before_http(monkeypatch):
+    import threading,observability
+    from cancellation import scope,Cancelled
+    stop=threading.Event();stop.set()
+    monkeypatch.setattr(observability.httpx,'Client',lambda **kw:pytest.fail('network after cancellation'))
+    with scope(stop),pytest.raises(Cancelled):observability.agent_send({},None,'unused')
