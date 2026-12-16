@@ -11,6 +11,8 @@ def canonical_signature(q):
     status=q.get('Status')
     if not isinstance(status,str) or not status or len(status)>64 or not status.isprintable():
         raise ValueError('Некорректный статус DNS')
+    if len(q['Records'])>4096 or any(not isinstance(ip,str) or '%' in ip for ip in q['Records']):
+        raise ValueError('Некорректные DNS-адреса')
     values=[ipaddress.ip_address(ip) for ip in q['Records']]
     normalized={str(ip) for ip in values}
     if len(values)!=len(normalized) or any(ip.version!=(4 if q['Type']=='A' else 6) for ip in values) or bool(values)!=(status=='OK'):
@@ -21,8 +23,8 @@ def canonical_signature(q):
 def resolver_identity(q):
     value=q.get('DNS')
     if value=='SYSTEM':address=value
-    elif isinstance(value,str) and value:address=str(ipaddress.ip_address(value))
-    elif isinstance(q.get('Provider'),str) and q['Provider']:
+    elif isinstance(value,str) and value and '%' not in value:address=str(ipaddress.ip_address(value))
+    elif value in (None,'') and isinstance(q.get('Provider'),str) and 0<len(q['Provider'])<=256 and q['Provider'].isprintable():
         # Historical synthetic UI rows without an address remain displayable.
         address='provider:'+q['Provider']
     else:raise ValueError('Неизвестный резолвер')
@@ -41,34 +43,45 @@ def text_transport(value):
 def cohort(kind,transport,entries):
     identities=defaultdict(set)
     for identity,sig in entries:identities[identity].add(sig)
-    valid=[next(iter(values)) for values in identities.values() if len(values)==1]
+    valid=[next(iter(values)) for values in identities.values() if len(values)==1 and None not in values]
+    unknown=sum(None in values for values in identities.values())
     variants=len(set(valid))
     return {'Type':kind,'Transport':transport,'Resolvers':len(identities),'ComparableResolvers':len(valid),
-            'AmbiguousResolvers':len(identities)-len(valid),'Variants':variants,
+            'AmbiguousResolvers':len(identities)-len(valid),'UnknownResolvers':unknown,'Variants':variants,
             'Status':'DIFFERENT' if len(valid)>=2 and variants>1 else 'SAME' if len(valid)>=2 else 'INCONCLUSIVE'}
 
 
 def analyze(queries):
     """Counts observations, not votes. Duplicate conflicting resolver rows cannot vote."""
+    from cancellation import checkpoint
+    checkpoint()
     groups=defaultdict(list);unknown=defaultdict(int);invalid=defaultdict(int);observed=defaultdict(int)
     requested=defaultdict(list);actual=defaultdict(list);invalid_rows=0
     for q in queries:
+        checkpoint()
         kind=q.get('Type') if isinstance(q,dict) else None
         if kind not in ('A','AAAA'):
             invalid_rows+=1;continue
         observed[kind]+=1
-        if q.get('Status') not in DETERMINATE:
-            unknown[kind]+=1;continue
         try:
-            sig=canonical_signature(q);identity=resolver_identity(q);transport=text_transport(q.get('Transport'))
+            identity=resolver_identity(q);transport=text_transport(q.get('Transport'))
         except (ValueError,TypeError,KeyError):
             invalid[kind]+=1;unknown[kind]+=1;continue
-        status,ips=sig
-        groups[(kind,status,ips)].append((q,identity))
-        requested[(kind,transport)].append((identity,sig))
+        try:
+            sig=canonical_signature(q)
+        except (ValueError,TypeError,KeyError):
+            invalid[kind]+=1;sig=None
+        if sig is None or sig[0] not in DETERMINATE:
+            unknown[kind]+=1
+            evidence=None
+        else:
+            status,ips=sig
+            groups[(kind,status,ips)].append((q,identity))
+            evidence=sig
+        requested[(kind,transport)].append((identity,evidence))
         try:
             actual_transport=text_transport(q.get('ActualTransport'))
-            if actual_transport!='Auto':actual[(kind,actual_transport)].append((identity,sig))
+            if actual_transport!='Auto':actual[(kind,actual_transport)].append((identity,evidence))
         except ValueError:pass
     rows=[];types=sorted(observed)
     for kind in types:
@@ -81,6 +94,7 @@ def analyze(queries):
     counts={kind:sum(r['Type']==kind for r in rows) for kind in types}
     requested_rows=[cohort(kind,transport,entries) for (kind,transport),entries in sorted(requested.items())]
     actual_rows=[cohort(kind,transport,entries) for (kind,transport),entries in sorted(actual.items())]
+    checkpoint()
     return dict(Groups=rows,Counts=counts,Unknown=dict(unknown),Invalid=dict(invalid),InvalidRows=invalid_rows,Observed=dict(observed),
                 DivergentTypes=[kind for kind,n in counts.items() if n>1],
                 ComparedTypes=sorted({r['Type'] for r in requested_rows if r['ComparableResolvers']>=2}),

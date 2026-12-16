@@ -1,4 +1,6 @@
-# Isolated testing and CI (41.2.0)
+# Isolated testing and CI (41.3.0)
+
+Candidate 41.3.0: Robust DNS grouping: unknown and conflicting repeated measurements cannot vote, malformed statuses do not crash, wire addresses exclude local scope IDs, cooperative cancellation. Nine regression cases. Minimum 789 tests; native CI and manual Windows verification pending.
 
 Candidate 41.2.0: Transport and file-history comparison: canonical keys with ports, ambiguous rows excluded, actual transports and context surfaced, strict bounded JSON history (500 files), confirmed IP changes separated from context changes. Ten regression cases. Minimum 780 tests; native CI and manual Windows verification pending.
 

@@ -193,3 +193,39 @@ def test_history_duplicate_json_skipped(tmp_path):
 def test_history_current_ambiguous_not_compared(tmp_path):
     old=q(1,{'192.0.2.1':30});history_file(tmp_path/'dns-results-1.json',[old])
     assert d.compare_history(tmp_path,'example.com',[old,old])==([],0)
+
+
+@pytest.mark.parametrize('status',[None,{},[],1])
+def test_groups_invalid_status_never_crashes(status):
+    r=q(1,{'192.0.2.1':30});r['Status']=status
+    result=ag.analyze([r])
+    assert result['Invalid']=={'A':1} and result['Unknown']=={'A':1}
+
+
+def test_groups_unknown_duplicate_disqualifies_resolver():
+    a=q(1,{'192.0.2.1':30});b=q(2,{'192.0.2.2':30})
+    duplicate=q(1,{},'TIMEOUT')
+    result=ag.analyze([a,b,duplicate])
+    assert result['CrossResolverDivergentTypes']==[]
+    assert result['RequestedCohorts'][0]['UnknownResolvers']==1
+
+
+@pytest.mark.parametrize('address',[1,'fe80::1%eth0'])
+def test_groups_non_wire_address_is_invalid(address):
+    result=ag.analyze([q(1,{address:30},kind='AAAA')])
+    assert result['Invalid']=={'AAAA':1}
+
+
+def test_groups_does_not_hide_invalid_resolver_behind_provider():
+    row=dict(q(1,{'192.0.2.1':30}),DNS='fe80::1%private')
+    assert ag.analyze([row])['Invalid']=={'A':1}
+
+
+def test_groups_cancel_before_iteration():
+    import threading
+    from cancellation import scope,Cancelled
+    stop=threading.Event();stop.set()
+    def forbidden():
+        pytest.fail('iterated after cancellation')
+        yield
+    with scope(stop),pytest.raises(Cancelled):ag.analyze(forbidden())
