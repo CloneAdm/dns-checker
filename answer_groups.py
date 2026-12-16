@@ -3,6 +3,7 @@ from collections import defaultdict
 import ipaddress
 
 DETERMINATE={'OK','NXDOMAIN','NO_RECORDS'}
+WIRE_TRANSPORTS={'UDP','TCP','DoH','DoT','DoQ','H3'}
 
 
 def canonical_signature(q):
@@ -56,7 +57,7 @@ def analyze(queries):
     from cancellation import checkpoint
     checkpoint()
     groups=defaultdict(list);unknown=defaultdict(int);invalid=defaultdict(int);observed=defaultdict(int)
-    requested=defaultdict(list);actual=defaultdict(list);invalid_rows=0
+    requested=defaultdict(list);actual=defaultdict(list);evidence_groups=defaultdict(list);unclassified=defaultdict(int);invalid_rows=0
     for q in queries:
         checkpoint()
         kind=q.get('Type') if isinstance(q,dict) else None
@@ -83,6 +84,19 @@ def analyze(queries):
             actual_transport=text_transport(q.get('ActualTransport'))
             if actual_transport!='Auto':actual[(kind,actual_transport)].append((identity,evidence))
         except ValueError:pass
+        # Historical requested cohorts are retained for display. Decisions use
+        # actual wire transport where present, or an explicitly requested
+        # transport for legacy rows. Auto and SYSTEM are not independent votes.
+        reported=q.get('ActualTransport')
+        if identity[0]=='SYSTEM' or identity[0].startswith('provider:'):
+            unclassified[kind]+=1
+        elif reported is not None and reported!='':
+            if isinstance(reported,str) and reported in WIRE_TRANSPORTS:
+                evidence_groups[(kind,reported,'OBSERVED')].append((identity,evidence))
+            else:unclassified[kind]+=1
+        elif transport in WIRE_TRANSPORTS:
+            evidence_groups[(kind,transport,'REQUESTED_ONLY')].append((identity,evidence))
+        else:unclassified[kind]+=1
     rows=[];types=sorted(observed)
     for kind in types:
         matches=[(status,ips,entries) for (t,status,ips),entries in groups.items() if t==kind]
@@ -94,8 +108,12 @@ def analyze(queries):
     counts={kind:sum(r['Type']==kind for r in rows) for kind in types}
     requested_rows=[cohort(kind,transport,entries) for (kind,transport),entries in sorted(requested.items())]
     actual_rows=[cohort(kind,transport,entries) for (kind,transport),entries in sorted(actual.items())]
+    evidence_rows=[dict(cohort(kind,transport,entries),Evidence=provenance) for (kind,transport,provenance),entries in sorted(evidence_groups.items())]
+    evidence_different=sorted({r['Type'] for r in evidence_rows if r['Status']=='DIFFERENT'})
+    fully_compared=bool(evidence_rows) and not unknown and not invalid_rows and not unclassified and all(r['Status']=='SAME' and not r['AmbiguousResolvers'] for r in evidence_rows)
+    comparison_status='DIFFERENT' if evidence_different else 'SAME' if fully_compared else 'INCONCLUSIVE'
     checkpoint()
-    return dict(Groups=rows,Counts=counts,Unknown=dict(unknown),Invalid=dict(invalid),InvalidRows=invalid_rows,Observed=dict(observed),
+    return dict(EvidenceCohorts=evidence_rows,Unclassified=dict(unclassified),EvidenceDivergentTypes=evidence_different,ComparisonStatus=comparison_status,Groups=rows,Counts=counts,Unknown=dict(unknown),Invalid=dict(invalid),InvalidRows=invalid_rows,Observed=dict(observed),
                 DivergentTypes=[kind for kind,n in counts.items() if n>1],
                 ComparedTypes=sorted({r['Type'] for r in requested_rows if r['ComparableResolvers']>=2}),
                 CrossResolverDivergentTypes=sorted({r['Type'] for r in requested_rows if r['Status']=='DIFFERENT'}),

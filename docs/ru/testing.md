@@ -1,4 +1,6 @@
-# Тестирование 43.3.0: изолированная среда
+# Тестирование 43.4.0: изолированная среда
+
+Кандидат 43.4.0: Единая оценка DNS в Summary и консоли: наблюдаемый транспорт отделён от legacy-запрошенного; Auto без фактического транспорта, SYSTEM и неполные когорты не подтверждают совпадение. Старые группировки сохранены для совместимости. Девять регрессий. Минимум 970 тестов; CI и ручная проверка Windows требуют подтверждения.
 
 Кандидат 43.3.0: Исправление красного CI: Windows/Python 3.13 больше не сравнивает несовместимые ctime между lstat и fstat; POSIX сохраняет ctime. Оценка DNS различает независимых резолверов, неоднозначные повторные ответы и неполные данные; исправлен устаревший тест без DNS/Transport, добавлены шесть регрессий. Минимум 961 тестов; CI и ручная проверка Windows требуют подтверждения.
 
@@ -282,7 +284,7 @@ Docker строит отдельный Linux-образ из снимка фай
 ```powershell
 $img = docker inspect dns-checker-ci-runner-1 --format '{{.Image}}'
 $base = docker image inspect $img --format '{{index .RepoDigests 0}}'
-Get-Content -Raw Dockerfile.runner | docker build --build-arg "RUNNER_BASE=$base" -t dns-checker-runner:43.3.0 -
+Get-Content -Raw Dockerfile.runner | docker build --build-arg "RUNNER_BASE=$base" -t dns-checker-runner:43.4.0 -
 ```
 
 Если контейнер уже удалён, возьмите digest сохранённого исходного образа через `docker image ls --digests`. Если digest отсутствует, укажите проверенный version tag вручную. Образ не содержит кода, конфигурации или токенов проектов. После безопасной перерегистрации, из папки существующего Compose с его фактическим именем файла (здесь `compose.yaml` — пример), используйте `compose.runner.override.yaml` из DNS Checker:

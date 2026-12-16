@@ -229,3 +229,33 @@ def test_groups_cancel_before_iteration():
         pytest.fail('iterated after cancellation')
         yield
     with scope(stop),pytest.raises(Cancelled):ag.analyze(forbidden())
+
+
+@pytest.mark.parametrize('left,right,expected',[
+    ({'ActualTransport':'UDP'},{'ActualTransport':'TCP'},'INCONCLUSIVE'),
+    ({'ActualTransport':'UDP'},{'ActualTransport':'UDP'},'DIFFERENT'),
+    ({},{},'INCONCLUSIVE'),
+    ({'Transport':'UDP'},{'Transport':'UDP'},'DIFFERENT'),
+    ({'Transport':'UDP','ActualTransport':'UDP'},{'Transport':'UDP'},'INCONCLUSIVE'),
+    ({'DNS':'SYSTEM','ActualTransport':'UDP'},{'ActualTransport':'UDP'},'INCONCLUSIVE'),
+    ({'ActualTransport':'unknown'},{'ActualTransport':'UDP'},'INCONCLUSIVE'),
+])
+def test_groups_decision_uses_wire_provenance(left,right,expected):
+    a=dict(q(1,{'192.0.2.1':30}),**left)
+    b=dict(q(2,{'192.0.2.2':30}),**right)
+    result=ag.analyze([a,b])
+    assert result['ComparisonStatus']==expected
+    assert bool(result['EvidenceDivergentTypes'])==(expected=='DIFFERENT')
+
+
+def test_groups_complete_observed_cohort_is_same():
+    a=dict(q(1,{'192.0.2.1':30}),ActualTransport='UDP')
+    b=dict(q(2,{'192.0.2.1':60}),ActualTransport='UDP')
+    result=ag.analyze([a,b])
+    assert result['ComparisonStatus']=='SAME'
+    assert result['EvidenceCohorts'][0]['Evidence']=='OBSERVED'
+
+
+def test_groups_single_uncompared_family_prevents_full_agreement():
+    rows=[q(1,{'192.0.2.1':30},transport='UDP'),q(2,{'192.0.2.1':60},transport='UDP'),q(3,{'2001:db8::1':30},kind='AAAA',transport='UDP')]
+    assert ag.analyze(rows)['ComparisonStatus']=='INCONCLUSIVE'

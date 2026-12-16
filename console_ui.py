@@ -43,13 +43,13 @@ def assessment(summary, queries, unique, ports, interception, cfg):
     definitive=sum(counts.get(k,0) for k in ('OK','NXDOMAIN','NO_RECORDS'))
     add('GOOD' if ok==total and total else 'WARN' if ok else 'FAIL' if definitive else 'INCONCLUSIVE','DNS availability',f'{ok}/{total} положительных ответов; {definitive} определённых ответов', 'Проверьте ошибки и типы записей: NXDOMAIN/NO_RECORDS могут быть ожидаемыми.' if ok<total else '')
     agreement=answer_groups.analyze(queries)
-    divergent=agreement['CrossResolverDivergentTypes']
+    divergent=agreement['EvidenceDivergentTypes']
     observed_variants=agreement['DivergentTypes']
     if divergent:
         add('WARN','DNS agreement','Разные наборы ответов независимых резолверов: '+', '.join(divergent),'Сравните TTL, NS и защищённые транспорты. CDN и кеш могут отличаться.')
     elif observed_variants:
         add('INCONCLUSIVE','DNS agreement','Наблюдаются варианты ответов без подтверждённого расхождения независимых резолверов в одном транспорте','Сравните одинаковый транспорт и повторите запросы.')
-    elif agreement['ComparedTypes'] and not agreement['Unknown'] and not agreement['InvalidRows'] and not any(c['AmbiguousResolvers'] for c in agreement['RequestedCohorts']):
+    elif agreement['ComparisonStatus']=='SAME':
         add('GOOD','DNS agreement','Расхождений в сопоставимых определённых ответах не обнаружено')
     else:
         add('INCONCLUSIVE','DNS agreement','Недостаточно полных данных независимых резолверов для сравнения')

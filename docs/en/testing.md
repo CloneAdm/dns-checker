@@ -1,4 +1,6 @@
-# Isolated testing and CI (43.3.0)
+# Isolated testing and CI (43.4.0)
+
+Candidate 43.4.0: Unify DNS comparison across report and console with observed/requested provenance, unknown Auto and SYSTEM handling, and complete cohort coverage. Nine regression cases. Minimum 970 tests; native CI and manual Windows verification pending.
 
 Candidate 43.3.0: Repair observed CI failures: Windows/Python 3.13-compatible snapshot signatures, independent DNS agreement evidence, incomplete observations and six regression tests. Minimum 961 tests; native CI and manual Windows verification pending.
 
