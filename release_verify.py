@@ -78,9 +78,58 @@ def check_layout(raw,z,infos):
     offsets=[item.header_offset for item in ordered]
     if not offsets or offsets[0]!=0 or len(offsets)!=len(set(offsets)):
         raise ValueError('Неоднозначные смещения записей ZIP')
+    bounds={}
     for item,boundary in zip(ordered,offsets[1:]+[offset]):
         checkpoint()
-        check_headers(raw,item,boundary)
+        bounds[item.header_offset]=check_headers(raw,item,boundary)
+    return bounds
+
+
+def check_member(raw,item,start,end):
+    """Validate the exact compressed byte range, including stream termination."""
+    import zlib
+    from cancellation import checkpoint
+    count=0;crc=0
+    def consume(chunk):
+        nonlocal count,crc
+        checkpoint()
+        count+=len(chunk)
+        if count>item.file_size:
+            raise ValueError('Размер распакованного потока ZIP превышен')
+        crc=zlib.crc32(chunk,crc)
+    if end-start!=item.compress_size:
+        raise ValueError('Несогласованная длина сжатых данных ZIP')
+    if item.compress_type==zipfile.ZIP_STORED:
+        if item.compress_size!=item.file_size:
+            raise ValueError('Несогласованный размер ZIP без сжатия')
+        for offset in range(start,end,65536):
+            consume(raw[offset:min(end,offset+65536)])
+    elif item.compress_type==zipfile.ZIP_DEFLATED:
+        decoder=zlib.decompressobj(-zlib.MAX_WBITS)
+        try:
+            for offset in range(start,end,65536):
+                pending=raw[offset:min(end,offset+65536)]
+                while pending:
+                    checkpoint()
+                    if decoder.eof:
+                        raise ValueError('Лишние сжатые данные ZIP')
+                    output=decoder.decompress(pending,min(65536,item.file_size-count+1))
+                    consume(output)
+                    if decoder.unused_data:
+                        raise ValueError('Лишние сжатые данные ZIP')
+                    pending=decoder.unconsumed_tail
+            while not decoder.eof:
+                output=decoder.decompress(b'',min(65536,item.file_size-count+1))
+                if not output:break
+                consume(output)
+            if not decoder.eof or decoder.unused_data or decoder.unconsumed_tail:
+                raise ValueError('Незавершённый поток DEFLATE ZIP')
+        except zlib.error as exc:
+            raise ValueError('Некорректный поток DEFLATE ZIP') from exc
+    else:
+        raise ValueError('Неподдерживаемое сжатие ZIP')
+    if count!=item.file_size or crc!=item.CRC:
+        raise ValueError('Несогласованный размер или CRC ZIP')
 
 
 def file_signature(info):
@@ -130,7 +179,7 @@ def verify(path,expected=None):
     with zipfile.ZipFile(io.BytesIO(raw)) as z:
         infos=z.infolist()
         if not 1<=len(infos)<=2000:raise ValueError('Некорректное число файлов')
-        check_layout(raw,z,infos)
+        bounds=check_layout(raw,z,infos)
         for item in infos:
             checkpoint()
             if item.compress_type not in (zipfile.ZIP_STORED,zipfile.ZIP_DEFLATED):raise ValueError('Неподдерживаемое сжатие ZIP')
@@ -164,12 +213,7 @@ def verify(path,expected=None):
         if not {'dns-checker/check_dns.py','dns-checker/pyproject.toml','dns-checker/config.json','dns-checker/README.md'}<={i.filename for i in infos if not i.is_dir()}:raise ValueError('Нет основных файлов')
         for item in infos:
             checkpoint()
-            try:
-                with z.open(item) as member:
-                    while member.read(65536):
-                        checkpoint()
-            except zipfile.BadZipFile as exc:
-                raise ValueError('Ошибка CRC ZIP') from exc
+            check_member(raw,item,*bounds[item.header_offset])
         text=z.read('dns-checker/check_dns.py').decode('utf-8');project=z.read('dns-checker/pyproject.toml').decode('utf-8')
         versions=re.findall(r"(?m)^VERSION[ \t]*=[ \t]*'([0-9]+\.[0-9]+\.[0-9]+)'[ \t]*\r?$",text)
         declared=re.findall(r'(?m)^version[ \t]*=[ \t]*"([0-9]+\.[0-9]+\.[0-9]+)"[ \t]*\r?$',project)

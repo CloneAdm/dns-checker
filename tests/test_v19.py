@@ -198,3 +198,34 @@ def test_collection_cancel_after_last_archive(tmp_path,monkeypatch):
         return {'Version':row['version'],'Bytes':2,'SHA256':'a'*64}
     monkeypatch.setattr(r,'verify',verified)
     with scope(stop),pytest.raises(Cancelled):r.check(p)
+
+
+@pytest.mark.parametrize('method,size',[(0,0),(0,200000),(8,0),(8,200000)])
+def test_release_exact_member_valid(method,size):
+    import zipfile,zlib
+    from release_verify import check_member
+    data=b'x'*size
+    if method==8:
+        compressor=zlib.compressobj(wbits=-15)
+        raw=compressor.compress(data)+compressor.flush()
+    else:raw=data
+    item=zipfile.ZipInfo('data');item.compress_type=method
+    item.compress_size=len(raw);item.file_size=len(data);item.CRC=zlib.crc32(data)
+    check_member(raw,item,0,len(raw))
+
+
+@pytest.mark.parametrize('mutation',['trailing','truncated','small','large','crc','stored'])
+def test_release_exact_member_rejects_invalid(mutation):
+    import zipfile,zlib
+    from release_verify import check_member
+    data=b'x'*200000
+    c=zlib.compressobj(wbits=-15);raw=c.compress(data)+c.flush()
+    item=zipfile.ZipInfo('data');item.compress_type=8;item.file_size=len(data);item.CRC=zlib.crc32(data)
+    if mutation=='trailing':raw+=b'garbage'
+    elif mutation=='truncated':raw=raw[:-1]
+    elif mutation=='small':item.file_size=1
+    elif mutation=='large':item.file_size+=1
+    elif mutation=='crc':item.CRC^=1
+    elif mutation=='stored':item.compress_type=0
+    item.compress_size=len(raw)
+    with pytest.raises(ValueError):check_member(raw,item,0,len(raw))

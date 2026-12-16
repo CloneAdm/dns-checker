@@ -1,4 +1,6 @@
-# Isolated testing and CI (40.7.0)
+# Isolated testing and CI (40.8.0)
+
+Candidate 40.8.0: Exact ZIP member validation: bounded streaming DEFLATE, mandatory end-of-stream, no trailing or truncated compressed data, actual output size and CRC, cooperative cancellation without whole-member allocation. Ten regression cases. Minimum 740 tests; native CI and manual Windows verification pending.
 
 Candidate 40.7.0: Bounded stable archive and manifest reads, regular-file checks, chunk-level cancellation, 500 MB collection budget, independent hash/result consistency and final cancellation. Nine regression cases. Minimum 730 tests; native CI and manual Windows verification pending.
 
