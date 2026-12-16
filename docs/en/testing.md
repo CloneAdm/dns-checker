@@ -1,4 +1,6 @@
-# Isolated testing and CI (36.3.0)
+# Isolated testing and CI (36.4.0)
+
+Candidate 36.4.0: honor cancellation while processing JSON object pairs. Minimum 534 tests; native CI and manual Windows verification pending.
 
 Candidate 36.3.0: bound pending strict JSON nodes before expansion. Minimum 533 tests; native CI and manual Windows verification pending.
 

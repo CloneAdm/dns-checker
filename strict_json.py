@@ -8,7 +8,8 @@ def loads(raw):
     checkpoint()
     def pairs(items):
         result={}
-        for key,value in items:
+        for index,(key,value) in enumerate(items):
+            if index%256==0:checkpoint()
             if key in result:raise ValueError('Повторяющийся ключ JSON')
             result[key]=value
         return result

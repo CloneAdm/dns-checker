@@ -159,3 +159,17 @@ def test_strict_json_bounds_pending_nodes_before_expansion(monkeypatch):
         def __iter__(self):pytest.fail('oversized children expanded')
     monkeypatch.setattr(strict_json.json,'loads',lambda *a,**kw:Wide())
     with pytest.raises(ValueError,match='сложный'):strict_json.loads('[]')
+
+def test_strict_json_cancel_during_object_pairs(monkeypatch):
+    import strict_json,threading
+    from cancellation import scope,Cancelled
+    stop=threading.Event()
+    def parse(raw,**kw):
+        def items():
+            for i in range(300):
+                if i==1:stop.set()
+                if i==299:pytest.fail('object parsing continued after cancellation')
+                yield str(i),i
+        return kw['object_pairs_hook'](items())
+    monkeypatch.setattr(strict_json.json,'loads',parse)
+    with scope(stop),pytest.raises(Cancelled):strict_json.loads('{}')
