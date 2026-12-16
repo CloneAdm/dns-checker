@@ -2,6 +2,7 @@
 import argparse
 import hashlib
 import io
+import os
 import re
 import stat
 import unicodedata
@@ -82,13 +83,48 @@ def check_layout(raw,z,infos):
         check_headers(raw,item,boundary)
 
 
+def file_signature(info):
+    if not stat.S_ISREG(info.st_mode) or getattr(info,'st_file_attributes',0)&0x400:
+        raise ValueError('Требуется обычный файл без перенаправления')
+    return (info.st_dev,info.st_ino,info.st_size,info.st_mtime_ns)
+
+
+def read_bounded_file(path,limit,oversize='Превышен размер файла'):
+    """Read a stable regular file, with cancellation and bounded allocation."""
+    from cancellation import checkpoint
+    checkpoint()
+    path=Path(path)
+    initial=file_signature(path.lstat())
+    if initial[2]>limit:
+        raise ValueError(oversize)
+    flags=os.O_RDONLY|getattr(os,'O_BINARY',0)|getattr(os,'O_NONBLOCK',0)|getattr(os,'O_NOFOLLOW',0)
+    descriptor=os.open(path,flags)
+    with os.fdopen(descriptor,'rb') as handle:
+        if file_signature(os.fstat(handle.fileno()))!=initial:
+            raise ValueError('Файл заменён до чтения')
+        raw=bytearray()
+        while True:
+            checkpoint()
+            chunk=handle.read(min(65536,limit+1-len(raw)))
+            if not chunk:break
+            raw.extend(chunk)
+            if len(raw)>limit:
+                raise ValueError(oversize)
+        if len(raw)!=initial[2] or file_signature(os.fstat(handle.fileno()))!=initial:
+            raise ValueError('Файл изменился во время чтения')
+        if file_signature(path.lstat())!=initial:
+            raise ValueError('Файл заменён во время чтения')
+    checkpoint()
+    return bytes(raw)
+
+
 def verify(path,expected=None):
     from cancellation import checkpoint
     checkpoint()
     path=Path(path)
-    with path.open('rb') as f:raw=f.read(50_000_001)
-    if len(raw)>50_000_000:raise ValueError('Слишком большой архив')
+    raw=read_bounded_file(path,50_000_000,'Слишком большой архив')
     digest=hashlib.sha256(raw).hexdigest()
+    checkpoint()
     if expected is not None and (not isinstance(expected,str) or not re.fullmatch('[0-9a-fA-F]{64}',expected) or digest!=expected.lower()):raise ValueError('SHA256 не совпадает')
     names=set(); files=set(); directories=set(); spellings={}; total=0
     with zipfile.ZipFile(io.BytesIO(raw)) as z:

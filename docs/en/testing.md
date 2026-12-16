@@ -1,4 +1,6 @@
-# Isolated testing and CI (40.6.0)
+# Isolated testing and CI (40.7.0)
+
+Candidate 40.7.0: Bounded stable archive and manifest reads, regular-file checks, chunk-level cancellation, 500 MB collection budget, independent hash/result consistency and final cancellation. Nine regression cases. Minimum 730 tests; native CI and manual Windows verification pending.
 
 Candidate 40.6.0: Strict ZIP layout: single central directory, no prefixes, trailers, hidden gaps or duplicate offsets, validated streamed data descriptors; ordinary ZIP comments preserved. Ten regression cases. Minimum 721 tests; native CI and manual Windows verification pending.
 

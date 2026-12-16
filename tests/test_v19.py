@@ -123,3 +123,78 @@ def test_release_verification_cancel_before_io(tmp_path,collection):
     stop=threading.Event();stop.set()
     with scope(stop),pytest.raises(Cancelled):
         (check if collection else verify)(tmp_path/'missing')
+
+
+@pytest.mark.parametrize('size',[0,10,11])
+def test_release_read_bounded_exact_limit(tmp_path,size):
+    from release_verify import read_bounded_file
+    p=tmp_path/'data';p.write_bytes(b'x'*size)
+    if size>10:
+        with pytest.raises(ValueError,match='размер'):read_bounded_file(p,10)
+    else:assert read_bounded_file(p,10)==b'x'*size
+
+
+def test_release_read_directory_refused(tmp_path):
+    from release_verify import read_bounded_file
+    with pytest.raises(ValueError,match='обычный файл'):read_bounded_file(tmp_path,100)
+
+
+def test_release_read_detects_changed_file(tmp_path,monkeypatch):
+    import release_verify as r
+    p=tmp_path/'data';p.write_bytes(b'abc')
+    original=r.file_signature;calls=[]
+    def changed(info):
+        value=original(info);calls.append(value)
+        return value if len(calls)<3 else (*value[:-1],value[-1]+1)
+    monkeypatch.setattr(r,'file_signature',changed)
+    with pytest.raises(ValueError,match='изменился'):r.read_bounded_file(p,10)
+
+
+def test_release_read_checks_cancellation_between_chunks(tmp_path,monkeypatch):
+    import cancellation
+    from release_verify import read_bounded_file
+    p=tmp_path/'data';p.write_bytes(b'x'*200000)
+    calls=[]
+    def checkpoint():
+        calls.append(1)
+        if len(calls)==3:raise cancellation.Cancelled('stopped')
+    monkeypatch.setattr(cancellation,'checkpoint',checkpoint)
+    with pytest.raises(cancellation.Cancelled):read_bounded_file(p,200000)
+    assert len(calls)==3
+
+
+def collection_fixture(tmp_path):
+    import json
+    row={'version':'40.7.0','archive':'dns-checker-public-v40.7.0.zip','sha256':'a'*64,'bytes':2}
+    p=tmp_path/'manifest.json'
+    p.write_text(json.dumps({'base':'40.6.0','latest':'40.7.0','releases':[row]}))
+    return p,row
+
+
+def test_collection_total_budget_before_archive(tmp_path,monkeypatch):
+    import release_collection as r
+    p,row=collection_fixture(tmp_path)
+    monkeypatch.setattr(r,'MAX_COLLECTION_BYTES',1)
+    monkeypatch.setattr(r,'verify',lambda *a:pytest.fail('archive opened before budget check'))
+    with pytest.raises(ValueError,match='суммарный размер'):r.check(p)
+
+
+def test_collection_checks_final_hash_and_total(tmp_path,monkeypatch):
+    import release_collection as r
+    p,row=collection_fixture(tmp_path)
+    result={'Version':row['version'],'Bytes':2,'SHA256':'b'*64}
+    monkeypatch.setattr(r,'verify',lambda *a:result)
+    with pytest.raises(ValueError,match='не соответствует'):r.check(p)
+    result['SHA256']='a'*64
+    assert r.check(p)['TotalBytes']==2
+
+
+def test_collection_cancel_after_last_archive(tmp_path,monkeypatch):
+    import threading,release_collection as r
+    from cancellation import scope,Cancelled
+    p,row=collection_fixture(tmp_path);stop=threading.Event()
+    def verified(*args):
+        stop.set()
+        return {'Version':row['version'],'Bytes':2,'SHA256':'a'*64}
+    monkeypatch.setattr(r,'verify',verified)
+    with scope(stop),pytest.raises(Cancelled):r.check(p)
