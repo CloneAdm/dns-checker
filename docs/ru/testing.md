@@ -1,4 +1,6 @@
-# Тестирование 44.6.0: изолированная среда
+# Тестирование 44.7.0: изолированная среда
+
+44.7.0: Публичный ZIP в строгом режиме проверяет каноническую запись собственного пакета в uv.lock: ровно один dns-checker с совпадающей версией и локальным virtual source, ограниченный размер lock. Это проверка метаданных, не замена uv lock --check. Семь регрессий.
 
 44.6.0: Исправление красного CI 44.4+: синтетический JUnit использует текущий порог политики, а не фиксированный объём; выделен явный MINIMUM_TESTS, добавлены две регрессии порога и наполнения. Реальная проверка не ослаблена.
 
@@ -314,7 +316,7 @@ Docker строит отдельный Linux-образ из снимка фай
 ```powershell
 $img = docker inspect dns-checker-ci-runner-1 --format '{{.Image}}'
 $base = docker image inspect $img --format '{{index .RepoDigests 0}}'
-Get-Content -Raw Dockerfile.runner | docker build --build-arg "RUNNER_BASE=$base" -t dns-checker-runner:44.6.0 -
+Get-Content -Raw Dockerfile.runner | docker build --build-arg "RUNNER_BASE=$base" -t dns-checker-runner:44.7.0 -
 ```
 
 Если контейнер уже удалён, возьмите digest сохранённого исходного образа через `docker image ls --digests`. Если digest отсутствует, укажите проверенный version tag вручную. Образ не содержит кода, конфигурации или токенов проектов. После безопасной перерегистрации, из папки существующего Compose с его фактическим именем файла (здесь `compose.yaml` — пример), используйте `compose.runner.override.yaml` из DNS Checker:

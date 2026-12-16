@@ -3,12 +3,16 @@ import pytest
 import release_build as build
 
 
+def lock_text(version):
+    return 'version = 1\n[[package]]\nname = "dns-checker"\nversion = "'+version+'"\nsource = { virtual = "." }\n'
+
+
 def source_fixture(tmp_path,version='40.9.0'):
     root=tmp_path/'source';root.mkdir()
     sources={'check_dns.py':f"VERSION = '{version}'\n",'pyproject.toml':f'version = "{version}"\n','README.md':'readme','config.json':'{}','run.sh':'#!/bin/sh\n'}
     for name,content in sources.items():(root/name).write_text(content,encoding='utf-8')
     (root/'test-source-files.txt').write_text('\n'.join(sorted([*sources,'test-source-files.txt']))+'\n',encoding='utf-8')
-    (root/'uv.lock').write_text('lock',encoding='utf-8')
+    (root/'uv.lock').write_text(lock_text(version),encoding='utf-8')
     (root/'config.local.json').write_text('PRIVATE',encoding='utf-8')
     out=tmp_path/'out';out.mkdir()
     return root,out
@@ -157,7 +161,7 @@ def test_collection_builder_empty(tmp_path):
 
 
 def source_zip(path,compression=zipfile.ZIP_STORED,mutation=None):
-    files={'check_dns.py':"VERSION = '43.0.0'",'pyproject.toml':'version = "43.0.0"','README.md':'ok','config.json':'{}','uv.lock':'lock'}
+    files={'check_dns.py':"VERSION = '43.0.0'",'pyproject.toml':'version = "43.0.0"','README.md':'ok','config.json':'{}','uv.lock':lock_text('43.0.0')}
     declared=sorted((set(files)-{'uv.lock'})|{'test-source-files.txt'})
     if mutation=='duplicate':declared.append('README.md')
     elif mutation=='extra':files['extra.txt']='not declared'
@@ -299,3 +303,28 @@ def test_collection_builder_cancel_during_enumeration(tmp_path):
         yield tmp_path/'b.zip'
         pytest.fail('continued after cancellation')
     with scope(stop),pytest.raises(Cancelled):build.collection('42.9.0',archives(),tmp_path/'manifest.json')
+
+
+@pytest.mark.parametrize('mutation',['wrong','duplicate','missing','remote','noncanonical'])
+def test_public_builder_rejects_inconsistent_lock_metadata(tmp_path,mutation):
+    root,out=source_fixture(tmp_path);lock=root/'uv.lock'
+    text=lock.read_text()
+    if mutation=='wrong':text=lock_text('40.8.0')
+    elif mutation=='duplicate':text+=lock_text('40.9.0')
+    elif mutation=='missing':text=text.replace('dns-checker','other')
+    elif mutation=='remote':text=text.replace('virtual = "."','registry = "https://pypi.org/simple"')
+    else:text=text.replace('40.9.0','040.9.0')
+    lock.write_text(text,encoding='utf-8')
+    with pytest.raises(ValueError,match='uv.lock'):build.public(root,out)
+    assert not list(out.iterdir())
+
+
+def test_public_builder_reports_lock_version(tmp_path):
+    root,out=source_fixture(tmp_path)
+    assert build.public(root,out)['LockProjectVersion']=='40.9.0'
+
+
+def test_lock_metadata_size_budget(monkeypatch):
+    import release_verify
+    monkeypatch.setattr(release_verify,'MAX_LOCK_BYTES',4)
+    with pytest.raises(ValueError,match='размер'):release_verify.lock_project_version(b'x'*5)

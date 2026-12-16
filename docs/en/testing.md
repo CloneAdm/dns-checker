@@ -1,4 +1,6 @@
-# Isolated testing and CI (44.6.0)
+# Isolated testing and CI (44.7.0)
+
+44.7.0: Strict source ZIP verification checks canonical self-package metadata in uv.lock: one dns-checker entry with matching version and local virtual source, bounded lock size. Metadata validation is not a substitute for uv lock --check. Seven regression cases.
 
 44.6.0: Repair observed CI fixture failures: synthetic JUnit tracks the current policy floor rather than a fixed size; expose MINIMUM_TESTS and add two threshold regressions. Real gate remains strict.
 
