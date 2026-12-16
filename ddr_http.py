@@ -37,8 +37,13 @@ def post(conn,host,port,path,wire,timeout):
             conn.settimeout(remaining)
             outgoing=h.data_to_send()
             if outgoing:conn.sendall(outgoing)
+            checkpoint()
+            remaining=deadline-time.monotonic()
+            if remaining<=0:raise TimeoutError('Истёк срок DoH')
+            conn.settimeout(remaining)
             data=conn.recv(16384);received+=len(data)
             checkpoint()
+            if time.monotonic()>=deadline:raise TimeoutError('Истёк срок DoH')
             if not data or received>262144:raise ValueError('Неполный или слишком большой HTTP/2 ответ')
             for event in h.receive_data(data):
                 if isinstance(event,(h2.events.PushedStreamReceived,h2.events.TrailersReceived)):raise ValueError('Неподдерживаемые push/trailers DoH')

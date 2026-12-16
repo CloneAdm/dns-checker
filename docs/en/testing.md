@@ -1,4 +1,6 @@
-# Isolated testing and CI (33.6.0)
+# Isolated testing and CI (33.7.0)
+
+Candidate 33.7.0: DDR HTTP/2 recomputes the remaining deadline after sending and rejects responses past the deadline. One regression. Minimum 464 tests.
 
 Candidate 33.6.0: Both schedulers validate unique names and intervals for direct API calls; prevent counter collisions and uncontrolled loops. Four regressions. Minimum 463 tests.
 

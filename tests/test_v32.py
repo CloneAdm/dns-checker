@@ -121,3 +121,15 @@ def test_backup_run_propagates_explicit_stop(monkeypatch):
     result=b.run('source','target',stop=stop)
     assert result=={'Completed':0,'Cancelled':True,'Last':None}
     assert len(seen)==1
+
+def test_ddr_http_send_consumes_deadline(monkeypatch):
+    import ddr_http
+    from types import SimpleNamespace
+    clock=[0.0]
+    monkeypatch.setattr(ddr_http,'time',SimpleNamespace(monotonic=lambda:clock[0]))
+    class Conn:
+        def settimeout(self,timeout):assert timeout>0
+        def sendall(self,data):clock[0]=2.0
+        def recv(self,n):pytest.fail('read after deadline')
+    with pytest.raises(TimeoutError):
+        ddr_http.post(Conn(),'example.com',443,'/dns-query',b'0'*12,1)
