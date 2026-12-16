@@ -1,4 +1,6 @@
-# Тестирование 33.3.0: изолированная среда
+# Тестирование 33.4.0: изолированная среда
+
+Кандидат 33.4.0: Изолированный тестовый снимок отклоняет имена устройств Windows, локальные кеши, SQLite WAL/SHM и неоднозначные Unicode-пути. Пять регрессий. Минимум 457 тестов.
 
 Кандидат 33.3.0: Проверка ZIP и коллекции релизов поддерживает кооперативную отмену, в том числе при потоковой проверке CRC. Две регрессии. Минимум 452 тестов.
 
@@ -68,7 +70,7 @@ Docker строит отдельный Linux-образ из снимка фай
 ```powershell
 $img = docker inspect dns-checker-ci-runner-1 --format '{{.Image}}'
 $base = docker image inspect $img --format '{{index .RepoDigests 0}}'
-Get-Content -Raw Dockerfile.runner | docker build --build-arg "RUNNER_BASE=$base" -t dns-checker-runner:33.3.0 -
+Get-Content -Raw Dockerfile.runner | docker build --build-arg "RUNNER_BASE=$base" -t dns-checker-runner:33.4.0 -
 ```
 
 Если контейнер уже удалён, возьмите digest сохранённого исходного образа через `docker image ls --digests`. Если digest отсутствует, укажите проверенный version tag вручную. Образ не содержит кода, конфигурации или токенов проектов. После безопасной перерегистрации, из папки существующего Compose с его фактическим именем файла (здесь `compose.yaml` — пример), используйте `compose.runner.override.yaml` из DNS Checker:

@@ -1,4 +1,6 @@
-# Isolated testing and CI (33.3.0)
+# Isolated testing and CI (33.4.0)
+
+Candidate 33.4.0: Isolated test snapshot rejects Windows device names, local caches, SQLite WAL/SHM and ambiguous Unicode paths. Five regressions. Minimum 457 tests.
 
 Candidate 33.3.0: ZIP and release collection verification cooperates with cancellation, including streamed CRC verification. Two regressions. Minimum 452 tests.
 

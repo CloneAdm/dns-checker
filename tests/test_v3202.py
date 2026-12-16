@@ -161,3 +161,10 @@ def test_unexpected_skip_has_priority_over_passed_floor(tmp_path):
         check(p,[],minimum=1,minimum_passed=1,allowed_skips=set())
     with pytest.raises(ValueError,match='успешных'):
         check(p,[],minimum=1,minimum_passed=1,allowed_skips={'m.unknown'})
+
+@pytest.mark.parametrize('entry',['CON.py','x.sqlite3-wal','x.db-shm','__pycache__/module.py','.pytest_cache/data.json'])
+def test_snapshot_rejects_private_and_windows_aliases(tmp_path,entry):
+    root=tmp_path/'source';source(root,'check_dns.py\n'+entry+'\n')
+    with pytest.raises(ValueError,match='Unsafe|Private'):
+        launcher.snapshot(root,tmp_path/'target')
+    assert not (tmp_path/'target').exists()
