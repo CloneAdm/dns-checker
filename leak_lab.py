@@ -46,26 +46,31 @@ def reply(wire,zone,nonce,peer,ns=None):
     return r.to_wire(),record
 
 
-def observe(zone,nonce,listen='127.0.0.1',port=5353,seconds=60,ready=lambda name:None,ns=None):
+def observe(zone,nonce,listen='127.0.0.1',port=5353,seconds=60,ready=lambda name:None,ns=None,stop=None):
     name=challenge(zone,nonce);address=ipaddress.ip_address(listen)
     if not 1<=port<=65535 or not 1<=seconds<=180:raise ValueError('Порт 1–65535, окно 1–180 секунд')
     if ns:
         ns_name=dns.name.from_text(ns)
         if ns_name.is_subdomain(dns.name.from_text(zone)):raise ValueError('Укажите внешнее для тестовой зоны имя NS с существующей адресной записью')
     if not address.is_loopback and not ns:raise ValueError('Внешний bind требует явно заданный NS собственной тестовой зоны')
+    from cancellation import current
+    if stop is None:stop=current.get()
+    note='Источник запроса на наблюдателе не обязательно совпадает с настроенным DNS или первым звеном цепочки.'
+    if stop is not None and stop.is_set():return {'Name':name,'Observations':[],'Cancelled':True,'Note':note}
     rows=[];received=0;deadline=time.monotonic()+seconds
     with socket.socket(socket.AF_INET6 if address.version==6 else socket.AF_INET,socket.SOCK_DGRAM) as sock:
         sock.bind((str(address),port));ready(name)
-        while received<300 and len(rows)<100 and time.monotonic()<deadline:
+        while received<300 and len(rows)<100 and time.monotonic()<deadline and not (stop is not None and stop.is_set()):
             sock.settimeout(max(.001,min(.5,deadline-time.monotonic())))
             try:wire,peer=sock.recvfrom(4096)
             except socket.timeout:continue
+            if (stop is not None and stop.is_set()) or time.monotonic()>=deadline:break
             received+=1;response,record=reply(wire,zone,nonce,peer,ns)
             if response is not None:
                 # Ответ ограничен размером обычного DNS; нет обработки посторонних имён.
                 sock.sendto(response,peer)
                 if record is not None:rows.append(record)
-    return {'Name':name,'Observations':rows,'Note':'Источник запроса на наблюдателе не обязательно совпадает с настроенным DNS или первым звеном цепочки.'}
+    return {'Name':name,'Observations':rows,'Cancelled':bool(stop is not None and stop.is_set()),'Note':note}
 
 
 def probe(zone,nonce):

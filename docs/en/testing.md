@@ -1,4 +1,6 @@
-# Isolated testing and CI (34.5.7)
+# Isolated testing and CI (34.5.8)
+
+Candidate 34.5.8: UDP and TCP observers respect inherited and explicit stop before bind; interrupted windows are reported explicitly. Two regressions. Minimum 492 tests.
 
 Candidate 34.5.7: Shared TCP DNS reading checks cancellation and deadline after each recv, including the final chunk; two regressions. Minimum 490 tests.
 

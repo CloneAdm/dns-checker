@@ -26,6 +26,10 @@ def observe(zone,nonce,listen='127.0.0.1',port=5353,seconds=60,ready=lambda name
     name=challenge(zone,nonce); ip=ipaddress.ip_address(listen)
     if not ip.is_loopback:raise ValueError('Экспериментальный TCP-наблюдатель доступен только на loopback; для внешней зоны используйте полноценный авторитетный сервер.')
     if not 1<=port<=65535 or not 1<=seconds<=180:raise ValueError('Недопустимый порт или время')
+    from cancellation import current,Cancelled
+    if stop is None:stop=current.get()
+    note='Локальный TCP-тест; видимые источники не доказывают отсутствие утечки.'
+    if stop is not None and stop.is_set():return {'Name':name,'Observations':[],'Cancelled':True,'Note':note}
     rows=[]; deadline=time.monotonic()+seconds; count=0
     with socket.socket(socket.AF_INET6 if ip.version==6 else socket.AF_INET,socket.SOCK_STREAM) as server:
         server.bind((str(ip),port));server.listen(8);ready(name)
@@ -40,8 +44,12 @@ def observe(zone,nonce,listen='127.0.0.1',port=5353,seconds=60,ready=lambda name
                     n=struct.unpack('!H',read_exact(conn,2,limit))[0]
                     if not 12<=n<=4096:continue
                     result,row=reply(read_exact(conn,n,limit),zone,nonce,peer,ns)
+                    if stop is not None and stop.is_set():break
                     if result is not None:
                         conn.settimeout(max(.001,limit-time.monotonic()));conn.sendall(struct.pack('!H',len(result))+result)
                         if row:rows.append({**row,'Transport':'TCP'})
+                except Cancelled:
+                    if stop is not None and stop.is_set():break
+                    raise
                 except (OSError,EOFError):continue
-    return {'Name':name,'Observations':rows,'Note':'Локальный TCP-тест; видимые источники не доказывают отсутствие утечки.'}
+    return {'Name':name,'Observations':rows,'Cancelled':bool(stop is not None and stop.is_set()),'Note':note}

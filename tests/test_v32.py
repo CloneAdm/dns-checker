@@ -163,3 +163,14 @@ def test_tcp_exact_cancel_before_read():
     from cancellation import scope,Cancelled
     stop=threading.Event();stop.set()
     with scope(stop),pytest.raises(Cancelled):leak_tcp.read_exact(None,2,1)
+
+@pytest.mark.parametrize('tcp',[False,True])
+def test_leak_observer_inherited_stop_before_bind(monkeypatch,tcp):
+    import threading,leak_tcp,leak_lab
+    from cancellation import scope
+    stop=threading.Event();stop.set()
+    module=leak_tcp if tcp else leak_lab
+    monkeypatch.setattr(module.socket,'socket',lambda *a:pytest.fail('socket opened after cancellation'))
+    with scope(stop):
+        result=module.observe('probe.example.com','ab'*16)
+    assert result['Cancelled'] and result['Observations']==[]
