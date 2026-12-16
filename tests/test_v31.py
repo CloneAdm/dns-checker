@@ -173,3 +173,10 @@ def test_strict_json_cancel_during_object_pairs(monkeypatch):
         return kw['object_pairs_hook'](items())
     monkeypatch.setattr(strict_json.json,'loads',parse)
     with scope(stop),pytest.raises(Cancelled):strict_json.loads('{}')
+
+@pytest.mark.parametrize('now',[False,0,'2026-01-01'])
+def test_heartbeat_inventory_rejects_invalid_now(now):
+    from agent_health import inventory
+    class NoStore:
+        def connect(self):pytest.fail('invalid timestamp reached SQLite')
+    with pytest.raises(ValueError,match='время'):inventory(NoStore(),now=now)

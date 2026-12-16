@@ -24,8 +24,8 @@ def inventory(store,threshold=180,expected=(),now=None):
     from cancellation import checkpoint
     checkpoint()
     if type(threshold) is not int or not 30<=threshold<=86400:raise ValueError('Порог свежести 30–86400 секунд')
-    now=now or dt.datetime.now(dt.timezone.utc)
-    if now.tzinfo is None or now.utcoffset() is None:raise ValueError('Требуется время с часовым поясом')
+    if now is None:now=dt.datetime.now(dt.timezone.utc)
+    if not isinstance(now,dt.datetime) or now.tzinfo is None or now.utcoffset() is None:raise ValueError('Требуется время с часовым поясом')
     from observability import NAME
     configured={a for a in expected if isinstance(a,str) and NAME.fullmatch(a)}
     with store.connect() as c:

@@ -1,4 +1,6 @@
-# Isolated testing and CI (36.6.0)
+# Isolated testing and CI (36.7.0)
+
+Candidate 36.7.0: validate explicit heartbeat inventory time. Minimum 540 tests; native CI and manual Windows verification pending.
 
 Candidate 36.6.0: exclude invalid agent identities from matrix output. Minimum 537 tests; native CI and manual Windows verification pending.
 
