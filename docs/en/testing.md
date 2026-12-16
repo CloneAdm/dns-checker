@@ -1,4 +1,6 @@
-# Isolated testing and CI (32.0.6)
+# Isolated testing and CI (32.0.7)
+
+Candidate 32.0.7: CMS checks the actual OpenSSL 3 executable and bounds verified XML reads to the input length; two regression cases. Minimum 421 tests; new CI required.
 
 CI 32.0.5: four Linux/macOS jobs passed; Windows 3.10 had 407 passing tests and six allowed skips, then a CP1252 CLI failure; Windows 3.13 had 406 passing tests, one DDR HTTP/2 failure and six allowed skips. Candidate 32.0.6 fixes CLI output and a potential TLS fixture close race, with six additional regression cases (minimum 419). New CI is required.
 

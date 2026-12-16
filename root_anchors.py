@@ -64,6 +64,10 @@ def load_cms(path,signature,ca_file,ca_sha256,now=None):
     if not hmac.compare_digest(hashlib.sha256(ca).hexdigest(),ca_sha256.lower()):raise ValueError('SHA256 CA не совпадает')
     exe=shutil.which('openssl')
     if not exe:raise ValueError('Для CMS необходим OpenSSL 3.x')
+    try:version=subprocess.run([exe,'version'],capture_output=True,timeout=5)
+    except (OSError,subprocess.TimeoutExpired) as exc:raise ValueError('Не удалось проверить версию OpenSSL 3.x для CMS') from exc
+    checkpoint()
+    if version.returncode or not version.stdout.startswith(b'OpenSSL 3.'):raise ValueError('Для CMS необходим OpenSSL 3.x')
     # Используем проверенные копии, не повторно открываем исходные файлы после проверки хеша.
     with tempfile.TemporaryDirectory(prefix='dns-checker-cms-') as directory:
         d=Path(directory);xml=d/'anchors.xml';xml.write_bytes(raw);(d/'sig.der').write_bytes(sig);(d/'ca.pem').write_bytes(ca)
@@ -72,5 +76,8 @@ def load_cms(path,signature,ca_file,ca_sha256,now=None):
         try:proc=subprocess.run(args,capture_output=True,timeout=15)
         except (OSError,subprocess.TimeoutExpired) as exc:raise ValueError('Не удалось проверить CMS') from exc
         checkpoint()
-        if proc.returncode or not (d/'verified.xml').is_file() or (d/'verified.xml').read_bytes()!=raw:raise ValueError('CMS не подтверждена закреплённым CA')
+        verified=d/'verified.xml'
+        if proc.returncode or not verified.is_file():raise ValueError('CMS не подтверждена закреплённым CA')
+        with verified.open('rb') as handle:output=handle.read(len(raw)+1)
+        if output!=raw:raise ValueError('CMS не подтверждена закреплённым CA')
         return load(xml,hashlib.sha256(raw).hexdigest(),now)

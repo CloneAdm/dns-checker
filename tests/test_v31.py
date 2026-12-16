@@ -34,7 +34,7 @@ def test_cms_missing_output(tmp_path,monkeypatch):
     from root_anchors import load_cms
     p=tmp_path/'input';p.write_bytes(b'test');pin=hashlib.sha256(b'test').hexdigest()
     monkeypatch.setattr(shutil,'which',lambda _: 'openssl')
-    monkeypatch.setattr(subprocess,'run',lambda *a,**kw:SimpleNamespace(returncode=0))
+    monkeypatch.setattr(subprocess,'run',lambda *a,**kw:SimpleNamespace(returncode=0,stdout=b'OpenSSL 3.6.5'))
     with pytest.raises(ValueError,match='CMS'):load_cms(p,p,p,pin)
 
 
@@ -106,3 +106,16 @@ def test_junit_strict_acceptance(tmp_path):
     assert check(p,['a'],minimum=2)==2
     with pytest.raises(ValueError,match='пропущенные'):check(p,['a'],no_skips=True)
     with pytest.raises(ValueError,match='Недостаточно'):check(p,['a'],minimum=3)
+
+@pytest.mark.parametrize('version',[b'OpenSSL 4.1.1',b'LibreSSL 4.0'])
+def test_cms_rejects_wrong_openssl(tmp_path,monkeypatch,version):
+    import hashlib,shutil,subprocess
+    from types import SimpleNamespace
+    from root_anchors import load_cms
+    p=tmp_path/'input';p.write_bytes(b'test');pin=hashlib.sha256(b'test').hexdigest()
+    monkeypatch.setattr(shutil,'which',lambda _: 'openssl')
+    def execute(args,**kwargs):
+        assert args==['openssl','version']
+        return SimpleNamespace(returncode=0,stdout=version)
+    monkeypatch.setattr(subprocess,'run',execute)
+    with pytest.raises(ValueError,match='OpenSSL 3'):load_cms(p,p,p,pin)
