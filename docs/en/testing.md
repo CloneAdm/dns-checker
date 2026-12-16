@@ -1,4 +1,6 @@
-# Isolated testing and CI (41.0.0)
+# Isolated testing and CI (41.1.0)
+
+Candidate 41.1.0: DNS answer group overhaul: canonical IPv4/IPv6, family/status consistency, explicit invalid observations, conflicting duplicate resolvers excluded from comparisons, requested and actual transport cohorts. Ten regression cases. Minimum 770 tests; native CI and manual Windows verification pending.
 
 Candidate 41.0.0: Collection manifest builder: semantic version ordering, archive name/version/size/hash verification, aggregate budget, serialized manifest revalidation, atomic no-overwrite publication. Ten regression cases. Minimum 760 tests; native CI and manual Windows verification pending.
 

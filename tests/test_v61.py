@@ -85,3 +85,45 @@ def test_pinned_https_real_tls(tmp_path):
             assert net.pinned_https(c,'127.0.0.1','wrong.example',srv.server_port)['Status']=='CERT_ERROR'
             assert net.pinned_https(config(),'127.0.0.1','localhost',srv.server_port)['Status']=='CERT_ERROR'
         finally: srv.shutdown(); t.join(3)
+
+
+def test_groups_canonical_ipv6():
+    data=ag.analyze([q(1,{'2001:0db8:0:0:0:0:0:1':30},kind='AAAA'),q(2,{'2001:db8::1':90},kind='AAAA')])
+    assert data['Counts']=={'AAAA':1} and data['Groups'][0]['IPs']==['2001:db8::1']
+
+
+@pytest.mark.parametrize('records,status,kind',[({'2001:db8::1':30},'OK','A'),({'2001:db8::1':30,'2001:0db8::1':30},'OK','AAAA'),({},'OK','A'),({'192.0.2.1':30},'NXDOMAIN','A')])
+def test_groups_malformed_observation_unknown(records,status,kind):
+    data=ag.analyze([q(1,records,status,kind)])
+    assert data['Groups']==[] and data['Unknown']=={kind:1} and data['Invalid']=={kind:1}
+
+
+def test_groups_conflicting_duplicate_cannot_vote():
+    data=ag.analyze([q(1,{'192.0.2.1':30}),q(1,{'192.0.2.2':30}),q(2,{'192.0.2.1':30})])
+    assert len(data['Groups'])==2 and data['CrossResolverDivergentTypes']==[]
+    assert data['RequestedCohorts'][0]['AmbiguousResolvers']==1
+
+
+def test_groups_actual_transport_cohorts():
+    a=dict(q(1,{'192.0.2.1':30}),ActualTransport='UDP')
+    b=dict(q(2,{'192.0.2.2':30}),ActualTransport='TCP')
+    data=ag.analyze([a,b])
+    assert data['CrossResolverDivergentTypes']==['A'] and data['ActualCrossResolverDivergentTypes']==[]
+    b['ActualTransport']='UDP'
+    assert ag.analyze([a,b])['ActualCrossResolverDivergentTypes']==['A']
+
+
+def test_groups_port_distinguishes_resolvers():
+    a=q(1,{'192.0.2.1':30});b=dict(a,ResolverPort=5353,Records={'192.0.2.2':30})
+    data=ag.analyze([a,b])
+    assert data['RequestedCohorts'][0]['ComparableResolvers']==2
+
+
+def test_groups_generator_and_invalid_row():
+    data=ag.analyze(iter([q(1,{'192.0.2.1':30}),None,{'Type':'MX'}]))
+    assert data['Observed']=={'A':1} and data['InvalidRows']==2 and len(data['Groups'])==1
+
+
+def test_groups_invalid_resolver_port():
+    data=ag.analyze([dict(q(1,{'192.0.2.1':30}),ResolverPort=True)])
+    assert data['Invalid']=={'A':1} and not data['Groups']
