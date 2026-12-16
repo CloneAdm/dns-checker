@@ -110,11 +110,19 @@ def analyze(queries):
     actual_rows=[cohort(kind,transport,entries) for (kind,transport),entries in sorted(actual.items())]
     evidence_rows=[dict(cohort(kind,transport,entries),Evidence=provenance) for (kind,transport,provenance),entries in sorted(evidence_groups.items())]
     evidence_different=sorted({r['Type'] for r in evidence_rows if r['Status']=='DIFFERENT'})
-    fully_compared=bool(evidence_rows) and not unknown and not invalid_rows and not unclassified and all(r['Status']=='SAME' and not r['AmbiguousResolvers'] for r in evidence_rows)
-    comparison_status='DIFFERENT' if evidence_different else 'SAME' if fully_compared else 'INCONCLUSIVE'
+    variants=sorted(kind for kind,n in counts.items() if n>1)
+    reasons=[]
+    if not evidence_rows:reasons.append('NO_COMPARABLE_COHORT')
+    if unknown:reasons.append('UNKNOWN_ANSWERS')
+    if invalid_rows:reasons.append('INVALID_ROWS')
+    if unclassified:reasons.append('UNKNOWN_TRANSPORT_OR_RESOLVER')
+    if any(r['ComparableResolvers']<2 for r in evidence_rows):reasons.append('INSUFFICIENT_RESOLVERS')
+    if any(r['AmbiguousResolvers'] for r in evidence_rows):reasons.append('AMBIGUOUS_RESOLVERS')
+    if variants and not evidence_different:reasons.append('UNATTRIBUTED_VARIANTS')
+    comparison_status='DIFFERENT' if evidence_different else 'SAME' if not reasons else 'INCONCLUSIVE'
     checkpoint()
-    return dict(EvidenceCohorts=evidence_rows,Unclassified=dict(unclassified),EvidenceDivergentTypes=evidence_different,ComparisonStatus=comparison_status,Groups=rows,Counts=counts,Unknown=dict(unknown),Invalid=dict(invalid),InvalidRows=invalid_rows,Observed=dict(observed),
-                DivergentTypes=[kind for kind,n in counts.items() if n>1],
+    return dict(ComparisonReasons=reasons,EvidenceCohorts=evidence_rows,Unclassified=dict(unclassified),EvidenceDivergentTypes=evidence_different,ComparisonStatus=comparison_status,Groups=rows,Counts=counts,Unknown=dict(unknown),Invalid=dict(invalid),InvalidRows=invalid_rows,Observed=dict(observed),
+                DivergentTypes=variants,
                 ComparedTypes=sorted({r['Type'] for r in requested_rows if r['ComparableResolvers']>=2}),
                 CrossResolverDivergentTypes=sorted({r['Type'] for r in requested_rows if r['Status']=='DIFFERENT'}),
                 RequestedCohorts=requested_rows,ActualCohorts=actual_rows,

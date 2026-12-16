@@ -1,4 +1,6 @@
-# Isolated testing and CI (43.5.0)
+# Isolated testing and CI (43.6.0)
+
+Candidate 43.6.0: Export DNS uncertainty reason codes and cohort counts, prevent global SAME across conflicting transport cohorts, preserve partial coverage on confirmed differences. Four regression cases. Minimum 977 tests; native CI and manual Windows verification pending.
 
 Candidate 43.5.0: Require named critical regressions in local, Docker and hosted CI, including DNS and Windows snapshot fixes. Three policy regression cases. Minimum 973 tests; native CI and manual Windows verification pending.
 

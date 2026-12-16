@@ -47,7 +47,7 @@ def assessment(summary, queries, unique, ports, interception, cfg):
     observed_variants=agreement['DivergentTypes']
     if divergent:
         add('WARN','DNS agreement','Разные наборы ответов независимых резолверов: '+', '.join(divergent),'Сравните TTL, NS и защищённые транспорты. CDN и кеш могут отличаться.')
-    elif observed_variants:
+    elif agreement['ComparisonStatus']=='INCONCLUSIVE' and observed_variants:
         add('INCONCLUSIVE','DNS agreement','Наблюдаются варианты ответов без подтверждённого расхождения независимых резолверов в одном транспорте','Сравните одинаковый транспорт и повторите запросы.')
     elif agreement['ComparisonStatus']=='SAME':
         add('GOOD','DNS agreement','Расхождений в сопоставимых определённых ответах не обнаружено')

@@ -29,7 +29,7 @@ import suite
 import network_tools
 
 ROOT = Path(sys.executable if getattr(sys, "frozen", False) else __file__).resolve().parent
-VERSION = '43.5.0'
+VERSION = '43.6.0'
 GROUPS = ('All', 'RU', 'Global', 'ISP', 'System', 'Custom')
 TRANSPORTS = ('Auto', 'UDP', 'TCP', 'DoH', 'DoT', 'All')
 TYPES = ('A', 'AAAA', 'Both')
@@ -589,7 +589,7 @@ def _scan(cfg,servers,previous,emit,on_query,on_report):
     events=advanced.monitor_changes(previous or [],queries,sys.modules[__name__]) if cfg['Watch'] else []
     summary=dict(Version=VERSION,Domain=cfg['Domain'],Timestamp=dt.datetime.now(dt.timezone.utc).isoformat(),Queries=len(queries),Successful=sum(q['Status']=='OK' for q in queries),UniqueIPs=len(addresses),ICMPReachable=sum(r['Ping'] in ('OK','PARTIAL') for r in unique),ExpectedMismatches=mismatches,TransportDifferences=sum(r['Status']=='DIFFERENT' for r in comparison),HistoryCompared=matched,HistoryChanges=len(changes),ElapsedSeconds=round(time.monotonic()-start,2),StatusCounts=dict(collections.Counter(q['Status'] for q in queries)),AuthorityZone=auth.get('Zone'),AuthorityStatus=auth.get('Status','SKIP'),AuthorityDifferences=sum(r['Status']=='DIFFERENT' for r in auth_cmp),InterceptionSignals=len(intercept.get('Signals',[])),MonitorEvents=len(events))
     agreement=answer_groups.analyze(queries)
-    summary.update(AnswerGroups=len(agreement['Groups']), DivergentRecordTypes=len(agreement['DivergentTypes']), ResolverComparisonStatus=agreement['ComparisonStatus'], TransportComparisonStatus='DIFFERENT' if any(r['Status']=='DIFFERENT' for r in comparison) else 'PARTIAL_COVERAGE' if any(r['Status']=='SAME' for r in comparison) and any(r['Status']=='INCONCLUSIVE' for r in comparison) else 'SAME' if any(r['Status']=='SAME' for r in comparison) else 'INCONCLUSIVE' if comparison else 'SKIP', InterceptionStatus=intercept.get('Conclusion','SKIP') if cfg['Interception'] else 'SKIP', HistoryStatus='COMPARED' if matched else 'NO_BASELINE' if cfg['History'] else 'SKIP')
+    summary.update(AnswerGroups=len(agreement['Groups']), DivergentRecordTypes=len(agreement['DivergentTypes']), ResolverComparisonStatus=agreement['ComparisonStatus'], ResolverComparisonReasons=agreement['ComparisonReasons'], ResolverEvidenceCohorts=len(agreement['EvidenceCohorts']), TransportComparisonStatus='DIFFERENT' if any(r['Status']=='DIFFERENT' for r in comparison) else 'PARTIAL_COVERAGE' if any(r['Status']=='SAME' for r in comparison) and any(r['Status']=='INCONCLUSIVE' for r in comparison) else 'SAME' if any(r['Status']=='SAME' for r in comparison) else 'INCONCLUSIVE' if comparison else 'SKIP', InterceptionStatus=intercept.get('Conclusion','SKIP') if cfg['Interception'] else 'SKIP', HistoryStatus='COMPARED' if matched else 'NO_BASELINE' if cfg['History'] else 'SKIP')
     summary.update(Group=cfg['Group'],Transport=cfg['Transport'],RecordType=cfg['Type'],ICMPEnabled=not cfg['NoPing'],Workers=cfg['Workers'],Agent=cfg['AgentName'],Profile=cfg['NetworkProfile'],Interface=cfg['Interface'])
     findings=console_ui.assessment(summary,queries,unique,ports,intercept,cfg)
     section('06 / СВОДКА'); print('\n'.join(f'  {k}: {v}' for k,v in summary.items())); print('\n'+table(unique,('IP','Resolvers','Ping','RTT_ms','Loss_pct')))

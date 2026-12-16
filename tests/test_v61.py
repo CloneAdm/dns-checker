@@ -259,3 +259,30 @@ def test_groups_complete_observed_cohort_is_same():
 def test_groups_single_uncompared_family_prevents_full_agreement():
     rows=[q(1,{'192.0.2.1':30},transport='UDP'),q(2,{'192.0.2.1':60},transport='UDP'),q(3,{'2001:db8::1':30},kind='AAAA',transport='UDP')]
     assert ag.analyze(rows)['ComparisonStatus']=='INCONCLUSIVE'
+
+
+def test_groups_individually_matching_transports_with_different_ips_not_global_same():
+    rows=[q(1,{'192.0.2.1':30},transport='UDP'),q(2,{'192.0.2.1':30},transport='UDP'),
+          q(1,{'192.0.2.2':30},transport='TCP'),q(2,{'192.0.2.2':30},transport='TCP')]
+    result=ag.analyze(rows)
+    assert all(r['Status']=='SAME' for r in result['EvidenceCohorts'])
+    assert result['ComparisonStatus']=='INCONCLUSIVE'
+    assert 'UNATTRIBUTED_VARIANTS' in result['ComparisonReasons']
+
+
+def test_groups_complete_cohorts_have_no_uncertainty_reasons():
+    result=ag.analyze([q(1,{'192.0.2.1':30},transport='UDP'),q(2,{'192.0.2.1':60},transport='UDP')])
+    assert result['ComparisonStatus']=='SAME' and result['ComparisonReasons']==[]
+
+
+def test_groups_unclassified_and_unknown_reasons_preserved():
+    result=ag.analyze([q(1,{},'TIMEOUT'),None])
+    assert result['ComparisonStatus']=='INCONCLUSIVE'
+    assert {'NO_COMPARABLE_COHORT','UNKNOWN_ANSWERS','INVALID_ROWS','UNKNOWN_TRANSPORT_OR_RESOLVER'}<=set(result['ComparisonReasons'])
+
+
+def test_groups_confirmed_divergence_retains_partial_coverage_reason():
+    rows=[q(1,{'192.0.2.1':30},transport='UDP'),q(2,{'192.0.2.2':30},transport='UDP'),q(3,{},'TIMEOUT',transport='UDP')]
+    result=ag.analyze(rows)
+    assert result['ComparisonStatus']=='DIFFERENT'
+    assert {'UNKNOWN_ANSWERS','AMBIGUOUS_RESOLVERS'}<=set(result['ComparisonReasons'])
