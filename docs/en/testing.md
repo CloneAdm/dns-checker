@@ -1,4 +1,6 @@
-# Isolated testing and CI (39.3.0)
+# Isolated testing and CI (39.4.0)
+
+Candidate 39.4.0: HTTP dashboard and ingest hardening: unambiguous Basic auth, body header limits, strict report envelopes, threadpool parsing, corrupt HTML row exclusion and schedule content encoding validation; 12 regressions. Minimum 610 tests; native CI and manual Windows verification pending.
 
 Candidate 39.3.0: SQLite history integrity: verify indexed UUID replays and incident baselines, cancellable validation and reads, normalized serialization failures, trusted schema disabled; nine regressions. Minimum 598 tests; native CI and manual Windows verification pending.
 

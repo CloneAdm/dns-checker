@@ -131,3 +131,58 @@ def test_heartbeat_explicit_stop_inside_send(monkeypatch):
     monkeypatch.setattr(agent_health,'send',send)
     assert agent_health.run({},stop=stop)=={'Completed':0,'Errors':0,'Last':None}
     assert calls==[{}]
+
+def test_dashboard_duplicate_basic_auth(tmp_path):
+    import base64
+    from fastapi.testclient import TestClient
+    from web_dashboard import create_app
+    token='r'*32;auth='Basic '+base64.b64encode(('checker:'+token).encode()).decode()
+    with TestClient(create_app(tmp_path/'db',token)) as c:
+        assert c.get('/',headers=[('Authorization',auth),('Authorization',auth)]).status_code==400
+
+
+@pytest.mark.parametrize('header,value,status',[('Content-Type','text/plain',415),('Content-Encoding','gzip',415),('Content-Length','invalid',400),('Content-Length','9999999',413)])
+def test_ingest_rejects_invalid_body_headers(tmp_path,header,value,status):
+    from fastapi.testclient import TestClient
+    from web_dashboard import create_app
+    token='a'*32
+    with TestClient(create_app(tmp_path/'db',agent_tokens={'local':token})) as c:
+        assert c.post('/api/v1/ingest',headers={'Authorization':'Bearer '+token,header:value},content=b'{}').status_code==status
+
+
+@pytest.mark.parametrize('change',[{'id':None},{'id':''},{'profile':'bad name'},{'unexpected':True}])
+def test_ingest_rejects_invalid_envelope(tmp_path,change):
+    import uuid
+    from fastapi.testclient import TestClient
+    from web_dashboard import create_app
+    from test_v6 import report
+    token='a'*32
+    body={'id':str(uuid.uuid4()),'agent':'local','profile':'default','report':report(),**change}
+    with TestClient(create_app(tmp_path/'db',agent_tokens={'local':token})) as c:
+        assert c.post('/api/v1/ingest',headers={'Authorization':'Bearer '+token},json=body).status_code==400
+        assert c.get('/api/v1/runs').json()==[]
+
+
+@pytest.mark.parametrize('column,value',[('queries','broken'),('ips','<img src=x>')])
+def test_dashboard_excludes_corrupt_metadata(tmp_path,column,value):
+    from observability import Store
+    from fastapi.testclient import TestClient
+    from web_dashboard import create_app
+    from test_v6 import report
+    store=Store(tmp_path/'db');ident=store.put(report())
+    with store.connect() as c:c.execute('UPDATE runs SET '+column+'=? WHERE id=?',(value,ident))
+    with TestClient(create_app(store.path)) as c:
+        r=c.get('/')
+        assert r.status_code==200 and 'Исключены повреждённые строки: 1' in r.text and '<img src=x>' not in r.text
+
+
+def test_schedule_rejects_compressed_write(tmp_path):
+    import check_dns
+    from web_schedule import read
+    from web_dashboard import create_app
+    from fastapi.testclient import TestClient
+    p=tmp_path/'schedule.json'
+    with TestClient(create_app(tmp_path/'db','r'*32,schedule_file=p,schedule_token='w'*32)) as c:
+        headers={'X-DNS-Checker-Schedule-Token':'w'*32,'If-Match':read(p,check_dns)['Revision'],'Content-Type':'application/json','Content-Encoding':'gzip'}
+        assert c.put('/api/v1/schedule',headers=headers,auth=('checker','r'*32),content=b'[]').status_code==415
+        assert not p.exists()

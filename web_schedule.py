@@ -57,10 +57,11 @@ def install(app,path,read_token,write_token,authorize,engine):
     @app.put('/api/v1/schedule')
     async def put(request:Request):
         authorize(request)
-        if any(len(request.headers.getlist(name))>1 for name in ('X-DNS-Checker-Schedule-Token','If-Match','Content-Type','Sec-Fetch-Site')):raise HTTPException(400,'Неоднозначные заголовки расписания')
+        if any(len(request.headers.getlist(name))>1 for name in ('X-DNS-Checker-Schedule-Token','If-Match','Content-Type','Content-Encoding','Sec-Fetch-Site')):raise HTTPException(400,'Неоднозначные заголовки расписания')
         if not same(request.headers.get('X-DNS-Checker-Schedule-Token',''),write_token):raise HTTPException(403,'Требуется отдельный токен записи')
         if request.headers.get('sec-fetch-site') not in (None,'same-origin','none'):raise HTTPException(403,'Только запросы своего источника')
         if request.headers.get('content-type','').split(';')[0].strip().lower()!='application/json':raise HTTPException(415,'Требуется JSON')
+        if request.headers.get('content-encoding','identity').strip().lower()!='identity':raise HTTPException(415,'Сжатое расписание не поддерживается')
         revision=request.headers.get('if-match')
         if not revision:raise HTTPException(428,'Требуется ревизия расписания')
         body=bytearray()
@@ -72,7 +73,7 @@ def install(app,path,read_token,write_token,authorize,engine):
         except asyncio.TimeoutError:raise HTTPException(408,'Истекло время чтения')
         try:
             from starlette.concurrency import run_in_threadpool
-            return await run_in_threadpool(write,path,engine,loads(body.decode('utf-8-sig')),revision)
+            return await run_in_threadpool(lambda:write(path,engine,loads(body.decode('utf-8-sig')),revision))
         except Conflict as exc:raise HTTPException(409,str(exc))
         except (ValueError,TypeError,KeyError,OSError,RecursionError):raise HTTPException(400,'Недопустимое расписание или ошибка записи')
     @app.get('/schedule',response_class=HTMLResponse)

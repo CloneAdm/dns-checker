@@ -7,7 +7,7 @@ import os
 from urllib.parse import urlencode
 from fastapi import FastAPI, Request, HTTPException
 from fastapi.responses import HTMLResponse, PlainTextResponse
-from observability import Store, MAX_REPORT, compare_reports
+from observability import Store, MAX_REPORT, NAME, compare_reports
 
 
 def same(a,b):
@@ -18,6 +18,7 @@ def create_app(database, read_token=None, agent_tokens=None, schedule_file=None,
     store=Store(database); tokens=agent_tokens or {}; app=FastAPI(title='DNS Checker',docs_url=None,redoc_url=None,openapi_url=None)
     def authorize(request):
         if not read_token: return
+        if len(request.headers.getlist('authorization'))>1:raise HTTPException(400,'Неоднозначная авторизация')
         import base64
         try:
             scheme,raw=request.headers.get('authorization','').split(' ',1)
@@ -34,8 +35,15 @@ def create_app(database, read_token=None, agent_tokens=None, schedule_file=None,
     @app.get('/',response_class=HTMLResponse)
     def index(request:Request,agent:str='',profile:str='',domain:str='',refresh:int=0):
         authorize(request); rows=store.list(100,agent or None,profile or None,domain or None); esc=lambda v:html.escape(str(v),quote=True)
+        def usable(row):
+            import uuid
+            try:uuid.UUID(row['id'])
+            except (ValueError,TypeError,AttributeError):return False
+            return all(isinstance(row[k],str) and 0<len(row[k])<=limit and row[k].isprintable() for k,limit in (('received',64),('agent',64),('profile',64),('domain',253))) and all(type(row[k]) is int and 0<=row[k]<=100000 for k in ('queries','successful','ips')) and row['successful']<=row['queries']
+        sampled=len(rows);rows=[r for r in rows if usable(r)];invalid=sampled-len(rows)
         total=sum(r['queries'] for r in rows); ok=sum(r['successful'] for r in rows)
         out=['<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>DNS Checker</title><style>body{font:16px system-ui;background:#111b29;color:#e3edf6;margin:2rem}a{color:#8ddce9}h1,h2{color:#a6e5f3}table{border-collapse:collapse;width:100%}td,th{padding:.75rem;text-align:left;border-bottom:1px solid #35475b}section{background:#1b293c;padding:1rem;border-radius:10px;margin:1rem 0;overflow:auto}input,button{background:#26394d;color:white;padding:.5rem;border:1px solid #53687c}meter{width:110px;accent-color:#5dcbb5}</style><h1>DNS Checker · Центр мониторинга</h1><section>Последние '+str(len(rows))+' запусков · '+str(ok)+' / '+str(total)+' положительных ответов · '+str(len({r['agent'] for r in rows}))+' агентов</section><form method="get">Агент <input name="agent" value="'+esc(agent)+'"> Профиль <input name="profile" value="'+esc(profile)+'"> Домен <input name="domain" value="'+esc(domain)+'"><button>Фильтр</button></form><section><h2>История</h2><form action="/compare" method="get"><label>До <select name="left">']
+        if invalid:out[0]=out[0].replace('<h1>DNS Checker · Центр мониторинга</h1>','<h1>DNS Checker · Центр мониторинга</h1><p>Исключены повреждённые строки: '+str(invalid)+'. Выполните аудит SQLite.</p>',1)
         if refresh not in (0,5,15,30,60):raise HTTPException(400,'Обновление: 0, 5, 15, 30 или 60 секунд')
         query={'agent':agent,'profile':profile,'domain':domain}
         # URL обновления относительный, значения фильтров экранированы.
@@ -148,6 +156,14 @@ def create_app(database, read_token=None, agent_tokens=None, schedule_file=None,
             return await receive_report(request,allowed)
 
     async def receive_report(request,allowed):
+        if any(len(request.headers.getlist(name))>1 for name in ('content-type','content-encoding','content-length')):raise HTTPException(400,'Неоднозначные заголовки отчёта')
+        if request.headers.get('content-encoding','identity').strip().lower()!='identity':raise HTTPException(415,'Сжатые отчёты не поддерживаются')
+        media=request.headers.get('content-type')
+        if media is not None and media.split(';',1)[0].strip().lower()!='application/json':raise HTTPException(415,'Требуется JSON')
+        length=request.headers.get('content-length')
+        if length is not None:
+            if not length.isascii() or not length.isdecimal() or len(length)>20:raise HTTPException(400,'Некорректная длина отчёта')
+            if int(length)>MAX_REPORT+4096:raise HTTPException(413,'Отчёт слишком большой')
         body=bytearray()
         async def read_body():
             async for chunk in request.stream():
@@ -156,14 +172,19 @@ def create_app(database, read_token=None, agent_tokens=None, schedule_file=None,
         try:await asyncio.wait_for(read_body(),timeout=20)
         except asyncio.TimeoutError:raise HTTPException(408,'Истекло время приёма отчёта')
         try:
-            from strict_json import loads
-            data=loads(body.decode('utf-8-sig'))
-            if not isinstance(data,dict): raise ValueError('Некорректный отчёт')
-            if data.get('agent') not in allowed: raise HTTPException(403,'Токен не соответствует агенту')
             from starlette.concurrency import run_in_threadpool
-            from collector_validation import validate
-            await run_in_threadpool(validate,data['report'])
-            id=await run_in_threadpool(store.put,data['report'],data['agent'],data['profile'],data['id'])
+            def validate_and_store():
+                from strict_json import loads
+                from collector_validation import validate
+                import uuid
+                data=loads(body.decode('utf-8-sig'))
+                if not isinstance(data,dict) or set(data)!={'agent','profile','id','report'}:raise ValueError('Некорректный конверт отчёта')
+                if data['agent'] not in allowed:raise HTTPException(403,'Токен не соответствует агенту')
+                if not isinstance(data['profile'],str) or not NAME.fullmatch(data['profile']) or not isinstance(data['id'],str):raise ValueError('Некорректная идентичность отчёта')
+                uuid.UUID(data['id'])
+                validate(data['report'])
+                return store.put(data['report'],data['agent'],data['profile'],data['id'])
+            id=await run_in_threadpool(validate_and_store)
         except (ValueError,KeyError,TypeError,AttributeError,RecursionError,OverflowError): raise HTTPException(400,'Некорректный отчёт или идентификатор')
         return {'id':id,'status':'stored'}
     from web_live import install
