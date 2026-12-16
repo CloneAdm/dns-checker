@@ -1,4 +1,6 @@
-# Isolated testing and CI (34.6.0)
+# Isolated testing and CI (34.7.0)
+
+Candidate 34.7.0: TUI profile validation preserves a diagnostic ValueError even when CLI stderr is empty. One regression. Minimum 483 tests.
 
 Candidate 34.6.0: Shared CLI/TUI HTTP URL validation rejects invalid ports, control characters and empty credentials; four regressions. Minimum 482 tests.
 

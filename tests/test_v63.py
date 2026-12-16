@@ -129,3 +129,10 @@ def test_export_uses_explicit_domain(tmp_path):
     path=u.export_query(tmp_path,{'Domain':'wrong.example','Provider':'test'},'example.net',d)
     with path.open(encoding='utf-8-sig',newline='') as f:
         assert next(csv.DictReader(f))['Domain']=='example.net'
+
+def test_profile_validation_silent_cli_exit():
+    import pytest
+    from types import SimpleNamespace
+    def parse(*args):raise SystemExit(2)
+    with pytest.raises(ValueError,match='без диагностики'):
+        u.validated({},SimpleNamespace(parse_args=parse))

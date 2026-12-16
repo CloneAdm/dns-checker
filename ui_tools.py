@@ -30,7 +30,8 @@ def validated(cfg, engine):
             with contextlib.redirect_stderr(errors):
                 return engine.parse_args(['--config', str(p), '--run'])[:2]
         except SystemExit as exc:
-            raise ValueError(errors.getvalue().strip().splitlines()[-1]) from exc
+            lines=errors.getvalue().strip().splitlines()
+            raise ValueError(lines[-1] if lines else 'Проверка конфигурации завершилась без диагностики') from exc
 
 
 def copy_text(text):
