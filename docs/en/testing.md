@@ -1,4 +1,6 @@
-# Isolated testing and CI (32.0.31)
+# Isolated testing and CI (32.0.32)
+
+In 32.0.32 network inventory checks cancellation between sources and preserves valid components on partial errors. The minimum is 605 tests.
 
 In 32.0.31 pinned HTTPS validates authority and IP before networking, uses a canonical IDNA host and checks cancellation between stages. The minimum is 598 tests.
 
