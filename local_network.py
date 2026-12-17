@@ -26,9 +26,10 @@ def inventory(system=None, runner=run_inventory, *, interface_reader=None, resol
     system=system or platform.system();routes=[];errors=[]
     def invoke(args):
         checkpoint()
-        p=runner(args,capture_output=True,text=True,encoding='utf-8',errors='replace',timeout=8,check=True)
+        p=runner(args,capture_output=True,text=True,encoding='utf-8',errors='strict',timeout=8,check=True)
         checkpoint()
-        return p.stdout
+        if not isinstance(p.stdout,str):raise ValueError('Invalid inventory command output')
+        return p.stdout.removeprefix('\uFEFF')
     if system=='Linux':
         commands=[(['ip','-j','-'+str(family),'route','show','default'],lambda raw,f=family:gateways_linux(raw,f)) for family in (4,6)]
     elif system=='Windows':

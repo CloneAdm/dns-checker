@@ -1,4 +1,6 @@
-# Isolated testing and CI (32.0.54)
+# Isolated testing and CI (32.0.55)
+
+In 32.0.55 local route inventory decodes UTF-8 strictly and accepts an initial BOM; corrupt or non-text output rejects the affected component. The minimum is 776 tests.
 
 In 32.0.54 saved network snapshots require a valid UTC timestamp and OK/PARTIAL status; existing destinations are rejected before inventory. The minimum is 770 tests.
 
