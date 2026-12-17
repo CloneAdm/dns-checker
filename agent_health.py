@@ -63,22 +63,17 @@ def send(cfg,client_factory=httpx.Client):
     try:
         with client_factory(timeout=cfg['NetworkTimeout'],trust_env=False,follow_redirects=False) as client:
             from strict_json import loads
+            from bounded_http import read_body
             deadline=time.monotonic()+min(90,max(1,cfg['NetworkTimeout']*3))
             with client.stream('POST',url+'/api/v1/heartbeat/'+quote(agent,safe=''),headers={'Authorization':'Bearer '+token,'Accept-Encoding':'identity'}) as response:
                 response.raise_for_status()
                 if response.status_code!=200:raise ValueError('Heartbeat требует HTTP 200')
-                if response.headers.get('content-encoding','identity').lower()!='identity':raise ValueError('Неожиданное сжатие heartbeat')
-                raw=bytearray()
-                for chunk in response.iter_bytes(chunk_size=4096):
-                    checkpoint()
-                    raw.extend(chunk)
-                    if len(raw)>16384 or time.monotonic()>=deadline:raise ValueError('Превышен бюджет heartbeat')
-                if time.monotonic()>=deadline:raise ValueError('Превышен бюджет heartbeat')
-                checkpoint()
-                result=loads(raw.decode('utf-8-sig'))
+                result=loads(read_body(response,deadline,16384).decode('utf-8-sig'))
         if not isinstance(result,dict) or result.get('Agent')!=agent or result.get('Status')!='stored':raise ValueError('Не подтверждён heartbeat')
         if 'Received' in result:
-            stamp=dt.datetime.fromisoformat(result['Received'])
+            value=result['Received']
+            if not isinstance(value,str):raise ValueError('Некорректное время heartbeat')
+            stamp=dt.datetime.fromisoformat(value[:-1]+'+00:00' if value.endswith('Z') else value)
             if stamp.tzinfo is None or stamp.utcoffset() is None:raise ValueError('Heartbeat без часового пояса')
     except Cancelled:raise
     except Exception as exc:return {'Status':'ERROR','Error':type(exc).__name__}
@@ -87,12 +82,16 @@ def send(cfg,client_factory=httpx.Client):
 
 def run(cfg,cycles=1,interval=60,stop=None,emit=lambda _:None):
     if type(cycles) is not int or not 0<=cycles<=10000 or type(interval) is not int or not 30<=interval<=86400:raise ValueError('Циклы 0–10000; интервал 30–86400 секунд')
-    from cancellation import current
+    from cancellation import current,scope,Cancelled
     if stop is None:stop=current.get()
     if stop is None:stop=threading.Event()
     count=errors=0;last=None
-    while not stop.is_set() and (not cycles or count<cycles):
-        last=send(cfg);count+=1;errors+=last['Status']!='OK';emit(last)
-        if cycles and count>=cycles:break
-        stop.wait(interval)
+    with scope(stop):
+        while not stop.is_set() and (not cycles or count<cycles):
+            try:result=send(cfg)
+            except Cancelled:break
+            last=result;count+=1;errors+=last['Status']!='OK';emit(last)
+            if cycles and count>=cycles:break
+            stop.wait(interval)
     return {'Completed':count,'Errors':errors,'Last':last}
+

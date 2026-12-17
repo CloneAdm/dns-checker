@@ -1,4 +1,6 @@
-# Isolated testing and CI (32.0.10)
+# Isolated testing and CI (32.0.11)
+
+In 32.0.11 heartbeat uses bounded HTTP responses and propagates loop cancellation into the request. The total minimum is 441 tests.
 
 In 32.0.10 RIPEstat is tested with HTTP mocks: strict JSON, response budgets, BGP prefix membership, ASN validation and cancellation. The total minimum is 437 tests.
 
