@@ -6,6 +6,36 @@ from pathlib import Path
 from junit_identity import case_identity, skipped_identities, unexpected_skips, display
 
 
+MAX_XML_NODES=100_000
+MAX_XML_CASES=20_000
+MAX_XML_DEPTH=32
+XML_CHUNK=16384
+
+
+def parse_xml(text):
+    """Bound the structural allocation while parsing, not after building the tree."""
+    parser=ET.XMLPullParser(events=('start','end'))
+    root=None
+    depth=nodes=cases=0
+    for offset in range(0,len(text),XML_CHUNK):
+        parser.feed(text[offset:offset+XML_CHUNK])
+        for event,node in parser.read_events():
+            if event=='end':
+                depth-=1
+                continue
+            if root is None:root=node
+            depth+=1
+            nodes+=1
+            if depth>MAX_XML_DEPTH:raise ValueError('Слишком глубокая структура JUnit')
+            if nodes>MAX_XML_NODES:raise ValueError('Слишком много элементов JUnit')
+            if node.tag=='testcase':
+                cases+=1
+                if cases>MAX_XML_CASES:raise ValueError('Слишком много тестов JUnit')
+    parser.close()
+    if root is None:raise ValueError('Нет тестов в JUnit')
+    return root
+
+
 def check(path,required,*,minimum=1,no_skips=False,minimum_passed=0,allowed_skips=None,details=False,required_cases=()):
     if type(minimum_passed) is not int or minimum_passed<0:raise ValueError('Минимум успешных тестов должен быть неотрицательным')
     if type(minimum) is not int or minimum<1:raise ValueError('Минимум тестов должен быть положительным')
@@ -13,15 +43,9 @@ def check(path,required,*,minimum=1,no_skips=False,minimum_passed=0,allowed_skip
     if len(raw)>16_000_000:raise ValueError('JUnit слишком большой')
     text=raw.decode('utf-8-sig')
     if '<!' in text:raise ValueError('DTD и объявления JUnit запрещены')
-    root=ET.fromstring(text);cases=list(root.iter('testcase'))
+    root=parse_xml(text);cases=list(root.iter('testcase'))
     if not cases or root.tag not in ('testsuites','testsuite'):raise ValueError('Нет тестов в JUnit')
     parents={child:parent for parent in root.iter() for child in parent}
-    # Bound nesting before any repeated traversal of suite descendants.
-    pending=[(root,1)]
-    while pending:
-        node,depth=pending.pop()
-        if depth>32:raise ValueError('Слишком глубокая структура JUnit')
-        pending.extend((child,depth+1) for child in node)
     # Reject unknown or namespaced suite children and nested markup in text-only fields.
     suite_children={'testsuites','testsuite','testcase','properties','system-out','system-err','skipped','failure','error'}
     for node in root.iter():

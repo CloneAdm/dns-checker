@@ -1,4 +1,6 @@
-# Isolated testing and CI (32.0.56)
+# Isolated testing and CI (32.0.57)
+
+In 32.0.57 JUnit XML parsing bounds depth (32), nodes (100000) and cases (20000) while feeding chunks; the existing 16 MB limit and release checks remain. The minimum is 790 tests.
 
 In 32.0.56 capture options and text codecs are validated before launch; reader construction failure terminates the child and closes both pipes. The minimum is 784 tests.
 
