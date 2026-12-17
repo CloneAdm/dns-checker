@@ -375,3 +375,34 @@ def test_ci_policy_exact_floor_succeeds_and_underflow_rejected(tmp_path):
     assert verify(path,'linux',require_critical=True)['passed']==MINIMUM_TESTS
     root.remove(root[-1]);ET.ElementTree(root).write(path,encoding='utf-8')
     with pytest.raises(ValueError,match='Недостаточно'):verify(path,'linux',require_critical=True)
+
+
+
+@pytest.mark.parametrize('kind',['missing','size','directory'])
+def test_release_gate_preflights_all_archives_before_junit(tmp_path,monkeypatch,kind):
+    import release_artifacts
+    path,data=fixture(tmp_path);schema4(path,data)
+    row=data['portable_artifacts']['Windows']
+    archive=tmp_path/(row['Name']+'.zip')
+    if kind=='missing':archive.unlink()
+    elif kind=='size':archive.write_bytes(archive.read_bytes()+b'x')
+    else:
+        archive.unlink()
+        archive.mkdir()
+    monkeypatch.setattr(release_artifacts,'junit_bytes',lambda *a:pytest.fail('invalid archive set reached decompression'))
+    with pytest.raises(ValueError,match='ZIP'):
+        gate.audit(path,COMMIT,write(path,data),VERSION)
+
+
+def test_release_archive_preflight_rejects_cross_group_id_before_io(tmp_path):
+    row={'Name':'absent','ArtifactID':1,'Bytes':1}
+    with pytest.raises(ValueError,match='ID'):
+        gate.preflight_archive_files(tmp_path,{'a':row},{'b':dict(row)})
+
+
+def test_release_archive_preflight_cancel_before_io(tmp_path):
+    import threading
+    from cancellation import scope,Cancelled
+    stop=threading.Event();stop.set()
+    with scope(stop),pytest.raises(Cancelled):
+        gate.preflight_archive_files(tmp_path,{}, {})

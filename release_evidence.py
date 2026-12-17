@@ -9,7 +9,7 @@ import xml.etree.ElementTree as ET
 
 from cancellation import checkpoint
 from release_build import ROOT,ensure_new,project_version,publish_file,temporary_output,version_tuple
-from release_gate import MATRIX,PORTABLE_NAMES,audit,digest,positive_id,check_manual_windows
+from release_gate import MATRIX,PORTABLE_NAMES,audit,digest,positive_id,check_manual_windows,preflight_archive_files
 from release_verify import read_bounded_file
 from strict_json import loads
 
@@ -60,6 +60,7 @@ def assemble(run_file,jobs_file,manual_file,target,repo,commit,version,*,artifac
         listing=read_json(artifacts_file)
         artifacts=artifact_plan(run,listing,repo,commit,version)
         if portable:portable_rows=portable_plan(run,listing,repo,commit,version)
+        preflight_archive_files(target.parent,artifacts,portable_rows or {})
     rows=[]
     for name,(os,python) in sorted(TEST_NAMES.items()):
         checkpoint()

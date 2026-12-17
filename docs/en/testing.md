@@ -1,4 +1,6 @@
-# Isolated testing and CI (44.8.1)
+# Isolated testing and CI (44.9.0)
+
+44.9.0: all evidence archives are preflighted before JUnit extraction; missing, redirected, wrong-size files and duplicate IDs are rejected. Minimum 1090 tests; CI and manual Windows verification pending.
 
 44.8.1: explicit hosted CI regression list synchronized with policy. The evidence builder validates manual Windows claims before opening reports; the auditor repeats validation. Minimum 1084 tests; CI and manual Windows verification pending.
 

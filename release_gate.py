@@ -17,7 +17,7 @@ from ci_skip_policy import verify as verify_policy
 def verify(path,platform):
     return verify_policy(path,platform,require_critical=True)
 from release_build import project_version,version_tuple
-from release_verify import read_bounded_file
+from release_verify import read_bounded_file,file_signature
 from strict_json import loads
 
 ROOT=Path(__file__).resolve().parent
@@ -106,6 +106,28 @@ def portable_pins(rows,attempt,artifact_ids):
     return rows
 
 
+def preflight_archive_files(directory,artifacts,portable_artifacts):
+    """Reject missing, redirected, or wrong-size archives before decompression."""
+    checkpoint()
+    directory=Path(directory)
+    seen=set()
+    for row in [*artifacts.values(),*portable_artifacts.values()]:
+        checkpoint()
+        ident=row['ArtifactID']
+        if ident in seen:raise ValueError('Повторный ID артефакта')
+        seen.add(ident)
+    for row in [*artifacts.values(),*portable_artifacts.values()]:
+        checkpoint()
+        path=directory/(row['Name']+'.zip')
+        try:
+            size=file_signature(path.lstat())[2]
+        except (OSError,ValueError) as exc:
+            raise ValueError('Недоступный или небезопасный ZIP: '+row['Name']) from exc
+        if size!=row['Bytes']:
+            raise ValueError('Размер ZIP не совпадает: '+row['Name'])
+    checkpoint()
+
+
 def audit(manifest,expected_commit,expected_hash,expected_version,*,now=None,expected_repo=None,require_artifacts=False,require_portable=False):
     checkpoint()
     expected_commit=digest(expected_commit,40);expected_hash=digest(expected_hash)
@@ -160,6 +182,7 @@ def audit(manifest,expected_commit,expected_hash,expected_version,*,now=None,exp
         name=f'junit-{pair[0]}-{pair[1]}.xml'
         planned.append((pair,ident,name,digest(row['report_sha256'])))
     checked=check_manual_windows(data['manual_windows'],expected_commit,expected_version,now=now)
+    preflight_archive_files(manifest.parent,artifacts,portable_artifacts)
     results=[];total_bytes=0;inventories={}
     # Validate all metadata before opening any report. Verify the same immutable
     # bytes whose hash was checked, rather than reopening the source path.

@@ -134,3 +134,17 @@ def test_evidence_manual_preflight_before_report_access(tmp_path,monkeypatch,mut
     with pytest.raises(ValueError):
         evidence.assemble(*paths,target,REPO,COMMIT,VERSION)
     assert not target.exists()
+
+
+
+def test_evidence_archive_preflight_before_decompression(tmp_path,monkeypatch):
+    import release_artifacts
+    run,jobs,manual=inputs(tmp_path)
+    listing=tmp_path/'artifacts.json';listing.write_text('{}',encoding='utf-8')
+    pin={'Name':'absent','ArtifactID':1,'Bytes':1,'SHA256':'a'*64}
+    monkeypatch.setattr(release_artifacts,'artifact_plan',lambda *a:{'a':pin})
+    monkeypatch.setattr(release_artifacts,'junit_bytes',lambda *a:pytest.fail('missing archive reached decompression'))
+    target=tmp_path/'manifest.json'
+    with pytest.raises(ValueError,match='ZIP'):
+        evidence.assemble(*saved(tmp_path,run,jobs,manual),target,REPO,COMMIT,VERSION,artifacts_file=listing)
+    assert not target.exists()
