@@ -28,6 +28,7 @@ check-dns.sh
 check_dns.py
 ci_openssl.py
 ci_require_tests.py
+junit_identity.py
 ci_skip_policy.py
 cli_stdio.py
 collector_http.py
@@ -233,6 +234,7 @@ tests/test_v3221.py
 tests/test_v3222.py
 tests/test_v3223.py
 tests/test_v3224.py
+tests/test_v3225.py
 tests/test_v321.py
 tests/test_v4.py
 tests/test_v6.py

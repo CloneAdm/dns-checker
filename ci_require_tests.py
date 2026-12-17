@@ -2,6 +2,7 @@
 import argparse
 import xml.etree.ElementTree as ET
 from pathlib import Path
+from junit_identity import case_identity, skipped_identities, unexpected_skips, display
 
 
 def check(path,required,*,minimum=1,no_skips=False,minimum_passed=0,allowed_skips=None,details=False):
@@ -22,7 +23,7 @@ def check(path,required,*,minimum=1,no_skips=False,minimum_passed=0,allowed_skip
         pending.extend((child,depth+1) for child in node)
     identities=set()
     for case in cases:
-        identity=(case.get('classname','').removeprefix('tests.'),case.get('name'))
+        identity=case_identity(case)
         if not identity[1] or identity in identities:raise ValueError('Неоднозначный идентификатор теста JUnit')
         identities.add(identity)
         if any(child.tag not in ('properties','system-out','system-err','skipped','failure','error') for child in case):raise ValueError('Неизвестный элемент результата JUnit')
@@ -48,12 +49,12 @@ def check(path,required,*,minimum=1,no_skips=False,minimum_passed=0,allowed_skip
     for name in required:
         found=[c for c in cases if c.get('name')==name]
         if len(found)!=1 or any(found[0].find(tag) is not None for tag in ('skipped','failure','error')):raise ValueError('Обязательный тест не прошёл: '+name)
-    skipped={c.get('classname','').removeprefix('tests.')+'.'+c.get('name','') for c in cases if c.find('skipped') is not None}
+    skipped=skipped_identities(cases)
     if allowed_skips is not None:
-        unexpected=skipped-set(allowed_skips)
-        if unexpected:raise ValueError('Unexpected skipped tests: '+', '.join(sorted(unexpected)))
+        unexpected=unexpected_skips(skipped,allowed_skips)
+        if unexpected:raise ValueError('Unexpected skipped tests: '+', '.join(sorted(map(display,unexpected))))
     if sum(c.find('skipped') is None for c in cases)<minimum_passed:raise ValueError('Недостаточно успешных тестов в JUnit')
-    if details:return {'total':len(cases),'passed':sum(c.find('skipped') is None for c in cases),'allowed_skips':sorted(skipped)}
+    if details:return {'total':len(cases),'passed':sum(c.find('skipped') is None for c in cases),'allowed_skips':sorted(map(display,skipped))}
     return len(cases)
 
 

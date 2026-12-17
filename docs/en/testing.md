@@ -1,4 +1,6 @@
-# Isolated testing and CI (32.0.24)
+# Isolated testing and CI (32.0.25)
+
+In 32.0.25 JUnit skip authorization compares exact class/case pairs. The minimum is 536 tests.
 
 In 32.0.24 Webhook and Telegram recheck delivery eligibility inside the SQLite lease transaction. The minimum is 527 tests.
 
