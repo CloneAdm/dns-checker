@@ -41,6 +41,7 @@ def status(store):
 
 
 def deliver(store, cfg, force=False, client_factory=httpx.Client):
+    if type(force) is not bool:raise ValueError('force: требуется bool')
     url, secret, target = destination()
     now = time.time()
     results = []

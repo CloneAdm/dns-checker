@@ -209,7 +209,9 @@ class Store:
         Сбой после принятия сервером безопасен: повтор того же UUID идемпотентен.
         В параллельных процессах lease предотвращает обычное дублирование попыток.
         """
-        from cancellation import current,scope,checkpoint
+        from cancellation import current,scope,checkpoint,Cancelled
+        from queue_guard import valid_metadata,MAX_ATTEMPTS,retry_delay
+        if type(force) is not bool:raise ValueError('force: требуется bool')
         if stop is None:stop=current.get()
         if stop is not None and stop.is_set():return {'Attempts':[],'Pending':self.pending()['Pending']}
         url=collector_address(cfg.get('CollectorURL',''))
@@ -222,17 +224,29 @@ class Store:
             with self.connect() as c:
                 c.execute('BEGIN IMMEDIATE')
                 row=c.execute('SELECT o.*,r.profile,r.domain,r.queries,r.successful,r.ips,CASE WHEN length(CAST(r.payload AS BLOB))<=? THEN r.payload ELSE NULL END AS payload FROM outbox o JOIN runs r USING(id) WHERE o.id=? AND o.collector=? AND r.agent=?',(MAX_REPORT,id,url,cfg['AgentName'])).fetchone()
-                if not row or row['next_try']>time.time()+(3600 if force else 0):continue
+                if not row:continue
+                if not valid_metadata(row) or row['attempts']>=MAX_ATTEMPTS:
+                    results.append({'ID':id,'Status':'INVALID'});continue
+                if row['next_try']>time.time()+(3600 if force else 0):continue
                 # Активная аренда предотвращает повтор другим процессом до её истечения.
                 if row['last_error']=='IN_FLIGHT' and row['next_try']>time.time():continue
                 c.execute('UPDATE outbox SET attempts=attempts+1,next_try=?,last_error=? WHERE id=?',(time.time()+120,'IN_FLIGHT',id))
+            sent=False
             try:
                 with scope(stop):
                     payload=decode_indexed_report(tuple(row[k] for k in ('payload','domain','queries','successful','ips')))
                     checkpoint()
+                    sent=True
                     agent_send({**cfg,'CollectorURL':url,'NetworkProfile':row['profile']},payload,id,require_ack=True)
+            except Cancelled:
+                with self.connect() as c:
+                    if not sent:
+                        changed=c.execute("UPDATE outbox SET attempts=?,next_try=?,last_error=? WHERE id=? AND attempts=? AND last_error='IN_FLIGHT'",(row['attempts'],row['next_try'],row['last_error'],id,row['attempts']+1)).rowcount
+                    else:
+                        changed=c.execute("UPDATE outbox SET next_try=?,last_error='Cancelled' WHERE id=? AND attempts=? AND last_error='IN_FLIGHT'",(time.time()+retry_delay(row['attempts']),id,row['attempts']+1)).rowcount
+                results.append({'ID':id,'Status':'PENDING' if changed else 'SUPERSEDED'});break
             except Exception as exc:
-                delay=min(3600, 5*2**min(row['attempts'],10)); error=type(exc).__name__
+                delay=retry_delay(row['attempts']); error=type(exc).__name__
                 with self.connect() as c:
                     changed=c.execute('UPDATE outbox SET next_try=?,last_error=? WHERE id=? AND attempts=? AND last_error=?',(time.time()+delay,error,id,row['attempts']+1,'IN_FLIGHT')).rowcount
                 results.append({'ID':id,'Status':'PENDING' if changed else 'SUPERSEDED','Error':error})

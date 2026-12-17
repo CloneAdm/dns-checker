@@ -56,6 +56,7 @@ def read_response(response,deadline):
 
 
 def deliver(store,cfg,force=False,client_factory=httpx.Client):
+    if type(force) is not bool:raise ValueError('force: требуется bool')
     token,chat,target=destination(); attempts=[]
     with store.connect() as c:
         ids=[r[0] for r in c.execute("SELECT t.id FROM telegram_outbox t JOIN runs r ON t.id=r.id WHERE t.target=? AND r.agent=? AND t.state='PENDING' AND t.next_try<=? ORDER BY t.created,t.id LIMIT ?",(target,cfg['AgentName'],time.time()+(3600 if force else 0),10 if force else 3))]

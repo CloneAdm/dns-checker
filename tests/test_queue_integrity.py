@@ -97,3 +97,47 @@ def test_telegram_non_200_ack_not_delivered(tmp_path,monkeypatch):
     def client(**kw):
         return httpx.Client(transport=httpx.MockTransport(lambda req:httpx.Response(201,json={'ok':True})),**kw)
     assert mod.deliver(db,cfg,client_factory=client)['Pending']==1
+
+
+@pytest.mark.parametrize('telegram',[False,True])
+def test_notification_attempt_ceiling_no_claim(tmp_path,monkeypatch,telegram):
+    db,mod,table,ident,cfg=queued(tmp_path,monkeypatch,telegram)
+    with db.connect() as c:c.execute(f'UPDATE {table} SET attempts=? WHERE id=?',(2**31-1,ident))
+    result=mod.deliver(db,cfg,client_factory=lambda **kw:pytest.fail('exhausted attempt budget'))
+    assert result['Attempts']==[{'ID':ident,'Status':'INVALID'}]
+    assert mod.status(db)['Entries'][0]['attempts']==2**31-1
+
+
+@pytest.mark.parametrize('attempts',[-1,'invalid',2**31-1])
+def test_collector_attempt_metadata_guard(tmp_path,monkeypatch,attempts):
+    import observability
+    monkeypatch.setenv('DNS_CHECKER_AGENT_TOKEN','token')
+    db=Store(tmp_path/'db');url='https://collector.example'
+    ident=db.put(report(),collector=url)
+    with db.connect() as c:c.execute('UPDATE outbox SET attempts=? WHERE id=?',(attempts,ident))
+    monkeypatch.setattr(observability,'agent_send',lambda *a,**kw:pytest.fail('invalid queue sent'))
+    result=db.deliver({'CollectorURL':url,'AgentName':'local'})
+    assert result['Attempts']==[{'ID':ident,'Status':'INVALID'}] and result['Pending']==1
+
+
+def test_collector_unsent_cancel_restores_schedule(tmp_path,monkeypatch):
+    import threading,observability
+    from cancellation import scope
+    monkeypatch.setenv('DNS_CHECKER_AGENT_TOKEN','token')
+    db=Store(tmp_path/'db');url='https://collector.example'
+    ident=db.put(report(),collector=url);stop=threading.Event()
+    original=observability.decode_indexed_report
+    def decode(*args):
+        value=original(*args);stop.set();return value
+    monkeypatch.setattr(observability,'decode_indexed_report',decode)
+    monkeypatch.setattr(observability,'agent_send',lambda *a,**kw:pytest.fail('cancelled payload sent'))
+    with scope(stop):result=db.deliver({'CollectorURL':url,'AgentName':'local'})
+    assert result['Attempts']==[{'ID':ident,'Status':'PENDING'}]
+    assert db.pending()['Entries'][0]['attempts']==0
+
+
+@pytest.mark.parametrize('channel',['collector','webhook','telegram'])
+def test_queue_force_requires_explicit_bool(channel):
+    import notification_queue,telegram_queue
+    call=Store.deliver if channel=='collector' else (notification_queue.deliver if channel=='webhook' else telegram_queue.deliver)
+    with pytest.raises(ValueError,match='bool'):call(None,{},force='false')

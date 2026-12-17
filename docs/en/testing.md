@@ -1,4 +1,6 @@
-# Isolated testing and CI (45.11.0)
+# Isolated testing and CI (45.12.0)
+
+45.12.0: queue metadata, attempt ceilings and unsent lease restoration; minimum 1201 tests.
 
 45.11.0: minimum 1192 tests. Shared DNS deadline, cancellation before system discovery, PMTU regression setup fix; CI and manual Windows verification remain mandatory.
 
