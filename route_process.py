@@ -1,5 +1,6 @@
 """Bound route subprocess output while it is being produced."""
 import locale
+import math
 import subprocess
 import threading
 import time
@@ -11,9 +12,11 @@ def run(args, *, capture_output, text, errors, timeout, env):
     """Capture at most ROUTE_OUTPUT_LIMIT bytes per stream; kill on overflow or cancellation."""
     if not capture_output or not text:
         raise ValueError('Route process requires text capture')
+    if type(timeout) not in (int, float) or not 0 < timeout <= 180 or not math.isfinite(timeout):
+        raise ValueError('Invalid route process timeout')
     checkpoint()
     deadline = time.monotonic() + timeout
-    process = subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env)
+    process = subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env)
     overflow = threading.Event()
     failed = threading.Event()
     buffers = [bytearray(), bytearray()]
@@ -63,6 +66,8 @@ def run(args, *, capture_output, text, errors, timeout, env):
                 stream.close()
     checkpoint()
     limited = overflow.is_set()
+    if any(thread.is_alive() for thread in started):
+        raise OSError('Route output readers did not terminate')
     if failed.is_set() and not limited:
         raise OSError('Route output read failed')
     encoding = locale.getpreferredencoding(False)

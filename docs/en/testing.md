@@ -1,4 +1,6 @@
-# Isolated testing and CI (32.0.38)
+# Isolated testing and CI (32.0.39)
+
+In 32.0.39 route processes receive EOF on stdin, reject invalid timeouts before launch and report an error if capture readers fail to terminate. Descendant process termination is not guaranteed. The minimum is 658 tests.
 
 In 32.0.38 route parsers distinguish invalid diagnostic lines and malformed MTR hosts from observed unanswered hops. Successful processes without observations are PARTIAL. The minimum is 649 tests.
 
