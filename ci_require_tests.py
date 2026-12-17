@@ -14,9 +14,15 @@ def check(path,required,*,minimum=1,no_skips=False,minimum_passed=0,allowed_skip
     root=ET.fromstring(text);cases=list(root.iter('testcase'))
     if not cases or root.tag not in ('testsuites','testsuite'):raise ValueError('Нет тестов в JUnit')
     parents={child:parent for parent in root.iter() for child in parent}
+    # Bound nesting before any repeated traversal of suite descendants.
+    pending=[(root,1)]
+    while pending:
+        node,depth=pending.pop()
+        if depth>32:raise ValueError('Слишком глубокая структура JUnit')
+        pending.extend((child,depth+1) for child in node)
     identities=set()
     for case in cases:
-        identity=(case.get('classname',''),case.get('name'))
+        identity=(case.get('classname','').removeprefix('tests.'),case.get('name'))
         if not identity[1] or identity in identities:raise ValueError('Неоднозначный идентификатор теста JUnit')
         identities.add(identity)
         if any(child.tag not in ('properties','system-out','system-err','skipped','failure','error') for child in case):raise ValueError('Неизвестный элемент результата JUnit')

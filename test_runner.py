@@ -1,15 +1,16 @@
 """Isolated test launcher. No administrator privileges, no production data mounts."""
 import argparse
 import os
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 import shutil
 import subprocess
 import sys
 import tempfile
 import uuid
+from snapshot_policy import safe_local, source_plan
 
 ROOT=Path(__file__).resolve().parent
-IMAGE='dns-checker-test:32.0.5'
+IMAGE='dns-checker-test:32.0.6'
 
 
 def run(args, *, cwd=None, env=None):
@@ -22,27 +23,10 @@ def checked(args, **kwargs):
     if code: raise RuntimeError(f'Command failed ({code}): {args[0]}')
 
 
-def safe_local(root, relative):
-    path=root
-    for part in PurePosixPath(relative).parts:
-        path=path/part
-        if path.is_symlink() or getattr(path,'is_junction',lambda:False)():
-            raise ValueError(f'Symlink/junction refused: {path}')
-    if not path.resolve().is_relative_to(root.resolve()):raise ValueError('Path escaped root')
-    return path
-
-
 def snapshot(root, target):
-    """Only shipped source files + lock; never copy live settings or database."""
+    """Validate all shipped source paths + lock before copying any files."""
     files=(root/'test-source-files.txt').read_text(encoding='utf-8').splitlines()
-    if len(files)!=len(set(files)) or not files:raise ValueError('Invalid source manifest')
-    for name in files+['uv.lock']:
-        p=PurePosixPath(name)
-        if p.is_absolute() or '..' in p.parts or '\\' in name or ':' in name:raise ValueError('Unsafe source path')
-        if any(part.casefold() in {'.git','.venv','.venv-test','.tools','.test-results','data','reports','config.local.json','.env'} or part.casefold().startswith('.env.') for part in p.parts):raise ValueError('Private path in source manifest')
-        if p.suffix.lower() in {'.key','.pem','.sqlite','.sqlite3','.db','.pfx','.p12'}:raise ValueError('Private file in source manifest')
-        src=safe_local(root,name)
-        if not src.is_file():raise ValueError(f'Missing source file: {name}')
+    for name,src in source_plan(root,files):
         dst=target/name;dst.parent.mkdir(parents=True,exist_ok=True);shutil.copy2(src,dst)
 
 

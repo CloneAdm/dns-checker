@@ -1,4 +1,6 @@
-# Isolated testing and CI (32.0.5)
+# Isolated testing and CI (32.0.6)
+
+In 32.0.6 the entire snapshot manifest is validated before copying: Unicode/case aliases, ambiguous paths, Windows reparse points, database sidecars and caches are rejected. JUnit bounds XML nesting, requires unique normalized identities and enforces a passed-test floor. The total minimum is 419 tests.
 
 Windows CI requires OpenSSL 3 before pytest; if necessary it selects a stable 3.x package rather than OpenSSL 4. Reports are read explicitly as UTF-8. The DDR HTTP/2 test waits for the client to close after responding. The new minimum is 414 tests.
 

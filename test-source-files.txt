@@ -163,6 +163,7 @@ secure_lab.py
 service_cli.py
 services/dns-checker.service
 services/register-monitor.ps1
+snapshot_policy.py
 strict_json.py
 suite.py
 support_pack.py
@@ -203,6 +204,7 @@ tests/test_v30.py
 tests/test_v31.py
 tests/test_v32.py
 tests/test_v3202.py
+tests/test_v3206.py
 tests/test_v321.py
 tests/test_v4.py
 tests/test_v6.py
