@@ -1,4 +1,6 @@
-# Isolated testing and CI (32.0.40)
+# Isolated testing and CI (32.0.41)
+
+In 32.0.41 snapshot comparisons normalize gateway zone spelling while preserving interface identity, reject malformed envelopes and honor cancellation. The minimum is 676 tests.
 
 In 32.0.40 the saved-route page tolerates malformed network sections, bounds labels and explicitly displays absent hop observations. The minimum is 666 tests.
 

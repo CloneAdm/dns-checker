@@ -54,6 +54,7 @@ def validate_network(data):
 
 
 def canonical_route(row):
+    if not isinstance(row,dict):raise ValueError('Некорректный маршрут')
     family=row.get('Family');gateway=row.get('Gateway');interface=row.get('Interface');metric=row.get('Metric')
     if type(family) is not int or family not in (4,6) or not isinstance(interface,str) or not interface.strip() or not interface.isprintable() or len(interface)>256:
         raise ValueError('Некорректный маршрут')
@@ -61,6 +62,8 @@ def canonical_route(row):
         if not isinstance(gateway,str):raise ValueError('Некорректный шлюз')
         address=ipaddress.ip_address(gateway)
         if address.version!=family:raise ValueError('Некорректный шлюз')
+        # The interface is already part of the route identity; zone spelling is not.
+        address=ipaddress.ip_address(str(address).split('%',1)[0])
         gateway=None if address.is_unspecified else str(address)
     if metric is not None and (type(metric) is not int or not 0<=metric<=4294967295):
         raise ValueError('Некорректная метрика маршрута')
@@ -74,8 +77,11 @@ def canonical_route(row):
 
 
 def compare(left,right):
-    a,b=left['Network'],right['Network']
-    validate_network(a);validate_network(b)
+    from cancellation import checkpoint
+    checkpoint()
+    if not isinstance(left,dict) or not isinstance(right,dict):raise ValueError('Некорректный снимок сети')
+    a,b=left.get('Network'),right.get('Network')
+    validate_network(a);checkpoint();validate_network(b);checkpoint()
     import ipaddress
     def norm(value):return str(ipaddress.ip_address(value))
     def indexed(data):
@@ -85,4 +91,5 @@ def compare(left,right):
     x,y=indexed(a),indexed(b);ra,rb=routes(a),routes(b)
     changes=[{'Name':k,'Before':x.get(k),'After':y.get(k)} for k in sorted(x.keys()|y.keys()) if x.get(k)!=y.get(k)]
     dns_a,dns_b=([norm(x) for x in d['SystemDNS']] for d in (a,b))
+    checkpoint()
     return {'Interfaces':changes,'DNSAdded':sorted(set(dns_b)-set(dns_a)),'DNSRemoved':sorted(set(dns_a)-set(dns_b)),'DNSOrderChanged':dns_a!=dns_b,'RoutesAdded':[json.loads(v) for v in sorted(rb-ra)],'RoutesRemoved':[json.loads(v) for v in sorted(ra-rb)],'Partial':a.get('Status')!='OK' or b.get('Status')!='OK','Note':'Различия локальной конфигурации, не доказательство маршрута трафика или утечки DNS.'}
