@@ -7,6 +7,7 @@ import stat
 import unicodedata
 import zipfile
 from pathlib import Path,PurePosixPath
+from zip_layout import entry_limits, payload_end
 
 
 def check_extra(extra):
@@ -21,7 +22,7 @@ def check_extra(extra):
         offset+=size
 
 
-def check_headers(raw,item):
+def check_headers(raw,item,limit=None):
     import struct
     check_extra(item.extra)
     offset=item.header_offset
@@ -38,6 +39,7 @@ def check_headers(raw,item):
     local_name=raw[offset+30:offset+30+n].decode('utf-8' if flags&0x800 else 'cp437')
     if local_name!=item.orig_filename:raise ValueError('Несогласованное имя ZIP')
     check_extra(raw[offset+30+n:end])
+    payload_end(raw,item,end,len(raw) if limit is None else limit)
 
 
 def verify(path,expected=None):
@@ -50,9 +52,10 @@ def verify(path,expected=None):
     with zipfile.ZipFile(io.BytesIO(raw)) as z:
         infos=z.infolist()
         if not 1<=len(infos)<=2000:raise ValueError('Некорректное число файлов')
+        limits=entry_limits(infos,z.start_dir,len(raw))
         for item in infos:
             if item.compress_type not in (zipfile.ZIP_STORED,zipfile.ZIP_DEFLATED):raise ValueError('Неподдерживаемое сжатие ZIP')
-            check_headers(raw,item)
+            check_headers(raw,item,limits[item.header_offset])
             name=item.filename;parts=PurePosixPath(name).parts
             if item.orig_filename!=name or item.flag_bits & 1:raise ValueError("Недопустимое имя или шифрование ZIP")
             if not parts or parts[0]!='dns-checker' or any(x in ('..','.') for x in name.split('/')) or '\\' in name or ':' in name or name.startswith('/') or not name.isprintable():raise ValueError('Небезопасный путь ZIP')

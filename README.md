@@ -1,4 +1,4 @@
-# DNS Checker 32.0.6
+# DNS Checker 32.0.7
 
 [Изолированное тестирование и CI](docs/ru/testing.md)
 

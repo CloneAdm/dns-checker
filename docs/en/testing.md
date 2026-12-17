@@ -1,4 +1,6 @@
-# Isolated testing and CI (32.0.6)
+# Isolated testing and CI (32.0.7)
+
+In 32.0.7 public ZIP verification also validates physical entry bounds and data descriptors without extraction. The total minimum is 423 tests.
 
 In 32.0.6 the entire snapshot manifest is validated before copying: Unicode/case aliases, ambiguous paths, Windows reparse points, database sidecars and caches are rejected. JUnit bounds XML nesting, requires unique normalized identities and enforces a passed-test floor. The total minimum is 419 tests.
 
