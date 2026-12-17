@@ -286,3 +286,49 @@ def test_groups_confirmed_divergence_retains_partial_coverage_reason():
     result=ag.analyze(rows)
     assert result['ComparisonStatus']=='DIFFERENT'
     assert {'UNKNOWN_ANSWERS','AMBIGUOUS_RESOLVERS'}<=set(result['ComparisonReasons'])
+
+
+
+@pytest.mark.parametrize('actual',['Auto','SYSTEM','Bogus',False,0,{}])
+def test_transport_unknown_actual_is_inconclusive(actual):
+    a=dict(q(1,{'192.0.2.1':30},transport='UDP'),ActualTransport=actual)
+    b=dict(a,Transport='DoH',ActualTransport='DoH',Records={'192.0.2.2':30})
+    result=d.compare_transports([a,b])[0]
+    assert result['Status']=='INCONCLUSIVE' and result['Reason']=='UNKNOWN_ACTUAL_TRANSPORT'
+
+
+def test_transport_mixed_observed_legacy_is_inconclusive():
+    a=dict(q(1,{'192.0.2.1':30},transport='UDP'),ActualTransport='UDP')
+    b=dict(q(1,{'192.0.2.2':30},transport='DoH'))
+    result=d.compare_transports([a,b])[0]
+    assert result['Status']=='INCONCLUSIVE' and result['Reason']=='MIXED_TRANSPORT_EVIDENCE'
+
+
+def test_transport_legacy_auto_is_inconclusive():
+    a=q(1,{'192.0.2.1':30},transport='Auto');b=dict(a,Transport='DoH')
+    result=d.compare_transports([a,b])[0]
+    assert result['Status']=='INCONCLUSIVE' and result['Reason']=='UNKNOWN_ACTUAL_TRANSPORT'
+
+
+def test_transport_observed_distinct_protocols_are_comparable():
+    a=dict(q(1,{'192.0.2.1':30},transport='Auto'),ActualTransport='TCP')
+    b=dict(a,Transport='DoH',ActualTransport='DoH',Records={'192.0.2.2':30})
+    result=d.compare_transports([a,b])[0]
+    assert result['Status']=='DIFFERENT' and result['LegacyContext'] is False
+
+
+def test_transport_system_resolver_is_inconclusive():
+    a=dict(q(1,{'192.0.2.1':30},transport='UDP'),DNS='SYSTEM',ActualTransport='UDP')
+    b=dict(a,Transport='DoH',ActualTransport='DoH')
+    result=d.compare_transports([a,b])[0]
+    assert result['Status']=='INCONCLUSIVE' and result['Reason']=='UNKNOWN_RESOLVER'
+
+
+def test_transport_comparison_cancel_before_iteration():
+    import cancellation
+    stop=threading.Event();stop.set()
+    def rows():
+        pytest.fail('cancelled comparison accessed input')
+        yield None
+    with cancellation.scope(stop),pytest.raises(cancellation.Cancelled):
+        d.compare_transports(rows())

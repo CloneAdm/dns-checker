@@ -29,7 +29,7 @@ import suite
 import network_tools
 
 ROOT = Path(sys.executable if getattr(sys, "frozen", False) else __file__).resolve().parent
-VERSION = '45.0.1'
+VERSION = '45.1.0'
 GROUPS = ('All', 'RU', 'Global', 'ISP', 'System', 'Custom')
 TRANSPORTS = ('Auto', 'UDP', 'TCP', 'DoH', 'DoT', 'All')
 TYPES = ('A', 'AAAA', 'Both')
@@ -329,9 +329,16 @@ def key(q): return (q['DNS'],q['Type'],q.get('Transport','Auto'),q.get('Resolver
 def signature(q): return (q['Status'],tuple(sorted(q.get('Records',{}))))
 
 def compare_transports(queries):
-    from answer_groups import canonical_signature,resolver_identity,text_transport,DETERMINATE
+    from answer_groups import canonical_signature,resolver_identity,text_transport,DETERMINATE,WIRE_TRANSPORTS
+    cancellation.checkpoint()
+    def observed(row):
+        value=row.get('ActualTransport')
+        if value is None or value=='':return None
+        if not isinstance(value,str) or value not in WIRE_TRANSPORTS:raise ValueError('Unknown actual transport')
+        return value
     grouped=collections.defaultdict(lambda:collections.defaultdict(list))
     for q in queries:
+        cancellation.checkpoint()
         try:
             address,port=resolver_identity(q);transport=text_transport(q.get('Transport'))
             kind=q['Type']
@@ -341,6 +348,7 @@ def compare_transports(queries):
     result=[]
     for (address,kind,port),g in sorted(grouped.items()):
         for left,right in [('UDP','DoH'),('UDP','DoT'),('TCP','DoH'),('TCP','DoT'),('Auto','DoH'),('Auto','DoT'),('DoH','DoT')]:
+            cancellation.checkpoint()
             if left not in g or right not in g:continue
             a,b=g[left],g[right];state='INCONCLUSIVE';reason='';sa=sb=None
             actual_left=actual_right=None
@@ -349,14 +357,20 @@ def compare_transports(queries):
                 a,b=a[0],b[0]
                 try:
                     sa=canonical_signature(a);sb=canonical_signature(b)
-                    actual_left=text_transport(a['ActualTransport']) if a.get('ActualTransport') else None
-                    actual_right=text_transport(b['ActualTransport']) if b.get('ActualTransport') else None
                     if sa[0] not in DETERMINATE or sb[0] not in DETERMINATE:reason='UNKNOWN_ANSWER'
-                    elif actual_left and actual_right and actual_left==actual_right:reason='SAME_ACTUAL_TRANSPORT'
-                    else:state='SAME' if sa==sb else 'DIFFERENT'
+                    else:
+                        try:actual_left,actual_right=observed(a),observed(b)
+                        except ValueError:reason='UNKNOWN_ACTUAL_TRANSPORT'
+                        else:
+                            if actual_left and actual_right and actual_left==actual_right:reason='SAME_ACTUAL_TRANSPORT'
+                            elif address=='SYSTEM' or address.startswith('provider:'):reason='UNKNOWN_RESOLVER'
+                            elif (actual_left is None)!=(actual_right is None):reason='MIXED_TRANSPORT_EVIDENCE'
+                            elif actual_left is None and (left not in WIRE_TRANSPORTS or right not in WIRE_TRANSPORTS):reason='UNKNOWN_ACTUAL_TRANSPORT'
+                            else:state='SAME' if sa==sb else 'DIFFERENT'
                 except (ValueError,TypeError,KeyError):reason='INVALID_ANSWER'
             result.append(dict(DNS=address,Type=kind,Port=port,Pair=left+'/'+right,Status=state,Left=str(sa),Right=str(sb),
                                ActualLeft=actual_left,ActualRight=actual_right,LegacyContext=not(actual_left and actual_right),Reason=reason))
+    cancellation.checkpoint()
     return result
 
 

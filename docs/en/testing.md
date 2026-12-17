@@ -1,4 +1,6 @@
-# Isolated testing and CI (45.0.1)
+# Isolated testing and CI (45.1.0)
+
+45.1.0: transport comparison distinguishes observed from legacy protocols, returning INCONCLUSIVE for unknown context; cancellation is checked before iteration. Minimum 1110 tests; CI and manual Windows verification pending.
 
 45.0.1: fixed Windows file-change test simulation; four portable signature fields are tested instead of optional ctime. Minimum 1099 tests; CI and manual Windows verification pending.
 
