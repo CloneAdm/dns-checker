@@ -267,3 +267,49 @@ def test_http_cancel_before_network(monkeypatch):
     stop=threading.Event();stop.set()
     monkeypatch.setattr(n,'client',lambda *a:pytest.fail('network after cancellation'))
     with scope(stop),pytest.raises(Cancelled):n.web_check(config(),'https://example.com')
+
+
+
+@pytest.mark.parametrize('mode',['question','truncated','wrong_class','conflict','unrelated_soa'])
+def test_trace_rejects_unusable_authoritative_answer(mode):
+    def exchange(q,addr):
+        r=dns.message.make_response(q);r.flags|=dns.flags.AA
+        if mode=='question':
+            r.set_rcode(dns.rcode.SERVFAIL);r.question.clear()
+        elif mode=='truncated':
+            r.flags|=dns.flags.TC;r.answer.append(dns.rrset.from_text('example.com.',60,'IN','A','192.0.2.1'))
+        elif mode=='wrong_class':
+            r.answer.append(dns.rrset.from_text('example.com.',60,'CH','TXT','"not IN"'))
+        elif mode=='conflict':
+            r.answer.extend([dns.rrset.from_text('example.com.',60,'IN','A','192.0.2.1'),dns.rrset.from_text('example.com.',60,'IN','CNAME','other.example.com.')])
+        else:
+            r.authority.append(dns.rrset.from_text('unrelated.net.',60,'IN','SOA','ns.unrelated.net. host.unrelated.net. 1 2 3 4 5'))
+        return r
+    result=trace.trace('example.com',kind='TXT' if mode=='wrong_class' else 'A',exchange=exchange,max_queries=1)
+    assert result['Status']=='BUDGET_EXCEEDED' and not result['Records']
+
+
+def test_trace_cancel_after_exchange():
+    from cancellation import scope,Cancelled
+    stop=threading.Event()
+    def exchange(q,addr):
+        stop.set();return dns.message.make_response(q)
+    with scope(stop),pytest.raises(Cancelled):
+        trace.trace('example.com',exchange=exchange)
+
+
+def test_trace_late_response_not_accepted(monkeypatch):
+    clock=[0.0]
+    monkeypatch.setattr(trace.time,'monotonic',lambda:clock[0])
+    def exchange(q,addr):
+        clock[0]=2.0
+        r=dns.message.make_response(q);r.flags|=dns.flags.AA
+        r.answer.append(dns.rrset.from_text('example.com.',60,'IN','A','192.0.2.1'))
+        return r
+    assert trace.trace('example.com',budget=1,exchange=exchange)['Status']=='BUDGET_EXCEEDED'
+
+
+@pytest.mark.parametrize('kwargs',[{'timeout':True},{'budget':float('nan')},{'max_queries':0}])
+def test_trace_invalid_budget_before_exchange(kwargs):
+    with pytest.raises(ValueError):
+        trace.trace('example.com',exchange=lambda *a:pytest.fail('invalid budget accessed network'),**kwargs)
