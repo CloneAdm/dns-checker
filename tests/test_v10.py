@@ -336,3 +336,25 @@ def test_web_schedule_read_cancel_before_io(tmp_path):
     from cancellation import scope,Cancelled
     stop=threading.Event();stop.set()
     with scope(stop),pytest.raises(Cancelled):read(tmp_path/'missing',d)
+
+
+@pytest.mark.parametrize('row',[
+    'Global\tfe80::1%eth0\tDNS\tAAAA\tOK\t2001:db8::1',
+    'Global\t8.8.8.8\tDNS\tAAAA\tOK\tfe80::1%eth0',
+    'Global\t8.8.8.8\tDNS\tA\tOK\t'+','.join(['192.0.2.1']*4097)])
+def test_router_import_rejects_unportable_or_excessive_addresses(tmp_path,row):
+    from router_import import read
+    p=tmp_path/'r.tsv';p.write_text('Group\tDNS\tProvider\tType\tStatus\tIPs\n'+row+'\n',encoding='utf-8')
+    with pytest.raises(ValueError):read(p,'example.com',d)
+
+
+def test_router_import_requires_regular_file(tmp_path):
+    from router_import import read
+    with pytest.raises(ValueError):read(tmp_path,'example.com',d)
+
+
+@pytest.mark.parametrize('agent,profile,ident',[('bad name','router','00000000-0000-0000-0000-000000000000'),('router','bad name','00000000-0000-0000-0000-000000000000'),('router','router',None)])
+def test_router_relay_rejects_identity_before_file_access(monkeypatch,agent,profile,ident):
+    import router_relay
+    monkeypatch.setattr(router_relay,'read',lambda *a:pytest.fail('invalid identity opened file'))
+    with pytest.raises(ValueError):router_relay.enqueue(None,d,None,'example.com',agent,profile,ident,'https://collector.example')

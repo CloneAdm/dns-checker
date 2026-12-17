@@ -1,4 +1,6 @@
-# Isolated testing and CI (45.14.0)
+# Isolated testing and CI (45.15.0)
+
+45.15.0: Router Lite bounded regular-file reads, portable IP constraints, address budgets and relay identity validation. Minimum 1218 tests.
 
 45.14.0: Agent matrix separates interface contexts and requires canonical received timestamps. Minimum 1211 tests.
 
