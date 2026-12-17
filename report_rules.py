@@ -108,6 +108,9 @@ def evaluate(report,rules):
             ok=_all([True if s in ('OK','PARTIAL') else False if s=='FAIL' else None for s in observed])
         # Для любого отчёта проверяем покрытие фактических положительных DNS-ответов.
         if kind in ('icmp-positive','tcp-open') and ok is True:
+            if not dns_checked:dns_evidence=_dns_evidence(report);dns_checked=True
+            if dns_evidence is None:ok=None
+        if kind in ('icmp-positive','tcp-open') and ok is True:
             import ipaddress
             def normalized(value):return str(ipaddress.ip_address(value))
             try:

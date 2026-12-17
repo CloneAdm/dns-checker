@@ -138,3 +138,17 @@ def test_dnssec_signed_dname_redirection():
     assert run()['Status']=='INVALID_SIGNATURE'
     r.answer[-1]=alias;r.answer.pop(1)
     assert run()['Status']!='VALID'
+
+
+
+@pytest.mark.parametrize('kind',['icmp-positive','tcp-open'])
+def test_rule_positive_network_requires_consistent_dns_evidence(kind):
+    from report_rules import evaluate
+    r=report()
+    r['UniqueIPs']=[{'IP':'192.0.2.1','Ping':'OK'}];r['Ports']=[{'IP':'192.0.2.1','Port':443,'Status':'OPEN'}]
+    rule={'name':'check','kind':kind}
+    if kind=='tcp-open':rule['port']=443
+    assert evaluate(r,[rule])['Status']=='PASS'
+    r['Queries'].append(dict(r['Queries'][0]))
+    r['Summary']['Queries']=2;r['Summary']['Successful']=2
+    assert evaluate(r,[rule])['Status']=='UNKNOWN'

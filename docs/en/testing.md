@@ -1,4 +1,6 @@
-# Isolated testing and CI (45.5.0)
+# Isolated testing and CI (45.6.0)
+
+45.6.0: availability separates rule evaluation errors from invalid payloads; canonical UTC coverage and consistent DNS evidence for ICMP/TCP PASS. Minimum 1154 tests; CI and manual Windows verification pending.
 
 45.5.0: DNSSEC cancellation, bounded DS anchors, matching complete responses and deadlines. Minimum 1147 tests; CI and manual Windows verification pending.
 

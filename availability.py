@@ -7,6 +7,16 @@ import math
 MAX_VERIFIED=10000
 
 
+def received_elapsed(value,cutoff,days):
+    """Only canonical UTC index timestamps participate in a UTC window."""
+    stamp=dt.datetime.fromisoformat(value)
+    if stamp.utcoffset()!=dt.timedelta(0) or stamp.isoformat()!=value:
+        raise ValueError('Неканоническое время получения UTC')
+    elapsed=(stamp-cutoff).total_seconds()
+    if not 0<=elapsed<=days*86400:raise ValueError('Время вне окна')
+    return elapsed
+
+
 def summarize(store,agent,profile,domain,days=1,minimum=75,rules=None,interval=None,now=None,*,verify=False):
     from cancellation import checkpoint
     checkpoint()
@@ -26,7 +36,7 @@ def summarize(store,agent,profile,domain,days=1,minimum=75,rules=None,interval=N
     # Повреждённые индексированные значения не считаются измерениями.
     valid="typeof(queries)='integer' AND typeof(successful)='integer' AND queries BETWEEN 0 AND 100000 AND successful BETWEEN 0 AND queries"
     counts={'PASS':0,'FAIL':0,'UNKNOWN':0};slots=set();max_gap=0;first=None;last=None;truncated=False;invalid_times=0;valid_times=0
-    verified=invalid=verified_queries=verified_positive=assessed=0;verified_slots=set()
+    verified=invalid=verified_queries=verified_positive=assessed=rule_errors=0;verified_slots=set()
     with store.connect() as c:
         # Один снимок истории для всех агрегатов и покрытия интервалов.
         c.execute('BEGIN')
@@ -45,25 +55,30 @@ def summarize(store,agent,profile,domain,days=1,minimum=75,rules=None,interval=N
                     report=decode_indexed_report(tuple(row)[:5]);summary=report['Summary']
                     if verify:
                         validate(report)
-                        stamp=dt.datetime.fromisoformat(row[5]);elapsed=(stamp-cutoff).total_seconds()
-                        if not 0<=elapsed<=days*86400:raise ValueError('Время вне окна')
+                        elapsed=received_elapsed(row[5],cutoff,days)
                         verified+=1;verified_queries+=summary['Queries'];verified_positive+=summary['Successful']
                         if interval:verified_slots.add(min(math.ceil(days*86400/interval)-1,int(elapsed//interval)))
+                except (ValueError,TypeError,KeyError,AttributeError,RecursionError,OverflowError):
+                    counts['UNKNOWN']+=1
+                    if verify:invalid+=1
+                    continue
+                try:
                     if rules is None:
                         q,s=summary['Queries'],summary['Successful']
                         status='UNKNOWN' if not q else 'PASS' if 100*s>=minimum*q else 'FAIL'
-                    else:status=evaluate(report,rules)['Status']
+                    else:
+                        status=evaluate(report,rules)['Status']
+                        if not isinstance(status,str) or status not in counts:raise ValueError('Некорректный результат правила')
                 except (ValueError,TypeError,KeyError,AttributeError,RecursionError,OverflowError):
-                    status='UNKNOWN'
-                    if verify:invalid+=1
+                    rule_errors+=1;status='UNKNOWN'
+                checkpoint()
                 counts[status]+=1
             truncated=total>MAX_VERIFIED
         if interval:
             for row in c.execute('SELECT received FROM runs'+where+' ORDER BY received',params):
                 checkpoint()
                 try:
-                    stamp=dt.datetime.fromisoformat(row[0]);elapsed=(stamp-cutoff).total_seconds()
-                    if not 0<=elapsed<=days*86400:raise ValueError('Вне окна')
+                    elapsed=received_elapsed(row[0],cutoff,days)
                 except (ValueError,TypeError,OverflowError):
                     invalid_times+=1;continue
                 valid_times+=1
@@ -76,6 +91,7 @@ def summarize(store,agent,profile,domain,days=1,minimum=75,rules=None,interval=N
     result={'Agent':agent,'Profile':profile,'Domain':domain,'Days':days,'FromUTC':cutoff.isoformat(),'ToUTC':now.isoformat(),'Reports':total,'DNSQueries':queries,'DNSPositive':ok,'DNSPositivePercent':round(100*ok/queries,2) if queries else None,'Checks':counts,'ObservedSuccessPercent':round(100*counts['PASS']/known,2) if known else None,'RuleSamplesTruncated':truncated,'Criterion':'Пользовательские правила' if rules is not None else f'Доля положительных DNS >= {minimum}%','Note':'Доля успешных сохранённых измерений по времени получения. UNKNOWN и пропуски не являются доступностью; это не временной SLA.'}
     result['EvidenceMode']='VERIFIED_PAYLOAD' if verify else 'RULES_PAYLOAD' if rules is not None else 'INDEX_ONLY'
     result['UnassessedReports']=total-sum(counts.values())
+    result['RuleEvaluationErrors']=rule_errors
     if verify:result['Verification']={'Assessed':assessed,'Valid':verified,'Invalid':invalid,'DNSQueries':verified_queries,'DNSPositive':verified_positive,'DNSPositivePercent':round(100*verified_positive/verified_queries,2) if verified_queries else None}
     if interval:
         expected=math.ceil(days*86400/interval)

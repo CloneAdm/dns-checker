@@ -373,3 +373,33 @@ def test_availability_window_edges_are_observed_gaps(tmp_path):
     with store.connect() as c:c.execute('UPDATE runs SET received=? WHERE id=?',('2026-01-01T12:00:00+00:00',ident))
     coverage=summarize(store,'pc','direct','example.com',now=now,interval=60)['Coverage']
     assert coverage['LeadingUnobservedSeconds']==coverage['TrailingUnobservedSeconds']==43200
+
+
+
+@pytest.mark.parametrize('mode',['exception','bad_status'])
+def test_verified_availability_rule_error_not_double_counted(tmp_path,monkeypatch,mode):
+    import report_rules
+    from observability import Store
+    from availability import summarize
+    store=Store(tmp_path/'db');store.put(report(),'pc','direct')
+    def evaluate(*args):
+        if mode=='exception':raise ValueError('bad rule observation')
+        return {'Status':'INVALID'}
+    monkeypatch.setattr(report_rules,'evaluate',evaluate)
+    r=summarize(store,'pc','direct','example.com',verify=True,rules=[{'name':'http','kind':'http-status','status':200}])
+    assert r['Checks']=={'PASS':0,'FAIL':0,'UNKNOWN':1}
+    assert r['RuleEvaluationErrors']==1
+    assert r['Verification']['Valid']==1 and r['Verification']['Invalid']==0
+    assert r['Verification']['Assessed']==1
+
+
+@pytest.mark.parametrize('stamp',['2026-01-01T12:00:00','2026-01-01T12:00:00+01:00','2026-01-01T12:00:00.1+00:00'])
+def test_availability_noncanonical_received_not_counted_as_coverage(tmp_path,stamp):
+    import datetime as dt
+    from observability import Store
+    from availability import summarize
+    store=Store(tmp_path/'db');ident=store.put(report(),'pc','direct')
+    with store.connect() as c:c.execute('UPDATE runs SET received=? WHERE id=?',(stamp,ident))
+    r=summarize(store,'pc','direct','example.com',now=dt.datetime(2026,1,2,tzinfo=dt.timezone.utc),interval=60,verify=True)
+    assert r['Coverage']['InvalidTimestamps']==1 and r['Coverage']['ObservedSlots']==0
+    assert r['Verification']['Invalid']==1 and r['Verification']['Valid']==0
