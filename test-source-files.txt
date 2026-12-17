@@ -30,6 +30,7 @@ ci_openssl.py
 ci_require_tests.py
 ci_skip_policy.py
 cli_stdio.py
+collector_http.py
 collector_validation.py
 compose.runner.override.yaml
 compose.yaml
@@ -223,6 +224,7 @@ tests/test_v3214.py
 tests/test_v3215.py
 tests/test_v3216.py
 tests/test_v3217.py
+tests/test_v3218.py
 tests/test_v321.py
 tests/test_v4.py
 tests/test_v6.py

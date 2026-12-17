@@ -10,7 +10,7 @@ import uuid
 from snapshot_policy import safe_local, source_plan
 
 ROOT=Path(__file__).resolve().parent
-IMAGE='dns-checker-test:32.0.17'
+IMAGE='dns-checker-test:32.0.18'
 
 
 def run(args, *, cwd=None, env=None):

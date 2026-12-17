@@ -1,4 +1,6 @@
-# Isolated testing and CI (32.0.17)
+# Isolated testing and CI (32.0.18)
+
+In 32.0.18 collector acknowledgements validate Content-Length, cancellation and UUID within 16 KiB; direct Telegram uses the shared transport. The minimum is 473 tests. CI 32.0.17: Linux 466, Windows 460/6 skips, macOS 463/3 skips on each Python version, Docker 466 passed.
 
 In 32.0.17 the Russian `--help` CP1252 crash in Windows CI is addressed. Redirected CLI output defaults to UTF-8 without changing interactive terminal settings or an explicit PYTHONIOENCODING. The total minimum is 466 tests.
 

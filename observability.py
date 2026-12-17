@@ -246,20 +246,9 @@ def agent_send(cfg, report, run_id, require_ack=False):
     if not url: return
     url=collector_address(url)
     if not token:raise ValueError('Задайте DNS_CHECKER_AGENT_TOKEN')
+    from collector_http import post
     with httpx.Client(timeout=cfg['NetworkTimeout'],trust_env=False,follow_redirects=False) as c:
-        deadline=time.monotonic()+min(90,max(1,cfg['NetworkTimeout']*3))
-        with c.stream('POST',url.rstrip('/')+'/api/v1/ingest',headers={'Authorization':'Bearer '+token,'Accept-Encoding':'identity'},json={'id':run_id,'agent':cfg['AgentName'],'profile':cfg['NetworkProfile'],'report':report}) as r:
-            r.raise_for_status()
-            if require_ack:
-                from strict_json import loads
-                if r.status_code!=200 or r.headers.get('content-encoding','identity').lower()!='identity':raise ValueError('Некорректное подтверждение коллектора')
-                raw=bytearray()
-                for chunk in r.iter_bytes(chunk_size=4096):
-                    raw.extend(chunk)
-                    if len(raw)>16384 or time.monotonic()>=deadline:raise ValueError('Превышен бюджет подтверждения коллектора')
-                if time.monotonic()>=deadline:raise ValueError('Превышен бюджет подтверждения коллектора')
-                ack=loads(bytes(raw))
-                if not isinstance(ack,dict) or ack.get('id')!=run_id or ack.get('status')!='stored':raise ValueError('Нет подтверждения UUID от коллектора')
+        post(c,url,token,{'id':run_id,'agent':cfg['AgentName'],'profile':cfg['NetworkProfile'],'report':report},cfg['NetworkTimeout'],require_ack)
 
 
 def telegram(cfg,report,comparison):
@@ -270,9 +259,11 @@ def telegram(cfg,report,comparison):
     token=os.environ.get('DNS_CHECKER_TELEGRAM_TOKEN'); chat=os.environ.get('DNS_CHECKER_TELEGRAM_CHAT_ID')
     if not token or not re.fullmatch(r'\d+:[A-Za-z0-9_-]+',token) or not chat: raise ValueError('Не заданы переменные Telegram')
     text=f"DNS Checker: {report['Summary']['Domain']}\nПрофиль: {cfg['NetworkProfile']}\nИзменений: {len(changes)}\n"+'\n'.join(f"{x['Key'][0]} {x['Key'][1]}: {x['Before']} → {x['After']}" for x in changes[:10])
+    from delivery_http import telegram_post
+    from cancellation import Cancelled
     try:
         with httpx.Client(timeout=cfg['NetworkTimeout'],trust_env=False,follow_redirects=False) as c:
-            r=c.post(f'https://api.telegram.org/bot{token}/sendMessage',json={'chat_id':chat,'text':text[:3800]})
-            if r.status_code!=200 or not r.json().get('ok'): raise RuntimeError('Telegram не принял сообщение')
+            telegram_post(c,f'https://api.telegram.org/bot{token}/sendMessage',{'chat_id':chat,'text':text[:3800]},cfg['NetworkTimeout'])
+    except Cancelled:raise
     except Exception: raise RuntimeError('Ошибка доставки Telegram (токен скрыт)') from None
     return True
