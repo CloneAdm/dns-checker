@@ -23,6 +23,15 @@ def record(store,agent):
     return {'Agent':agent,'Received':now,'Status':'stored'}
 
 
+def canonical_received(value):
+    if not isinstance(value,str) or len(value)>64:return None
+    try:
+        stamp=dt.datetime.fromisoformat(value)
+        if stamp.utcoffset()!=dt.timedelta(0) or stamp.isoformat()!=value:return None
+        return stamp
+    except (ValueError,TypeError,OverflowError):return None
+
+
 def inventory(store,threshold=180,expected=(),now=None,*,connection=None):
     from cancellation import checkpoint
     checkpoint()
@@ -52,14 +61,10 @@ def inventory(store,threshold=180,expected=(),now=None,*,connection=None):
             reports.update(c.execute('SELECT agent,max(received) FROM runs WHERE agent IN ('+marks+') GROUP BY agent',wanted))
             heartbeats.update(c.execute('SELECT agent,received FROM agent_heartbeat WHERE agent IN ('+marks+')',wanted))
     def timestamp(value):
-        if not isinstance(value,str) or len(value)>64:return None,None
-        try:
-            stamp=dt.datetime.fromisoformat(value)
-            if stamp.utcoffset() is None:return None,None
-            normalized=stamp.astimezone(dt.timezone.utc)
-            elapsed=(now-normalized).total_seconds()
-            return normalized.isoformat(),elapsed if elapsed>=0 else None
-        except (ValueError,TypeError,OverflowError):return None,None
+        stamp=canonical_received(value)
+        if stamp is None:return None,None
+        elapsed=(now-stamp).total_seconds()
+        return stamp.isoformat(),elapsed if elapsed>=0 else None
     # Сначала известные оператору агенты, затем остальные наблюдения.
     sampled=set(reports)|set(heartbeats)
     invalid={a for a in sampled if not isinstance(a,str) or not NAME.fullmatch(a)}

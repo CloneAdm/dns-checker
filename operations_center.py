@@ -11,15 +11,19 @@ def overview(store,expected=(),now=None):
     if not isinstance(now,dt.datetime) or now.utcoffset() is None:raise ValueError('Требуется время с часовым поясом')
     now=now.astimezone(dt.timezone.utc)
     def queue_health(c,table,filter_sql):
-        # Только агрегаты, без тела сообщения, назначения или исходной ошибки.
-        valid="typeof(next_try) IN ('integer','real') AND next_try BETWEEN 0 AND 253402300799 AND typeof(attempts)='integer' AND attempts>=0"
-        row=c.execute(f"""SELECT count(*),
-            coalesce(sum(CASE WHEN {valid} AND next_try<=? THEN 1 ELSE 0 END),0),
-            coalesce(sum(CASE WHEN {valid} AND next_try>? AND last_error='IN_FLIGHT' THEN 1 ELSE 0 END),0),
-            coalesce(sum(CASE WHEN {valid} AND next_try>? AND last_error<>'IN_FLIGHT' THEN 1 ELSE 0 END),0),
-            coalesce(sum(CASE WHEN NOT ({valid}) THEN 1 ELSE 0 END),0)
-            FROM {table} {filter_sql}""",(now.timestamp(),)*3).fetchone()
-        return dict(zip(('Pending','Due','InFlight','Deferred','Invalid'),row))
+        # Stream only bounded metadata, never message bodies or destinations.
+        from queue_guard import valid_metadata,MAX_ATTEMPTS
+        result=dict.fromkeys(('Pending','Due','InFlight','Deferred','Invalid'),0)
+        stamp=now.timestamp()
+        for row in c.execute(f'SELECT attempts,next_try,CASE WHEN length(CAST(last_error AS BLOB))<=512 THEN last_error ELSE NULL END AS last_error FROM {table} {filter_sql}'):
+            checkpoint()
+            result['Pending']+=1
+            if not valid_metadata(row) or row['attempts']>=MAX_ATTEMPTS:state='Invalid'
+            elif row['next_try']<=stamp:state='Due'
+            elif row['last_error']=='IN_FLIGHT':state='InFlight'
+            else:state='Deferred'
+            result[state]+=1
+        return result
     with store.connect() as c:
         c.execute('BEGIN')
         reports=c.execute('SELECT count(*) FROM runs').fetchone()[0]
@@ -30,4 +34,6 @@ def overview(store,expected=(),now=None):
         latest=c.execute('SELECT max(received) FROM runs').fetchone()[0]
         agents=inventory(store,expected=expected,now=now,connection=c)
     checkpoint()
-    return {'Reports':reports,'LatestReportUTC':latest,'ReportOutboxPending':health['Collector']['Pending'],'Notifications':{k:{'Pending':v.get('PENDING',0),'Delivered':v.get('DELIVERED',0)} for k,v in queues.items()},'QueueHealth':health,'InvalidNotificationStates':sum(n for v in queues.values() for k,n in v.items() if k not in ('PENDING','DELIVERED')),'Incidents':{k:states.get(k,0) for k in ('OPEN','ACK','CLOSED')},'InvalidIncidentStates':sum(n for k,n in states.items() if k not in ('OPEN','ACK','CLOSED')),'Agents':agents['Agents'],'AgentSampleTruncated':agents['Truncated'],'InvalidSampledAgents':agents['InvalidSampledAgents'],'InvalidExpectedAgents':agents['InvalidExpectedAgents'],'DatabaseBytes':Path(store.path).stat().st_size,'SnapshotUTC':now.isoformat(),'Note':'События и свежесть — наблюдения; не доказательство аварии. Очереди: Due — срок наступил, InFlight — активная аренда, Deferred — отложено, Invalid — повреждённые метаданные.'}
+    from agent_health import canonical_received
+    normalized=canonical_received(latest)
+    return {'Reports':reports,'LatestReportUTC':normalized.isoformat() if normalized else None,'InvalidLatestReportTimestamp':latest is not None and normalized is None,'ReportOutboxPending':health['Collector']['Pending'],'Notifications':{k:{'Pending':v.get('PENDING',0),'Delivered':v.get('DELIVERED',0)} for k,v in queues.items()},'QueueHealth':health,'InvalidNotificationStates':sum(n for v in queues.values() for k,n in v.items() if k not in ('PENDING','DELIVERED')),'Incidents':{k:states.get(k,0) for k in ('OPEN','ACK','CLOSED')},'InvalidIncidentStates':sum(n for k,n in states.items() if k not in ('OPEN','ACK','CLOSED')),'Agents':agents['Agents'],'AgentSampleTruncated':agents['Truncated'],'InvalidSampledAgents':agents['InvalidSampledAgents'],'InvalidExpectedAgents':agents['InvalidExpectedAgents'],'InvalidAgentTimestamps':agents['InvalidTimestamps'],'FutureAgentTimestamps':agents['FutureTimestamps'],'DatabaseBytes':Path(store.path).stat().st_size,'SnapshotUTC':now.isoformat(),'Note':'События и свежесть — наблюдения; не доказательство аварии. Очереди: Due — срок наступил, InFlight — активная аренда, Deferred — отложено, Invalid — повреждённые метаданные.'}

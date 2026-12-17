@@ -1,4 +1,6 @@
-# Isolated testing and CI (45.18.0)
+# Isolated testing and CI (45.19.0)
+
+45.19.0: Operations center uses the same queue metadata rules as claims, bounded streaming reads, and explicit invalid timestamp counts. Minimum 1248 tests.
 
 45.18.0: Diagnostic lab validates DoH URLs and explicit audit opt-in, bounds benchmark jobs and discards late/invalid samples. Minimum 1241 tests.
 

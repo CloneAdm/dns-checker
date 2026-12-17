@@ -247,3 +247,25 @@ def test_snapshot_cancel_during_address_validation(monkeypatch):
     with scope(stop),pytest.raises(Cancelled):
         validate_network({'Interfaces':[{'Name':'eth0','Up':True,'Addresses':['192.0.2.1','192.0.2.2']}],'DefaultRoutes':[],'SystemDNS':[]})
     assert calls==['192.0.2.1']
+
+
+@pytest.mark.parametrize('field,value',[('attempts',2**31-1),('last_error','private\x00error'),('last_error','x'*129),('next_try',1e13)])
+def test_overview_matches_queue_claim_metadata(tmp_path,field,value):
+    from observability import Store
+    from operations_center import overview
+    from test_v6 import report
+    store=Store(tmp_path/'db');ident=store.put(report(),collector='https://collector.example')
+    with store.connect() as c:c.execute('UPDATE outbox SET '+field+'=? WHERE id=?',(value,ident))
+    assert overview(store)['QueueHealth']['Collector']=={'Pending':1,'Due':0,'InFlight':0,'Deferred':0,'Invalid':1}
+
+
+@pytest.mark.parametrize('stamp',['2026-01-01T00:00:00+01:00','2026-01-01T00:00:00','not a date'])
+def test_overview_invalid_received_not_displayed_as_timestamp(tmp_path,stamp):
+    from observability import Store
+    from operations_center import overview
+    from test_v6 import report
+    store=Store(tmp_path/'db');ident=store.put(report())
+    with store.connect() as c:c.execute('UPDATE runs SET received=? WHERE id=?',(stamp,ident))
+    r=overview(store)
+    assert r['LatestReportUTC'] is None and r['InvalidLatestReportTimestamp']
+    assert r['InvalidAgentTimestamps']==1 and r['Agents'][0]['ReportStatus']=='UNKNOWN'
