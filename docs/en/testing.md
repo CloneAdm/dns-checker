@@ -1,4 +1,6 @@
-# Isolated testing and CI (32.0.45)
+# Isolated testing and CI (32.0.46)
+
+In 32.0.46 the release-gate CLI requires eight named recent regressions to pass on every platform in addition to the test count and existing skip policy. The minimum is 718 tests.
 
 In 32.0.45 the JUnit gate rejects unknown suite children, nested result markup and invalid case names while retaining ordinary text logs and properties. The minimum is 713 tests.
 
