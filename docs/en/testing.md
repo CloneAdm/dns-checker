@@ -1,4 +1,6 @@
-# Isolated testing and CI (32.0.8)
+# Isolated testing and CI (32.0.9)
+
+In 32.0.9 public IP responses are read completely within 256 bytes, validating HTTP 200, length, address family and cancellation. The total minimum is 432 tests.
 
 In 32.0.8 Webhook bodies are not buffered; Telegram responses are bounded to 64 KiB and parsed strictly. Tests use local MockTransport without delivering notifications. The total minimum is 427 tests.
 

@@ -41,19 +41,19 @@ def client(timeout, source=None, ca=None):
 
 
 def public_ips(cfg):
+    from cancellation import checkpoint, Cancelled
+    from public_ip_http import fetch
     rows = []
     for family, url in [(4, cfg['PublicIPv4URL']), (6, cfg['PublicIPv6URL'])]:
+        checkpoint()
         start = time.monotonic()
         try:
             source = source_for(cfg['Interface'], family) if cfg.get('Interface') else ('0.0.0.0' if family == 4 else '::')
             with client(cfg['NetworkTimeout'], source, cfg.get('TLSCAFile')) as c:
-                with c.stream('GET', url) as r:
-                    r.raise_for_status()
-                    data = next(r.iter_bytes(chunk_size=256), b'')
-                    a = ipaddress.ip_address(data.decode().strip())
-                    if a.version != family or not a.is_global:
-                        raise ValueError('Сервис не вернул глобальный адрес требуемого семейства')
+                a = fetch(c, url, family, cfg['NetworkTimeout'])
             rows.append(dict(Family=family, IP=str(a), Status='OK', Service=url, Source=source))
+        except Cancelled:
+            raise
         except Exception as e:
             rows.append(dict(Family=family, IP=None, Status='ERROR', Error=str(e)[:400], Service=url))
         rows[-1]['Elapsed_ms'] = round((time.monotonic()-start)*1000, 1)

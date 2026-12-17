@@ -17,6 +17,7 @@ anchor_update.py
 answer_groups.py
 availability.py
 backup_policy.py
+bounded_http.py
 cancellation.py
 catalog_audit.py
 check-dns-keenetic.sh
@@ -142,6 +143,7 @@ operations_center_ui.py
 parallel_schedule.py
 path_mtu.py
 prometheus.example.yml
+public_ip_http.py
 pyproject.toml
 release_collection.py
 release_verify.py
@@ -208,6 +210,7 @@ tests/test_v3202.py
 tests/test_v3206.py
 tests/test_v3207.py
 tests/test_v3208.py
+tests/test_v3209.py
 tests/test_v321.py
 tests/test_v4.py
 tests/test_v6.py
