@@ -4,6 +4,8 @@ import json
 import math
 import re
 
+MTR_OUTPUT_LIMIT = 65536
+
 
 def ip(value):
     try:return str(ipaddress.ip_address(value.strip('()[]')))
@@ -13,13 +15,14 @@ def ip(value):
 def hops(route):
     output=route.get('Output',''); tool=route.get('Tool',''); rows=[]
     if not isinstance(output,str):return []
-    output=output[-20000:]
     if tool=='mtr':
+        output=route.get('StructuredOutput',output)
+        if not isinstance(output,str) or len(output)>MTR_OUTPUT_LIMIT:return []
         from strict_json import loads
         try: items=loads(output)['report']['hubs']
         except (ValueError,KeyError,TypeError):return []
-        if not isinstance(items,list):return []
-        for h in items[:64]:
+        if not isinstance(items,list) or len(items)>64:return []
+        for h in items:
             if not isinstance(h,dict):continue
             n=h.get('count'); a=ip(h.get('host',''))
             if type(n) is not int or not 1<=n<=64:continue
@@ -28,7 +31,7 @@ def hops(route):
             loss=num('Loss%'); avg=num('Avg')
             rows.append({'Hop':n,'IPs':[a] if a else [],'RTT_ms':[avg] if avg is not None and a else [],'Loss_pct':loss if loss is not None and loss<=100 else None})
     elif tool in ('traceroute','traceroute6','tracert'):
-        for line in output.splitlines():
+        for line in output[-20000:].splitlines():
             m=re.match(r'^\s*(\d{1,2})\s+(.+)$',line)
             if not m or not 1<=int(m[1])<=64:continue
             ips=list(dict.fromkeys(a for token in m[2].split() if (a:=ip(token)) and ('.' in token or ':' in token)))
