@@ -1,4 +1,6 @@
-# Isolated testing and CI (32.0.30)
+# Isolated testing and CI (32.0.31)
+
+In 32.0.31 pinned HTTPS validates authority and IP before networking, uses a canonical IDNA host and checks cancellation between stages. The minimum is 598 tests.
 
 In 32.0.30 snapshot comparison uses canonical route fields and validates the interface and route table. The minimum is 587 tests.
 

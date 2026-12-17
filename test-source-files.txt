@@ -148,6 +148,7 @@ operations_center_ui.py
 parallel_schedule.py
 path_mtu.py
 prometheus.example.yml
+pinned_probe.py
 probe_url.py
 public_ip_http.py
 pyproject.toml
@@ -243,6 +244,7 @@ tests/test_v3227.py
 tests/test_v3228.py
 tests/test_v3229.py
 tests/test_v3230.py
+tests/test_v3231.py
 tests/test_v321.py
 tests/test_v4.py
 tests/test_v6.py
