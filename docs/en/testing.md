@@ -1,4 +1,6 @@
-# Isolated testing and CI (32.0.50)
+# Isolated testing and CI (32.0.51)
+
+In 32.0.51 JUnit validation indexes names and exact identities and accumulates ancestor suite counts instead of repeatedly traversing subtrees. The minimum is 746 tests.
 
 In 32.0.50 real DNS UDP/TCP fallback and paired listener allocation are mandatory exact CI cases; retry exhaustion and socket cleanup are covered. The minimum is 740 tests.
 
