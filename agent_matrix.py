@@ -32,7 +32,7 @@ def latest_matrix(store,domain,profile,max_age=3600):
             agents.append({k:m[k] for k in m.keys() if k not in ('payload','ips')}); per={}; per_provenance={}
             try:
                 stamp=dt.datetime.fromisoformat(m['received'])
-                if stamp.tzinfo is None or stamp.utcoffset() is None or not now-dt.timedelta(seconds=max_age)<=stamp<=now:raise ValueError('Время вне окна')
+                if stamp.utcoffset()!=dt.timedelta(0) or stamp.isoformat()!=m['received'] or not now-dt.timedelta(seconds=max_age)<=stamp<=now:raise ValueError('Время вне окна')
                 payload=loads(m['payload']);validate_report(payload)
                 summary=payload['Summary']
                 if (summary['Domain'],summary['Queries'],summary['Successful'],summary['UniqueIPs'])!=(domain,m['queries'],m['successful'],m['ips']) or summary['Queries']!=len(payload['Queries']) or summary['Successful']!=sum(q['Status']=='OK' for q in payload['Queries']):raise ValueError('Индекс и отчёт не согласованы')
@@ -41,6 +41,8 @@ def latest_matrix(store,domain,profile,max_age=3600):
             try:
                 unique_ips=set()
                 valid_records=True
+                interface=payload.get('Network',{}).get('Interface','')
+                if not isinstance(interface,str) or len(interface)>256 or (interface and not interface.isprintable()):raise ValueError('Некорректный интерфейс')
                 for q in payload['Queries']:
                     checkpoint()
                     if '%' in q['DNS']:raise ValueError('Некорректная область IPv6')
@@ -56,7 +58,7 @@ def latest_matrix(store,domain,profile,max_age=3600):
                     if not isinstance(actual,str) or not isinstance(endpoint,str) or len(actual)>64 or len(endpoint)>2048 or not actual.isprintable() or (endpoint and not endpoint.isprintable()) or actual not in WIRE_TRANSPORTS or (resolver=='SYSTEM' and not endpoint):
                         value=('AMBIGUOUS',());actual='';endpoint='';evidence='UNKNOWN'
                     per.setdefault(key,[]).append(value)
-                    per_provenance.setdefault(key,[]).append((actual,endpoint,evidence))
+                    per_provenance.setdefault(key,[]).append((actual,endpoint,evidence,interface))
                 if valid_records and len(unique_ips)!=summary['UniqueIPs']:raise ValueError('Число IP не согласовано')
             except (ValueError,TypeError,KeyError):
                 invalid.append(m['agent']);continue
@@ -67,7 +69,7 @@ def latest_matrix(store,domain,profile,max_age=3600):
                 # Даже одинаковые повторные строки неоднозначны по идентичности измерения.
                 value=answers[0] if len(answers)==1 else ('AMBIGUOUS',())
                 matrix.setdefault(key,{})[m['agent']]=value
-                provenance.setdefault(key,{})[m['agent']]=per_provenance[key][0] if len(answers)==1 else ('','','UNKNOWN')
+                provenance.setdefault(key,{})[m['agent']]=per_provenance[key][0] if len(answers)==1 else ('','','UNKNOWN','')
     rows=[]
     for key,values in sorted(matrix.items()):
         checkpoint()
@@ -78,9 +80,9 @@ def latest_matrix(store,domain,profile,max_age=3600):
             if value[0] in ('OK','NXDOMAIN','NO_RECORDS'):
                 cohorts.setdefault(provenance[key][agent],{})[agent]=value
         groups=[]
-        for (actual,endpoint,evidence),members in sorted(cohorts.items()):
+        for (actual,endpoint,evidence,interface),members in sorted(cohorts.items()):
             variants=len(set(members.values()))
-            groups.append({'ActualTransport':actual,'Endpoint':endpoint,'Evidence':evidence,'Agents':list(members),'Variants':variants,'Status':'DIFFERENT' if variants>1 else 'SAME' if len(members)>1 else 'INCONCLUSIVE'})
+            groups.append({'ActualTransport':actual,'Endpoint':endpoint,'Evidence':evidence,'Interface':interface,'Agents':list(members),'Variants':variants,'Status':'DIFFERENT' if variants>1 else 'SAME' if len(members)>1 else 'INCONCLUSIVE'})
         matched=sum(len(g['Agents']) for g in groups if len(g['Agents'])>1)
         missing=sorted(a['agent'] for a in agents if a['agent'] not in values)
         partial=bool(missing or invalid_names or agents_truncated or omitted_observations) or len(comparable)!=len(values) or len(groups)!=1

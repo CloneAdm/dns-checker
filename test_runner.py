@@ -12,7 +12,7 @@ import tempfile
 import uuid
 
 ROOT=Path(__file__).resolve().parent
-IMAGE='dns-checker-test:45.13.0'
+IMAGE='dns-checker-test:45.14.0'
 MAX_SOURCE_FILE=32*1024*1024
 MAX_SOURCE_TOTAL=100*1024*1024
 

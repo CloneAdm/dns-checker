@@ -1,4 +1,6 @@
-# Isolated testing and CI (45.13.0)
+# Isolated testing and CI (45.14.0)
+
+45.14.0: Agent matrix separates interface contexts and requires canonical received timestamps. Minimum 1211 tests.
 
 45.13.0: Incident action integrity: validate revision, state, canonical UTC and note before reading or transitioning. Minimum 1206 tests.
 

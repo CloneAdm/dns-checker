@@ -127,3 +127,19 @@ def test_matrix_confirmed_difference_with_unknown_third(tmp_path):
     db.put(report(),'one');db.put(report('192.0.2.2'),'two');db.put(report(status='TIMEOUT'),'three')
     row=latest_matrix(db,'example.com','default')['Rows'][0]
     assert row['Partial'] and row['Status']=='DIFFERENT'
+
+
+def test_matrix_interface_context_separates_observations(tmp_path):
+    db=Store(tmp_path/'db')
+    for agent,iface,address in [('one','eth0','192.0.2.1'),('two','vpn0','192.0.2.2')]:
+        r=report(address);r['Network']={'Interface':iface};db.put(r,agent)
+    row=latest_matrix(db,'example.com','default')['Rows'][0]
+    assert row['Status']=='INCONCLUSIVE' and row['Partial']
+    assert {g['Interface'] for g in row['ProvenanceGroups']}=={'eth0','vpn0'}
+
+
+@pytest.mark.parametrize('interface',[True,[], 'bad\ninterface','x'*257])
+def test_matrix_invalid_interface_not_evidence(tmp_path,interface):
+    db=Store(tmp_path/'db');r=report();r['Network']={'Interface':interface};db.put(r,'bad')
+    result=latest_matrix(db,'example.com','default')
+    assert result['InvalidAgents']==['bad'] and result['Rows']==[]
