@@ -131,6 +131,7 @@ def test_container_suite_disables_cache_but_keeps_release_gate(monkeypatch):
 
 def test_windows_ci_requires_openssl3_before_pytest():
     workflow=(launcher.ROOT/'.github/workflows/ci.yml').read_text(encoding='utf-8')
-    assert '--allow-downgrade' in workflow and 'choco search openssl --exact --all-versions' in workflow
+    assert 'python ci_openssl.py' in workflow and 'choco install openssl' not in workflow
+    assert workflow.index('Provision OpenSSL 3 on Windows') < workflow.index('Verify OpenSSL 3 resolved by Python')
     assert workflow.index('Verify OpenSSL 3 resolved by Python') < workflow.index('pytest -q -rs')
     assert "version.startswith(b'OpenSSL 3.')" in workflow

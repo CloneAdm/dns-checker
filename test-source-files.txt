@@ -26,6 +26,7 @@ check-dns-openwrt.sh
 check-dns.ps1
 check-dns.sh
 check_dns.py
+ci_openssl.py
 ci_require_tests.py
 ci_skip_policy.py
 collector_validation.py
@@ -216,6 +217,7 @@ tests/test_v3210.py
 tests/test_v3211.py
 tests/test_v3212.py
 tests/test_v3213.py
+tests/test_v3214.py
 tests/test_v321.py
 tests/test_v4.py
 tests/test_v6.py

@@ -30,32 +30,9 @@ jobs:
         run: |
           brew install openssl@3 jq
           echo "$(brew --prefix openssl@3)/bin" >> "$GITHUB_PATH"
-      - if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $candidates = @("$env:ProgramFiles\OpenSSL-Win64\bin", "$env:ProgramFiles\Git\usr\bin", "$env:ProgramFiles\Git\mingw64\bin")
-          $found = $false
-          foreach ($dir in $candidates) {
-            $exe = Join-Path $dir 'openssl.exe'
-            if ((Test-Path $exe) -and ((& $exe version) -match '^OpenSSL 3\.')) {
-              $dir | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
-              $found = $true; break
-            }
-          }
-          if (-not $found) {
-            $versions = @(choco search openssl --exact --all-versions --limit-output | ForEach-Object {
-              if ($_ -match '^openssl\|(3\.\d+\.\d+)$') { [version]$Matches[1] }
-            })
-            if ($LASTEXITCODE -ne 0 -or $versions.Count -eq 0) { throw 'No stable OpenSSL 3 package found' }
-            $version = ($versions | Sort-Object -Descending | Select-Object -First 1).ToString()
-            choco install openssl --version=$version --allow-downgrade -y --no-progress
-            if ($LASTEXITCODE -ne 0) { throw 'OpenSSL 3 setup failed' }
-            $dir = "$env:ProgramFiles\OpenSSL-Win64\bin"
-            $exe = Join-Path $dir 'openssl.exe'
-            if (-not (Test-Path $exe) -or ((& $exe version) -notmatch '^OpenSSL 3\.')) { throw 'OpenSSL 3 executable not found' }
-            $dir | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
-          }
+      - name: Provision OpenSSL 3 on Windows
+        if: runner.os == 'Windows'
+        run: uv run --no-project --python ${{ matrix.python }} python ci_openssl.py
       - name: Проверить зафиксированные зависимости
         run: uv lock --check
       - run: uv sync --locked --all-extras --group browser
