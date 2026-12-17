@@ -1,4 +1,6 @@
-# Isolated testing and CI (44.7.1)
+# Isolated testing and CI (44.8.0)
+
+44.8.0: the public ZIP builder compiles Python files from the trusted source snapshot without execution or pyc output. The full manifest is checked on every OS. Minimum 1079 tests; CI and manual Windows verification pending.
 
 44.7.1: restored release_verify.py after the 44.7.0 syntax failure. Strict uv.lock verification retained; five additional regression cases. Minimum 1074 tests; CI and manual Windows verification pending.
 

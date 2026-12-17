@@ -42,6 +42,8 @@ COMMON_REQUIRED = (
     'test_heartbeat_explicit_stop_inside_send',
     'test_history_compare_in_tui',
     'test_plain_tui_dispatch',
+    'test_manifest_python_sources_compile',
+    'test_public_zip_python_not_executed',
     'test_profiles_roundtrip_and_validation',
     'test_public_ip_cancel_during_response',
     'test_real_dialog_with_pipe',
@@ -89,7 +91,7 @@ def required_names(platform):
     return tuple(sorted(set(COMMON_REQUIRED) | (set(LINUX_REQUIRED) if platform=='linux' else set())))
 
 
-MINIMUM_TESTS=1074
+MINIMUM_TESTS=1079
 
 
 def verify(path, platform=None, minimum=MINIMUM_TESTS, *, require_critical=False):

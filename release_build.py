@@ -51,6 +51,16 @@ def ensure_new(target):
     if target.exists() or target.is_symlink():raise FileExistsError(str(target))
 
 
+def check_python_source(raw,name):
+    """Compile trusted staged Python bytes without importing or executing them."""
+    checkpoint()
+    try:
+        compile(raw,name,'exec',dont_inherit=True)
+    except (SyntaxError,ValueError,OverflowError) as exc:
+        raise ValueError(f'Некорректный синтаксис Python: {name}, line {getattr(exc,"lineno",None)}') from exc
+    checkpoint()
+
+
 def public(root,output_dir):
     """Use only the existing source manifest and uv.lock; verify before linking."""
     checkpoint()
@@ -77,7 +87,10 @@ def public(root,output_dir):
                     entry.create_system=3
                     entry.external_attr=(stat.S_IFREG|(0o755 if name.endswith('.sh') else 0o644))<<16
                     entry.compress_type=zipfile.ZIP_DEFLATED
-                    archive.writestr(entry,read_bounded_file(staged/name,MAX_SOURCE_FILE),compress_type=zipfile.ZIP_DEFLATED,compresslevel=9)
+                    raw=read_bounded_file(staged/name,MAX_SOURCE_FILE)
+                    if name.casefold().endswith('.py'):
+                        check_python_source(raw,name)
+                    archive.writestr(entry,raw,compress_type=zipfile.ZIP_DEFLATED,compresslevel=9)
             result=verify(temp,source=True)
             if result['Version']!=version:raise ValueError('Архив и версия проекта не совпадают')
             publish_file(temp,target)

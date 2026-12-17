@@ -351,3 +351,40 @@ def test_lock_metadata_ignores_nested_metadata():
     from release_verify import lock_project_version
     raw=lock_text('40.9.0')+'\n[package.metadata]\nname = "other"\n'
     assert lock_project_version(raw.encode('utf-8'))=='40.9.0'
+
+
+
+def test_manifest_python_sources_compile():
+    names=(build.ROOT/'test-source-files.txt').read_text(encoding='utf-8').splitlines()
+    python_sources=[name for name in names if name.casefold().endswith('.py')]
+    assert 'release_verify.py' in python_sources and 'check_dns.py' in python_sources
+    for name in python_sources:
+        build.check_python_source(build.read_bounded_file(build.ROOT/name,build.MAX_SOURCE_FILE),name)
+
+
+@pytest.mark.parametrize('broken',[b'def invalid(:\n',b'return 1\n'])
+def test_public_zip_rejects_broken_python(tmp_path,broken):
+    root,out=source_fixture(tmp_path)
+    (root/'broken.py').write_bytes(broken)
+    manifest=root/'test-source-files.txt'
+    manifest.write_text(manifest.read_text(encoding='utf-8')+'broken.py\n',encoding='utf-8')
+    with pytest.raises(ValueError,match='broken.py'):
+        build.public(root,out)
+    assert not list(out.iterdir())
+
+
+def test_public_zip_python_not_executed(tmp_path):
+    root,out=source_fixture(tmp_path)
+    p=root/'check_dns.py'
+    p.write_text(p.read_text(encoding='utf-8')+'raise RuntimeError("must not execute")\n',encoding='utf-8')
+    result=build.public(root,out)
+    assert result['Status']=='OK'
+    assert not list(root.rglob('*.pyc'))
+
+
+def test_python_compile_respects_cancellation():
+    import threading
+    from cancellation import scope,Cancelled
+    stop=threading.Event();stop.set()
+    with scope(stop),pytest.raises(Cancelled):
+        build.check_python_source(b'def broken(:','broken.py')
