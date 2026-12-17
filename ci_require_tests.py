@@ -21,10 +21,19 @@ def check(path,required,*,minimum=1,no_skips=False,minimum_passed=0,allowed_skip
         node,depth=pending.pop()
         if depth>32:raise ValueError('Слишком глубокая структура JUnit')
         pending.extend((child,depth+1) for child in node)
+    # Reject unknown or namespaced suite children and nested markup in text-only fields.
+    suite_children={'testsuites','testsuite','testcase','properties','system-out','system-err','skipped','failure','error'}
+    for node in root.iter():
+        if node.tag in ('testsuite','testsuites') and any(child.tag not in suite_children for child in node):
+            raise ValueError('Неизвестный элемент suite JUnit')
+        if node.tag=='properties' and any(child.tag!='property' for child in node):
+            raise ValueError('Некорректные свойства JUnit')
+        if node.tag in ('property','system-out','system-err','skipped','failure','error') and len(node):
+            raise ValueError('Вложенная разметка результата JUnit запрещена')
     identities=set()
     for case in cases:
         identity=case_identity(case)
-        if not identity[1] or identity in identities:raise ValueError('Неоднозначный идентификатор теста JUnit')
+        if not identity[1].strip() or not identity[1].isprintable() or (identity[0] and not identity[0].isprintable()) or identity in identities:raise ValueError('Неоднозначный идентификатор теста JUnit')
         identities.add(identity)
         if any(child.tag not in ('properties','system-out','system-err','skipped','failure','error') for child in case):raise ValueError('Неизвестный элемент результата JUnit')
         if sum(child.tag in ('skipped','failure','error') for child in case)>1:raise ValueError('Неоднозначный результат JUnit')

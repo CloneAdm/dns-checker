@@ -1,4 +1,6 @@
-# Isolated testing and CI (32.0.44)
+# Isolated testing and CI (32.0.45)
+
+In 32.0.45 the JUnit gate rejects unknown suite children, nested result markup and invalid case names while retaining ordinary text logs and properties. The minimum is 713 tests.
 
 In 32.0.44 Linux default-route parsing validates the address family, explicit default prefixes and table identifiers; snapshot validation shares the table policy. The minimum is 701 tests.
 
