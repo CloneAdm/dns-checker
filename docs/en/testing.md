@@ -1,4 +1,6 @@
-# Isolated testing and CI (32.0.51)
+# Isolated testing and CI (32.0.52)
+
+In 32.0.52 POSIX route/inventory subprocesses use a dedicated session and terminate its process group on aborted capture. Windows still terminates the direct child only. The minimum is 749 tests.
 
 In 32.0.51 JUnit validation indexes names and exact identities and accumulates ancestor suite counts instead of repeatedly traversing subtrees. The minimum is 746 tests.
 

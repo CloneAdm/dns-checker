@@ -1,11 +1,29 @@
 """Bound route subprocess output while it is being produced."""
 import locale
 import math
+import os
+import signal
 import subprocess
 import threading
 import time
 from cancellation import checkpoint
 from route_history import ROUTE_OUTPUT_LIMIT
+
+
+def _stop_process(process, grouped):
+    try:
+        if grouped:
+            # The group was created specifically for this command.
+            try:
+                os.killpg(process.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+    finally:
+        if process.poll() is None:
+            try:
+                process.kill()
+            except ProcessLookupError:
+                pass
 
 
 def run(args, *, capture_output, text, errors, timeout, env, encoding=None):
@@ -16,7 +34,8 @@ def run(args, *, capture_output, text, errors, timeout, env, encoding=None):
         raise ValueError('Invalid route process timeout')
     checkpoint()
     deadline = time.monotonic() + timeout
-    process = subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env)
+    grouped = os.name == 'posix'
+    process = subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env, **({'start_new_session': True} if grouped else {}))
     overflow = threading.Event()
     failed = threading.Event()
     buffers = [bytearray(), bytearray()]
@@ -56,14 +75,18 @@ def run(args, *, capture_output, text, errors, timeout, env, encoding=None):
                 raise subprocess.TimeoutExpired(args, timeout)
             overflow.wait(min(0.02, remaining))
     finally:
-        if process.poll() is None:
-            process.kill()
-        process.wait(timeout=2)
-        for thread in started:
-            thread.join(timeout=0.2)
-        for stream, thread in zip((process.stdout, process.stderr), threads):
-            if thread not in started:
-                stream.close()
+        try:
+            if process.poll() is None or any(thread.is_alive() for thread in started):
+                _stop_process(process, grouped)
+        finally:
+            try:
+                process.wait(timeout=2)
+            finally:
+                for thread in started:
+                    thread.join(timeout=0.5)
+                for stream, thread in zip((process.stdout, process.stderr), threads):
+                    if thread not in started:
+                        stream.close()
     checkpoint()
     limited = overflow.is_set()
     if any(thread.is_alive() for thread in started):

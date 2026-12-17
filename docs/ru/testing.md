@@ -1,4 +1,6 @@
-# Тестирование 32.0.51: изолированная среда
+# Тестирование 32.0.52: изолированная среда
+
+В 32.0.52 POSIX-процессы маршрутов и инвентаризации запускаются в отдельной сессии; при прерывании захвата останавливается её группа. Windows по-прежнему останавливает непосредственного потомка. Минимум — 749 тестов.
 
 В 32.0.51 JUnit индексирует идентификаторы и считает результаты родительских suite без повторного обхода поддеревьев. Минимум — 746 тестов.
 
@@ -126,7 +128,7 @@ Docker строит отдельный Linux-образ из снимка фай
 ```powershell
 $img = docker inspect dns-checker-ci-runner-1 --format '{{.Image}}'
 $base = docker image inspect $img --format '{{index .RepoDigests 0}}'
-Get-Content -Raw Dockerfile.runner | docker build --build-arg "RUNNER_BASE=$base" -t dns-checker-runner:32.0.51 -
+Get-Content -Raw Dockerfile.runner | docker build --build-arg "RUNNER_BASE=$base" -t dns-checker-runner:32.0.52 -
 ```
 
 Если контейнер уже удалён, возьмите digest сохранённого исходного образа через `docker image ls --digests`. Если digest отсутствует, укажите проверенный version tag вручную. Образ не содержит кода, конфигурации или токенов проектов. После безопасной перерегистрации, из папки существующего Compose с его фактическим именем файла (здесь `compose.yaml` — пример), используйте `compose.runner.override.yaml` из DNS Checker:
