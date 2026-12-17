@@ -1,4 +1,6 @@
-# Isolated testing and CI (45.2.0)
+# Isolated testing and CI (45.3.0)
+
+45.3.0: DoQ/H3 and DDR HTTP/2 enforce deadlines, cancellation and complete matching responses. Minimum 1133 tests; CI and manual Windows verification pending.
 
 45.2.0: strict DNS Trace question/class, incomplete and ambiguous answers, deadline and cancellation. Minimum 1120 tests; CI and manual Windows verification pending.
 

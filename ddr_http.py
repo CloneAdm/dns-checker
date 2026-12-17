@@ -1,5 +1,6 @@
 """Один DoH POST в уже аутентифицированном DDR HTTP/2 соединении."""
 import time
+import math
 from urllib.parse import urlsplit
 
 
@@ -17,18 +18,20 @@ def validate_path(path):
 def post(conn,host,port,path,wire,timeout):
     from cancellation import checkpoint
     checkpoint()
+    if type(timeout) not in (int,float) or not math.isfinite(timeout) or timeout<=0:raise ValueError('Некорректный срок DoH')
+    deadline=time.monotonic()+timeout
+    if not isinstance(wire,bytes) or not 12<=len(wire)<=16384:raise ValueError('Некорректная длина запроса DoH')
     import h2.connection,h2.config,h2.events,h2.exceptions
     path=validate_path(path)
     h=h2.connection.H2Connection(config=h2.config.H2Configuration(client_side=True,header_encoding='ascii'))
     h.initiate_connection()
     from h2.settings import SettingCodes
     h.update_settings({SettingCodes.ENABLE_PUSH:0,SettingCodes.MAX_HEADER_LIST_SIZE:16384})
-    if not 12<=len(wire)<=16384:raise ValueError('Некорректная длина запроса DoH')
     stream=h.get_next_available_stream_id()
     authority=host if port==443 else f'{host}:{port}'
     h.send_headers(stream,[(':method','POST'),(':scheme','https'),(':authority',authority),(':path',path),('content-type','application/dns-message'),('accept','application/dns-message'),('content-length',str(len(wire)))])
     h.send_data(stream,wire,end_stream=True)
-    deadline=time.monotonic()+timeout;body=bytearray();headers=None;received=0
+    body=bytearray();headers=None;received=0
     try:
         while True:
             checkpoint()
@@ -46,6 +49,8 @@ def post(conn,host,port,path,wire,timeout):
             if time.monotonic()>=deadline:raise TimeoutError('Истёк срок DoH')
             if not data or received>262144:raise ValueError('Неполный или слишком большой HTTP/2 ответ')
             for event in h.receive_data(data):
+                checkpoint()
+                if time.monotonic()>=deadline:raise TimeoutError('Истёк срок DoH')
                 if isinstance(event,(h2.events.PushedStreamReceived,h2.events.TrailersReceived)):raise ValueError('Неподдерживаемые push/trailers DoH')
                 if isinstance(event,h2.events.ResponseReceived) and event.stream_id==stream:
                     if headers is not None:raise ValueError('Повторные заголовки DoH')
@@ -61,5 +66,7 @@ def post(conn,host,port,path,wire,timeout):
                     lengths=values('content-length')
                     if lengths and (len(lengths)!=1 or not lengths[0].isascii() or not lengths[0].isdigit() or len(lengths[0])>5 or int(lengths[0])!=len(body)):raise ValueError('Некорректный Content-Length DoH')
                     if len(body)<12:raise ValueError('Неполный DNS ответ')
+                    checkpoint()
+                    if time.monotonic()>=deadline:raise TimeoutError('Истёк срок DoH')
                     return bytes(body)
     except h2.exceptions.H2Error as exc:raise ValueError('Ошибка HTTP/2') from exc

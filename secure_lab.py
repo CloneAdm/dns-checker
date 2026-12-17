@@ -1,5 +1,6 @@
 """Дополнительные защищённые DNS-транспорты без неявного перехода на UDP."""
 import ipaddress
+import math
 import time
 from urllib.parse import urlsplit, urlunsplit
 import dns.message
@@ -9,6 +10,9 @@ import dns.exception
 
 
 def quic_probe(cfg,engine,name,kind,address,endpoint,transport='DoQ',port=None):
+    from cancellation import checkpoint,Cancelled
+    from dns_response import matches
+    checkpoint()
     from network_lab import record_name,record_types
     kinds=record_types(kind)
     if len(kinds)!=1:raise ValueError("Выберите один тип DNS-записи")
@@ -31,18 +35,27 @@ def quic_probe(cfg,engine,name,kind,address,endpoint,transport='DoQ',port=None):
             endpoint=urlunsplit((u.scheme,netloc,u.path or '/dns-query',u.query,''))
     else:raise ValueError('Выберите DoQ или H3')
     if not 1<=port<=65535:raise ValueError('Порт 1–65535')
+    timeout=cfg['DnsTimeoutSeconds']
+    if type(timeout) not in (int,float) or not math.isfinite(timeout) or timeout<=0:raise ValueError('Некорректный срок DNS')
     result={'Name':name,'Type':kind,'DNS':address,'Endpoint':endpoint,'Transport':transport,'Port':port,'Records':{},'Status':'UNSUPPORTED'}
     if not dns.quic.have_quic:
         return {**result,'Error':'Установите дополнительный набор: uv sync --extra quic'}
-    q=dns.message.make_query(name,kind,want_dnssec=cfg['Dnssec']);start=time.perf_counter()
+    q=dns.message.make_query(name,kind,want_dnssec=cfg['Dnssec']);start=time.perf_counter();deadline=time.monotonic()+timeout
     try:
         binding={'source':engine.network_tools.source_for(cfg['Interface'],ipaddress.ip_address(address).version)} if cfg.get('Interface') else {}
-        params=dict(timeout=cfg['DnsTimeoutSeconds'],port=port,verify=cfg.get('TLSCAFile') or True,**binding)
+        checkpoint()
+        remaining=deadline-time.monotonic()
+        if remaining<=0:raise TimeoutError('DNS deadline exceeded')
+        params=dict(timeout=remaining,port=port,verify=cfg.get('TLSCAFile') or True,**binding)
         if transport=='DoQ':r=dns.query.quic(q,address,hostname=host,**params)
         else:r=dns.query.https(q,endpoint,bootstrap_address=address,http_version=dns.query.HTTPVersion.HTTP_3,**params)
-        if not q.is_response(r):raise ValueError('Ответ не соответствует запросу')
+        checkpoint()
+        if time.monotonic()>=deadline:raise TimeoutError('DNS deadline exceeded')
+        if not matches(q,r):raise ValueError('Ответ не соответствует запросу или усечён')
         status,records,aliases=engine.extract_response(engine.load_dns(),r,kind,name.rstrip('.'))
         result.update(Status=status,Records=records,CNAME=aliases)
+    except Cancelled:raise
     except (dns.exception.Timeout,TimeoutError):result.update(Status='TIMEOUT')
     except Exception as exc:result.update(Status='ERROR',Error=type(exc).__name__+': '+str(exc)[:300])
+    checkpoint()
     return {**result,'DNS_ms':round((time.perf_counter()-start)*1000,3)}

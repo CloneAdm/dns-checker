@@ -188,3 +188,53 @@ def test_signed_nxdomain_proofs():
     rr=dns.rrset.from_text(zone,60,'IN','NSEC','*.example. SOA NS NSEC RRSIG');r.authority[:]=[rr,sign(rr,zone)];assert run()['Status']=='INCONCLUSIVE'
     hashed=sec.nsec3_hash(zone,b'',0,1);rr=dns.rrset.from_text(hashed+'.example.',60,'IN','NSEC3',f'1 0 0 - {hashed} SOA NS RRSIG');r.authority[:]=[rr,sign(rr,zone)];assert run()['Status']=='VALID_NXDOMAIN'
     rr=dns.rrset.from_text(hashed+'.example.',60,'IN','NSEC3',f'1 1 0 - {hashed} SOA NS RRSIG');r.authority[:]=[rr,sign(rr,zone)];assert run()['Status']=='INCONCLUSIVE'
+
+
+
+@pytest.mark.parametrize('transport',['DoQ','H3'])
+@pytest.mark.parametrize('mode',['cancel','late','truncated','missing_question'])
+def test_secure_transport_evidence_boundary(monkeypatch,transport,mode):
+    import threading,dns.message,dns.flags,dns.rcode,secure_lab
+    from cancellation import scope,Cancelled
+    stop=threading.Event();clock=[0.0]
+    monkeypatch.setattr(secure_lab.dns.quic,'have_quic',True)
+    monkeypatch.setattr(secure_lab.time,'monotonic',lambda:clock[0])
+    def exchange(q,*args,**kwargs):
+        r=dns.message.make_response(q)
+        if mode=='cancel':stop.set()
+        elif mode=='late':clock[0]=10.0
+        elif mode=='truncated':r.flags|=dns.flags.TC
+        else:r.set_rcode(dns.rcode.SERVFAIL);r.question.clear()
+        return r
+    monkeypatch.setattr(secure_lab.dns.query,'quic' if transport=='DoQ' else 'https',exchange)
+    cfg={**config(),'DnsTimeoutSeconds':1}
+    endpoint='localhost' if transport=='DoQ' else 'https://localhost/dns-query'
+    def run():return secure_lab.quic_probe(cfg,d,'example.com','A','127.0.0.1',endpoint,transport)
+    with scope(stop):
+        if mode=='cancel':
+            with pytest.raises(Cancelled):run()
+        else:
+            result=run()
+            assert result['Status']==('TIMEOUT' if mode=='late' else 'ERROR')
+            assert result['Records']=={}
+
+
+@pytest.mark.parametrize('timeout',[True,0,float('nan'),float('inf')])
+def test_ddr_http_invalid_timeout_before_io(timeout):
+    from ddr_http import post
+    with pytest.raises(ValueError,match='срок'):
+        post(None,'localhost',443,'/dns-query',b'x'*12,timeout)
+
+
+def test_ddr_http_cancel_before_frame_processing(monkeypatch):
+    import threading,ddr_http
+    from cancellation import scope,Cancelled
+    stop=threading.Event()
+    class Conn:
+        def settimeout(self,timeout):pass
+        def sendall(self,data):pass
+        def recv(self,size):
+            stop.set()
+            return b'invalid frame'
+    with scope(stop),pytest.raises(Cancelled):
+        ddr_http.post(Conn(),'localhost',443,'/dns-query',b'x'*12,1)
