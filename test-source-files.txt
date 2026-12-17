@@ -257,6 +257,7 @@ tests/test_v3238.py
 tests/test_v3239.py
 tests/test_v3240.py
 tests/test_v3241.py
+tests/test_v3242.py
 tests/test_v321.py
 tests/test_v4.py
 tests/test_v6.py

@@ -1,4 +1,6 @@
-# Isolated testing and CI (32.0.41)
+# Isolated testing and CI (32.0.42)
+
+In 32.0.42 local route inventory uses bounded subprocess capture with explicit UTF-8 decoding; overflow rejects only the affected component. The minimum is 681 tests.
 
 In 32.0.41 snapshot comparisons normalize gateway zone spelling while preserving interface identity, reject malformed envelopes and honor cancellation. The minimum is 676 tests.
 

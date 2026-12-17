@@ -6,7 +6,16 @@ from network_snapshot import validate_network
 from route_inventory import linux as gateways_linux, windows as gateways_windows, macos as gateways_macos
 
 
-def inventory(system=None, runner=subprocess.run, *, interface_reader=None, resolver_factory=None):
+def run_inventory(args, *, capture_output, text, encoding, errors, timeout, check):
+    import os
+    from route_process import run
+    result=run(args,capture_output=capture_output,text=text,encoding=encoding,errors=errors,timeout=timeout,env=os.environ.copy())
+    if result.output_limited:raise ValueError('Inventory command exceeded capture budget')
+    if check:result.check_returncode()
+    return result
+
+
+def inventory(system=None, runner=run_inventory, *, interface_reader=None, resolver_factory=None):
     checkpoint()
     if interface_reader is None:
         from network_tools import interfaces

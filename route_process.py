@@ -8,7 +8,7 @@ from cancellation import checkpoint
 from route_history import ROUTE_OUTPUT_LIMIT
 
 
-def run(args, *, capture_output, text, errors, timeout, env):
+def run(args, *, capture_output, text, errors, timeout, env, encoding=None):
     """Capture at most ROUTE_OUTPUT_LIMIT bytes per stream; kill on overflow or cancellation."""
     if not capture_output or not text:
         raise ValueError('Route process requires text capture')
@@ -70,7 +70,7 @@ def run(args, *, capture_output, text, errors, timeout, env):
         raise OSError('Route output readers did not terminate')
     if failed.is_set() and not limited:
         raise OSError('Route output read failed')
-    encoding = locale.getpreferredencoding(False)
+    encoding = encoding or locale.getpreferredencoding(False)
     output = [bytes(buf).decode(encoding, errors=errors).replace('\r\n', '\n').replace('\r', '\n') for buf in buffers]
     result = subprocess.CompletedProcess(args, process.returncode, *output)
     result.output_limited = limited
