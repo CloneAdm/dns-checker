@@ -1,4 +1,6 @@
-# Isolated testing and CI (32.0.28)
+# Isolated testing and CI (32.0.29)
+
+In 32.0.29 public IP probes validate HTTPS, family, timeout and cancellation before requests and after response closure. The minimum is 577 tests.
 
 In 32.0.28 HTTP/TLS uses shared URL validation and a canonical IDNA host. Invalid ports and ambiguous authorities are rejected before networking; IPv6 URL zone identifiers are not supported. The minimum is 565 tests.
 
