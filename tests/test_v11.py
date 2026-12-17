@@ -299,7 +299,8 @@ def test_incident_corrupt_state_cannot_transition(tmp_path):
     change(store,ident,'DNS_NO_POSITIVE','ACK')
     with store.connect() as c:c.execute("UPDATE incident_actions SET state='BROKEN'")
     with pytest.raises(ValueError,match='Повреждённое'):change(store,ident,'DNS_NO_POSITIVE','CLOSED')
-    assert len(history(store,ident,'DNS_NO_POSITIVE'))==1
+    with pytest.raises(ValueError,match='Повреждённое'):history(store,ident,'DNS_NO_POSITIVE')
+    with store.connect() as c:assert c.execute('SELECT count(*) FROM incident_actions WHERE run_id=?',(ident,)).fetchone()[0]==1
 
 @pytest.mark.parametrize('channel',['Webhook','Telegram'])
 def test_scheduled_delivery_propagates_explicit_stop(tmp_path,monkeypatch,channel):

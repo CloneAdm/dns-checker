@@ -47,16 +47,23 @@ def validate_network(data):
     if not isinstance(data,dict):raise ValueError('Некорректная сеть')
     for k in ('Interfaces','DefaultRoutes','SystemDNS'):
         if not isinstance(data.get(k),list) or len(data[k])>1000:raise ValueError('Некорректный блок '+k)
+    if 'Status' in data and data['Status'] not in ('OK','PARTIAL'):raise ValueError('Некорректный статус сети')
+    if 'Errors' in data and (not isinstance(data['Errors'],list) or len(data['Errors'])>1000 or any(not isinstance(v,str) or len(v)>512 or not v.isprintable() for v in data['Errors'])):raise ValueError('Некорректные ошибки сети')
+    if data.get('Status')=='OK' and data.get('Errors'):raise ValueError('Статус сети не согласован с ошибками')
     import ipaddress
-    names=set()
+    names=set();total_addresses=0
     for row in data['Interfaces']:
         checkpoint()
         if not isinstance(row,dict) or not isinstance(row.get('Name'),str) or not row['Name'].strip() or not row['Name'].isprintable() or len(row['Name'])>256 or row['Name'] in names or type(row.get('Up')) is not bool or not isinstance(row.get('Addresses'),list) or any(not isinstance(x,str) for x in row['Addresses']):raise ValueError('Некорректный интерфейс')
         if len(row['Addresses'])>1000:raise ValueError('Слишком много IP интерфейса')
-        for value in row['Addresses']:ipaddress.ip_address(value)
+        total_addresses+=len(row['Addresses'])
+        if total_addresses>10000:raise ValueError('Слишком много IP снимка')
+        for value in row['Addresses']:
+            checkpoint();ipaddress.ip_address(value)
         names.add(row['Name'])
     if any(not isinstance(x,str) for x in data['SystemDNS']) or any(not isinstance(x,dict) for x in data['DefaultRoutes']):raise ValueError('Некорректный DNS или маршрут')
-    for value in data['SystemDNS']:ipaddress.ip_address(value)
+    for value in data['SystemDNS']:
+        checkpoint();ipaddress.ip_address(value)
     for row in data['DefaultRoutes']:
         checkpoint()
         family=row.get('Family');gateway=row.get('Gateway');interface=row.get('Interface');metric=row.get('Metric')
@@ -65,6 +72,7 @@ def validate_network(data):
         if metric is not None and (type(metric) is not int or not 0<=metric<=4294967295):raise ValueError('Некорректная метрика маршрута')
         table=row.get('Table','main')
         if not (type(table) is int and 0<=table<=4294967295 or isinstance(table,str) and 1<=len(table)<=64 and table.isprintable()):raise ValueError('Некорректная таблица маршрута')
+    checkpoint()
 
 
 def compare(left,right):

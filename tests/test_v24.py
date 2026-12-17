@@ -221,3 +221,29 @@ def test_route_mtr_excessive_hops_not_evidence():
 def test_route_index_limit_guard(limit):
     from route_history import index_routes
     with pytest.raises(ValueError,match='Лимит'):index_routes({},limit)
+
+
+@pytest.mark.parametrize('extra',[{'Status':'UNKNOWN'},{'Errors':'broken'},{'Errors':['bad\nerror']},{'Errors':['x'*513]},{'Status':'OK','Errors':['failure']}])
+def test_snapshot_invalid_health_metadata(extra):
+    from network_snapshot import validate_network
+    net={'Interfaces':[],'DefaultRoutes':[],'SystemDNS':[],**extra}
+    with pytest.raises(ValueError):validate_network(net)
+
+
+def test_snapshot_total_address_budget():
+    from network_snapshot import validate_network
+    net={'Interfaces':[{'Name':str(i),'Up':True,'Addresses':['192.0.2.1']*1000} for i in range(11)],'DefaultRoutes':[],'SystemDNS':[]}
+    with pytest.raises(ValueError,match='Слишком много IP снимка'):validate_network(net)
+
+
+def test_snapshot_cancel_during_address_validation(monkeypatch):
+    import threading,ipaddress
+    from network_snapshot import validate_network
+    from cancellation import scope,Cancelled
+    stop=threading.Event();calls=[];original=ipaddress.ip_address
+    def address(value):
+        calls.append(value);result=original(value);stop.set();return result
+    monkeypatch.setattr(ipaddress,'ip_address',address)
+    with scope(stop),pytest.raises(Cancelled):
+        validate_network({'Interfaces':[{'Name':'eth0','Up':True,'Addresses':['192.0.2.1','192.0.2.2']}],'DefaultRoutes':[],'SystemDNS':[]})
+    assert calls==['192.0.2.1']
