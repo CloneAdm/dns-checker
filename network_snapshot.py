@@ -9,12 +9,13 @@ from pathlib import Path
 def capture(path):
     from cancellation import checkpoint
     checkpoint()
-    from local_network import inventory
-    data = {'Schema':1,'CapturedUTC':dt.datetime.now(dt.timezone.utc).isoformat(),'Network':inventory()}
     path = Path(path)
     import tempfile
     if path.exists() or path.is_symlink():raise FileExistsError(path)
-    validate_network(data['Network'])
+    from local_network import inventory
+    data = {'Schema':1,'CapturedUTC':dt.datetime.now(dt.timezone.utc).isoformat(),'Network':inventory()}
+    validate_saved_snapshot(data)
+    checkpoint()
     fd,tmp=tempfile.mkstemp(prefix='.network-',suffix='.partial',dir=path.parent)
     try:
         with os.fdopen(fd,'w',encoding='utf-8') as handle:
@@ -31,9 +32,21 @@ def load(path):
     path=Path(path)
     from strict_json import read_file
     data=read_file(path,1_000_000)
-    if not isinstance(data,dict) or type(data.get('Schema')) is not int or data['Schema']!=1 or not isinstance(data.get('Network'),dict):raise ValueError('Неизвестный формат снимка')
-    validate_network(data['Network'])
+    validate_saved_snapshot(data)
     return data
+
+
+def validate_saved_snapshot(data):
+    if not isinstance(data,dict) or type(data.get('Schema')) is not int or data['Schema']!=1 or not isinstance(data.get('Network'),dict):raise ValueError('Неизвестный формат снимка')
+    network=data['Network']
+    if network.get('Status') not in ('OK','PARTIAL'):raise ValueError('Некорректный статус снимка сети')
+    stamp=data.get('CapturedUTC')
+    if not isinstance(stamp,str) or len(stamp)>64:raise ValueError('Некорректное время снимка сети')
+    try:
+        parsed=dt.datetime.fromisoformat(stamp[:-1]+'+00:00' if stamp.endswith('Z') else stamp)
+        if parsed.utcoffset()!=dt.timedelta(0):raise ValueError('Expected UTC')
+    except ValueError as exc:raise ValueError('Некорректное время снимка сети') from exc
+    validate_network(network)
 
 
 def validate_network(data):

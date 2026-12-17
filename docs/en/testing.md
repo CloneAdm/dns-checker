@@ -1,4 +1,6 @@
-# Isolated testing and CI (32.0.53)
+# Isolated testing and CI (32.0.54)
+
+In 32.0.54 saved network snapshots require a valid UTC timestamp and OK/PARTIAL status; existing destinations are rejected before inventory. The minimum is 770 tests.
 
 In 32.0.53 route history validates IP tokens, bounds per-hop values, sorts observed TTLs and rejects invalid comparisons. The minimum is 759 tests.
 
