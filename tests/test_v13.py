@@ -45,7 +45,9 @@ def test_idempotency_key_order(tmp_path):
     with pytest.raises(ValueError,match='Повторная'):validate(r)
 
 
-def test_stale_delivery_cannot_overwrite_new_lease(tmp_path,monkeypatch):
+@pytest.mark.parametrize('late_failure',[False,True])
+def test_stale_delivery_cannot_overwrite_new_lease(tmp_path,monkeypatch,late_failure):
+    import httpx
     import observability as o,notification_queue as n,telegram_queue as t
     store=o.Store(tmp_path/'db');cfg=config();cfg['CollectorURL']='https://collector.example'
     monkeypatch.setenv('DNS_CHECKER_AGENT_TOKEN','token');monkeypatch.setenv('DNS_CHECKER_WEBHOOK_URL','https://hook.example');monkeypatch.setenv('DNS_CHECKER_WEBHOOK_SECRET','a'*32)
@@ -53,15 +55,18 @@ def test_stale_delivery_cannot_overwrite_new_lease(tmp_path,monkeypatch):
     ident=store.put(report(),collector=cfg['CollectorURL'],notification=(n.destination()[2],{}),telegram_notice=(t.destination()[2],'test'))
     def supersede(table):
         with store.connect() as c:c.execute('UPDATE '+table+' SET attempts=attempts+1,next_try=9999999999,last_error="IN_FLIGHT" WHERE id=?',(ident,))
-    monkeypatch.setattr(o,'agent_send',lambda *a,**k:supersede('outbox'))
+    def collector_send(*args,**kwargs):
+        supersede('outbox')
+        if late_failure:raise OSError('late')
+    monkeypatch.setattr(o,'agent_send',collector_send)
     assert store.deliver(cfg)['Attempts'][0]['Status']=='SUPERSEDED'
     def client(table):
-        class Client:
-            def __init__(self,**kw):pass
-            def __enter__(self):return self
-            def __exit__(self,*a):pass
-            def post(self,*a,**k):supersede(table);raise OSError('late')
-        return Client
+        def handler(request):
+            assert request.method=='POST'
+            supersede(table)
+            if late_failure:raise OSError('late')
+            return httpx.Response(200,json={'ok':True})
+        return lambda **kwargs:httpx.Client(transport=httpx.MockTransport(handler),**kwargs)
     assert n.deliver(store,cfg,client_factory=client('notifications'))['Attempts'][0]['Status']=='SUPERSEDED'
     assert t.deliver(store,cfg,client_factory=client('telegram_outbox'))['Attempts'][0]['Status']=='SUPERSEDED'
     for table in ('outbox','notifications','telegram_outbox'):

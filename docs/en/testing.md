@@ -1,6 +1,8 @@
-# Isolated testing and CI (32.0.14)
+# Isolated testing and CI (32.0.15)
 
-In 32.0.14 Windows CI avoids the stale Chocolatey installer URL. It uses an existing OpenSSL 3 CLI or OpenSSL 3.5.x from conda-forge in a separate temporary hosted-runner prefix. The pre-pytest version check remains mandatory. No local Windows installation changes are needed. The total minimum is 454 tests. Actual hosted Windows provisioning is not yet verified.
+In 32.0.15 three CI regressions from 32.0.14 are addressed: unexpected-skip diagnostics and concurrent-delivery HTTPX mocks. OpenSSL 3.5.10 provisioning succeeded on both Windows runners. The total minimum is 457 tests.
+
+In 32.0.14 Windows CI avoids the stale Chocolatey installer URL. It uses an existing OpenSSL 3 CLI or OpenSSL 3.5.x from conda-forge in a separate temporary hosted-runner prefix. The pre-pytest version check remains mandatory. No local Windows installation changes are needed. The total minimum is 454 tests. Hosted OpenSSL 3.5.10 provisioning was verified on both Windows runners in 32.0.14 CI.
 
 In 32.0.13 HTTP/TLS does not perform a network request if an explicitly selected source interface is unavailable, and cancellation prevents additional probes. The total minimum is 450 tests.
 

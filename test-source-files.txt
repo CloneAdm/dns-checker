@@ -218,6 +218,7 @@ tests/test_v3211.py
 tests/test_v3212.py
 tests/test_v3213.py
 tests/test_v3214.py
+tests/test_v3215.py
 tests/test_v321.py
 tests/test_v4.py
 tests/test_v6.py
