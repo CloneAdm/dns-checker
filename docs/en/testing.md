@@ -1,4 +1,6 @@
-# Isolated testing and CI (32.0.22)
+# Isolated testing and CI (32.0.23)
+
+In 32.0.23 the shared HTTP reader checks its budget before and after each chunk and rejects conflicting framing or declared-length overruns. The cooperative budget does not replace transport timeouts. The minimum is 515 tests.
 
 In 32.0.22 local test execution filters inherited Python, pytest and uv execution overrides while preserving index, certificate, proxy and cache settings. Use the explicit `--python` option when needed. This is not a general secret filter or sandbox. The minimum is 510 tests.
 
