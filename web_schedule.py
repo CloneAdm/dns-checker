@@ -15,21 +15,27 @@ class Conflict(ValueError):
 
 
 def read(path,engine):
+    from cancellation import checkpoint
+    from release_verify import read_bounded_file
+    checkpoint()
     path=Path(path)
-    try:
-        with path.open('rb') as handle:raw=handle.read(100001)
-    except FileNotFoundError:return {'Jobs':[],'Revision':hashlib.sha256(b'').hexdigest()}
-    if len(raw)>100000:raise ValueError('Расписание слишком большое')
+    try:raw=read_bounded_file(path,100000,'Расписание слишком большое')
+    except FileNotFoundError:
+        if path.exists() or path.is_symlink():raise
+        return {'Jobs':[],'Revision':hashlib.sha256(b'').hexdigest()}
     return {'Jobs':scheduler.validate(loads(raw.decode('utf-8-sig')),engine),'Revision':hashlib.sha256(raw).hexdigest()}
 
 
 def write(path,engine,jobs,revision):
+    from cancellation import checkpoint
+    checkpoint()
     # Пустой массив явно удаляет все задания; запуск пустого расписания запрещён.
     if jobs!=[]:jobs=scheduler.validate(jobs,engine)
     path=Path(path)
     try:
         with scheduler.exclusive(path):
             if revision!=read(path,engine)['Revision']:raise Conflict('Расписание изменилось; перечитайте его')
+            checkpoint()
             if jobs:scheduler.save(path,jobs,engine)
             else:path.unlink(missing_ok=True)
             return read(path,engine)

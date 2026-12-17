@@ -290,3 +290,49 @@ def test_tls_min_days_rule(tls,expected):
     from report_rules import evaluate
     r=report();r['Network']={'HTTP':[{'HTTPStatus':200,'TLS':tls}]}
     assert evaluate(r,[{'name':'tls','kind':'tls-min-days','minimum_days':14}])['Status']==expected
+
+
+
+def test_scheduler_save_cancel_before_atomic_replace(tmp_path,monkeypatch):
+    import os,scheduler
+    from cancellation import scope,Cancelled
+    stop=threading.Event()
+    path=tmp_path/'schedule.json';path.write_bytes(b'original')
+    original=os.fsync
+    def sync(fd):
+        original(fd);stop.set()
+    monkeypatch.setattr(os,'fsync',sync)
+    with scope(stop),pytest.raises(Cancelled):
+        scheduler.save(path,[{'name':'a','domain':'example.com'}],d)
+    assert path.read_bytes()==b'original' and list(tmp_path.iterdir())==[path]
+
+
+def test_scheduled_probe_cancel_during_row_iteration():
+    import scheduled_probes
+    from cancellation import Cancelled
+    stop=threading.Event()
+    def rows():
+        stop.set()
+        yield {'Status':'OK','Records':{'192.0.2.1':30}}
+        pytest.fail('cancelled probe consumed another row')
+    with pytest.raises(Cancelled):
+        scheduled_probes.measure(config(),d,{},rows(),stop=stop)
+
+
+def test_scheduled_probe_bounded_records():
+    import scheduled_probes
+    with pytest.raises(ValueError,match='DNS-записи'):
+        scheduled_probes.measure(config(),d,{},[{'Status':'OK','Records':{str(i):1 for i in range(4097)}}])
+
+
+def test_web_schedule_rejects_directory_before_read(tmp_path):
+    from web_schedule import read
+    with pytest.raises(ValueError,match='обычный файл'):
+        read(tmp_path,d)
+
+
+def test_web_schedule_read_cancel_before_io(tmp_path):
+    from web_schedule import read
+    from cancellation import scope,Cancelled
+    stop=threading.Event();stop.set()
+    with scope(stop),pytest.raises(Cancelled):read(tmp_path/'missing',d)

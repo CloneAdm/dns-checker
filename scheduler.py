@@ -8,20 +8,21 @@ from pathlib import Path
 def load(path,engine):
     from cancellation import checkpoint
     checkpoint()
-    from tools_cli import domains
     path=Path(path)
-    if path.stat().st_size>100_000:raise ValueError('Слишком большой файл задач')
     from strict_json import read_file
     data=read_file(path)
     return validate(data,engine)
 
 
 def validate(data,engine):
+    from cancellation import checkpoint
+    checkpoint()
     from tools_cli import domains
     if not isinstance(data,list) or not 1<=len(data)<=20:raise ValueError('Нужно 1–20 задач')
     from observability import NAME
     jobs=[]; seen=set()
     for job in data:
+        checkpoint()
         if not isinstance(job,dict) or set(job)-{'name','domain','interval','group','type','transport','icmp','http','ports','notify','collector'}:raise ValueError('Неизвестный параметр задачи')
         name=job.get('name',''); interval=job.get('interval',300)
         if not isinstance(name,str) or not NAME.fullmatch(name) or name in seen or type(interval) is not int or not 30<=interval<=86400:raise ValueError('Уникальное имя и интервал 30–86400 секунд')
@@ -32,17 +33,23 @@ def validate(data,engine):
         if not all(isinstance(v,str) for v in (group,kind,transport)) or group not in engine.GROUPS or kind not in engine.TYPES or transport not in engine.TRANSPORTS:raise ValueError('Недопустимый режим задачи')
         from scheduled_probes import validate as validate_probes
         jobs.append(dict(name=name,domain=domain[0],interval=interval,group=group,type=kind,transport=transport,**validate_probes(job)));seen.add(name)
+    checkpoint()
     return jobs
 
 
 def save(path,jobs,engine):
     import tempfile
-    path=Path(path); jobs=validate(jobs,engine); path.parent.mkdir(parents=True,exist_ok=True)
+    from cancellation import checkpoint
+    checkpoint()
+    path=Path(path); jobs=validate(jobs,engine)
+    checkpoint()
+    path.parent.mkdir(parents=True,exist_ok=True)
     import os
     tmp=None
     try:
         with tempfile.NamedTemporaryFile(mode='w',encoding='utf-8',dir=path.parent,delete=False) as f:
             tmp=Path(f.name);json.dump(jobs,f,ensure_ascii=False,indent=2,allow_nan=False);f.write('\n');f.flush();os.fsync(f.fileno())
+        checkpoint()
         tmp.replace(path)
     finally:
         if tmp is not None:tmp.unlink(missing_ok=True)
@@ -50,17 +57,21 @@ def save(path,jobs,engine):
 
 
 def validate_runtime_jobs(jobs):
+    from cancellation import checkpoint
     from observability import NAME
+    checkpoint()
     if not isinstance(jobs,(list,tuple)) or not 1<=len(jobs)<=20:
         raise ValueError('Нужно 1–20 задач')
     from scheduled_probes import validate as validate_probes
     names=set();plan=[]
     for job in jobs:
+        checkpoint()
         if not isinstance(job,dict):raise ValueError('Некорректная задача')
         name=job.get('name');interval=job.get('interval')
         if not isinstance(name,str) or not NAME.fullmatch(name) or name in names or type(interval) is not int or not 30<=interval<=86400:
             raise ValueError('Уникальное имя и интервал 30–86400 секунд')
         plan.append({**job,**validate_probes(job)});names.add(name)
+    checkpoint()
     return plan
 
 

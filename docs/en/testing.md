@@ -1,4 +1,6 @@
-# Isolated testing and CI (45.6.0)
+# Isolated testing and CI (45.7.0)
+
+45.7.0: cancellation before atomic schedule replacement, bounded web editor reads and measurement preparation. Minimum 1159 tests; CI and manual Windows verification pending.
 
 45.6.0: availability separates rule evaluation errors from invalid payloads; canonical UTC coverage and consistent DNS evidence for ICMP/TCP PASS. Minimum 1154 tests; CI and manual Windows verification pending.
 
