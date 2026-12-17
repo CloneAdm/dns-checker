@@ -2,6 +2,7 @@
 import datetime as dt
 import json
 import os
+import ipaddress
 from pathlib import Path
 
 
@@ -49,10 +50,27 @@ def validate_network(data):
     if any(not isinstance(x,str) for x in data['SystemDNS']) or any(not isinstance(x,dict) for x in data['DefaultRoutes']):raise ValueError('Некорректный DNS или маршрут')
     for value in data['SystemDNS']:ipaddress.ip_address(value)
     for row in data['DefaultRoutes']:
-        family=row.get('Family');gateway=row.get('Gateway');interface=row.get('Interface');metric=row.get('Metric')
-        if type(family) is not int or family not in (4,6) or not isinstance(interface,str) or not interface or not interface.isprintable():raise ValueError('Некорректный маршрут')
-        if gateway is not None and (not isinstance(gateway,str) or ipaddress.ip_address(gateway).version!=family):raise ValueError('Некорректный шлюз')
-        if metric is not None and (type(metric) is not int or not 0<=metric<=4294967295):raise ValueError('Некорректная метрика маршрута')
+        canonical_route(row)
+
+
+def canonical_route(row):
+    family=row.get('Family');gateway=row.get('Gateway');interface=row.get('Interface');metric=row.get('Metric')
+    if type(family) is not int or family not in (4,6) or not isinstance(interface,str) or not interface.strip() or not interface.isprintable() or len(interface)>256:
+        raise ValueError('Некорректный маршрут')
+    if gateway is not None:
+        if not isinstance(gateway,str):raise ValueError('Некорректный шлюз')
+        address=ipaddress.ip_address(gateway)
+        if address.version!=family:raise ValueError('Некорректный шлюз')
+        gateway=None if address.is_unspecified else str(address)
+    if metric is not None and (type(metric) is not int or not 0<=metric<=4294967295):
+        raise ValueError('Некорректная метрика маршрута')
+    result={'Family':family,'Gateway':gateway,'Interface':interface,'Metric':metric}
+    if 'Table' in row:
+        table=row['Table']
+        if not (type(table) is int and 0<=table<=4294967295 or isinstance(table,str) and table.strip() and table.isprintable() and len(table)<=128):
+            raise ValueError('Некорректная таблица маршрута')
+        result['Table']=table
+    return result
 
 
 def compare(left,right):
@@ -63,7 +81,7 @@ def compare(left,right):
     def indexed(data):
         return {r['Name']:{'Up':r['Up'],'Addresses':sorted({norm(x) for x in r['Addresses']})} for r in data['Interfaces']}
     def routes(data):
-        return {json.dumps({**r,'Gateway':norm(r['Gateway']) if r.get('Gateway') else None},sort_keys=True,ensure_ascii=False) for r in data['DefaultRoutes']}
+        return {json.dumps(canonical_route(r),sort_keys=True,ensure_ascii=False) for r in data['DefaultRoutes']}
     x,y=indexed(a),indexed(b);ra,rb=routes(a),routes(b)
     changes=[{'Name':k,'Before':x.get(k),'After':y.get(k)} for k in sorted(x.keys()|y.keys()) if x.get(k)!=y.get(k)]
     dns_a,dns_b=([norm(x) for x in d['SystemDNS']] for d in (a,b))

@@ -1,4 +1,6 @@
-# Тестирование 32.0.29: изолированная среда
+# Тестирование 32.0.30: изолированная среда
+
+В 32.0.30 сравнение сетевых снимков учитывает канонические поля маршрута, проверяет интерфейс и таблицу. Минимум — 587 тестов.
 
 В 32.0.29 внешние IP проверяют HTTPS, семейство, тайм-аут и отмену до отправки запроса и после закрытия ответа. Минимум — 577 тестов.
 
@@ -82,7 +84,7 @@ Docker строит отдельный Linux-образ из снимка фай
 ```powershell
 $img = docker inspect dns-checker-ci-runner-1 --format '{{.Image}}'
 $base = docker image inspect $img --format '{{index .RepoDigests 0}}'
-Get-Content -Raw Dockerfile.runner | docker build --build-arg "RUNNER_BASE=$base" -t dns-checker-runner:32.0.29 -
+Get-Content -Raw Dockerfile.runner | docker build --build-arg "RUNNER_BASE=$base" -t dns-checker-runner:32.0.30 -
 ```
 
 Если контейнер уже удалён, возьмите digest сохранённого исходного образа через `docker image ls --digests`. Если digest отсутствует, укажите проверенный version tag вручную. Образ не содержит кода, конфигурации или токенов проектов. После безопасной перерегистрации, из папки существующего Compose с его фактическим именем файла (здесь `compose.yaml` — пример), используйте `compose.runner.override.yaml` из DNS Checker:

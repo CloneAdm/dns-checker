@@ -1,4 +1,6 @@
-# Isolated testing and CI (32.0.29)
+# Isolated testing and CI (32.0.30)
+
+In 32.0.30 snapshot comparison uses canonical route fields and validates the interface and route table. The minimum is 587 tests.
 
 In 32.0.29 public IP probes validate HTTPS, family, timeout and cancellation before requests and after response closure. The minimum is 577 tests.
 
