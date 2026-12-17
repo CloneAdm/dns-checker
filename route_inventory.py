@@ -32,9 +32,24 @@ def record(family, gateway, interface, metric):
     return {'Family':family,'Gateway':gateway,'Interface':interface,'Metric':metric}
 
 
+def table_id(value):
+    if not (type(value) is int and 0 <= value <= 4294967295 or
+            isinstance(value, str) and value.strip() and value.isprintable() and len(value) <= 128):
+        raise ValueError('Invalid route table')
+    return value
+
+
 def linux(raw, family):
-    return [{**record(family, row.get('gateway'), row.get('dev'), row.get('metric')), 'Table':row.get('table','main')}
-            for row in rows(raw) if row.get('dst') == 'default']
+    if type(family) is not int or family not in (4, 6):
+        raise ValueError('Invalid route family')
+    prefix = '0.0.0.0/0' if family == 4 else '::/0'
+    result = []
+    for row in rows(raw):
+        if row.get('dst') not in ('default', prefix):
+            raise ValueError('Unexpected Linux route prefix')
+        result.append({**record(family, row.get('gateway'), row.get('dev'), row.get('metric')),
+                       'Table':table_id(row.get('table','main'))})
+    return result
 
 
 def windows(raw):

@@ -69,10 +69,9 @@ def canonical_route(row):
         raise ValueError('Некорректная метрика маршрута')
     result={'Family':family,'Gateway':gateway,'Interface':interface,'Metric':metric}
     if 'Table' in row:
-        table=row['Table']
-        if not (type(table) is int and 0<=table<=4294967295 or isinstance(table,str) and table.strip() and table.isprintable() and len(table)<=128):
-            raise ValueError('Некорректная таблица маршрута')
-        result['Table']=table
+        from route_inventory import table_id
+        try:result['Table']=table_id(row['Table'])
+        except ValueError as exc:raise ValueError('Некорректная таблица маршрута') from exc
     return result
 
 

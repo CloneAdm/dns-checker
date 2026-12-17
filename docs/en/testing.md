@@ -1,4 +1,6 @@
-# Isolated testing and CI (32.0.43)
+# Isolated testing and CI (32.0.44)
+
+In 32.0.44 Linux default-route parsing validates the address family, explicit default prefixes and table identifiers; snapshot validation shares the table policy. The minimum is 701 tests.
 
 In 32.0.43 Windows route inventory reports PowerShell failures instead of accepting empty output, and emits an explicit JSON array for an empty result. The minimum is 689 tests.
 
