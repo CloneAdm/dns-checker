@@ -1,5 +1,5 @@
 # Use ONLY with -p dns-checker-ci and the existing runner Compose file.
 services:
   runner:
-    image: dns-checker-runner:32.0.61
+    image: dns-checker-runner:32.0.62
     shm_size: 512m

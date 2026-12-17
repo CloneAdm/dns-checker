@@ -1,4 +1,6 @@
-# Isolated testing and CI (32.0.61)
+# Isolated testing and CI (32.0.62)
+
+32.0.62 labels probe status explicitly and presents measured MTR nonresponse percentages without inferring packet loss at a downstream destination. Minimum 828 tests.
 
 32.0.61 refuses comparison of failed route probes and parses authoritative structured output independently of the display field. Legacy and partial observations remain supported. Minimum 817 tests.
 
