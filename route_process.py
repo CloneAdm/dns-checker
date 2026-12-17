@@ -1,4 +1,6 @@
 """Bound route subprocess output while it is being produced."""
+import codecs
+import io
 import locale
 import math
 import os
@@ -28,14 +30,21 @@ def _stop_process(process, grouped):
 
 def run(args, *, capture_output, text, errors, timeout, env, encoding=None):
     """Capture at most ROUTE_OUTPUT_LIMIT bytes per stream; kill on overflow or cancellation."""
-    if not capture_output or not text:
+    if capture_output is not True or text is not True:
         raise ValueError('Route process requires text capture')
     if type(timeout) not in (int, float) or not 0 < timeout <= 180 or not math.isfinite(timeout):
         raise ValueError('Invalid route process timeout')
+    encoding = locale.getpreferredencoding(False) if encoding is None else encoding
+    try:
+        codecs.lookup(encoding)
+        codecs.lookup_error(errors)
+        with io.TextIOWrapper(io.BytesIO(), encoding=encoding, errors=errors):
+            pass
+    except (LookupError, TypeError) as exc:
+        raise ValueError('Invalid route process text codec') from exc
     checkpoint()
     deadline = time.monotonic() + timeout
     grouped = os.name == 'posix'
-    process = subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env, **({'start_new_session': True} if grouped else {}))
     overflow = threading.Event()
     failed = threading.Event()
     buffers = [bytearray(), bytearray()]
@@ -55,10 +64,12 @@ def run(args, *, capture_output, text, errors, timeout, env, encoding=None):
         except (OSError, ValueError):
             failed.set()
 
-    threads = [threading.Thread(target=drain, args=(stream, target), daemon=True)
-               for stream, target in zip((process.stdout, process.stderr), buffers)]
+    threads = []
     started = []
+    process = subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env, **({'start_new_session': True} if grouped else {}))
     try:
+        threads = [threading.Thread(target=drain, args=(stream, target), daemon=True)
+                   for stream, target in zip((process.stdout, process.stderr), buffers)]
         for thread in threads:
             thread.start()
             started.append(thread)
@@ -84,8 +95,8 @@ def run(args, *, capture_output, text, errors, timeout, env, encoding=None):
             finally:
                 for thread in started:
                     thread.join(timeout=0.5)
-                for stream, thread in zip((process.stdout, process.stderr), threads):
-                    if thread not in started:
+                for i, stream in enumerate((process.stdout, process.stderr)):
+                    if i >= len(threads) or threads[i] not in started:
                         stream.close()
     checkpoint()
     limited = overflow.is_set()
@@ -93,7 +104,6 @@ def run(args, *, capture_output, text, errors, timeout, env, encoding=None):
         raise OSError('Route output readers did not terminate')
     if failed.is_set() and not limited:
         raise OSError('Route output read failed')
-    encoding = encoding or locale.getpreferredencoding(False)
     output = [bytes(buf).decode(encoding, errors=errors).replace('\r\n', '\n').replace('\r', '\n') for buf in buffers]
     result = subprocess.CompletedProcess(args, process.returncode, *output)
     result.output_limited = limited

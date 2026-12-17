@@ -1,4 +1,6 @@
-# Isolated testing and CI (32.0.55)
+# Isolated testing and CI (32.0.56)
+
+In 32.0.56 capture options and text codecs are validated before launch; reader construction failure terminates the child and closes both pipes. The minimum is 784 tests.
 
 In 32.0.55 local route inventory decodes UTF-8 strictly and accepts an initial BOM; corrupt or non-text output rejects the affected component. The minimum is 776 tests.
 
