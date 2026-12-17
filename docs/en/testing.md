@@ -1,4 +1,6 @@
-# Isolated testing and CI (44.8.0)
+# Isolated testing and CI (44.8.1)
+
+44.8.1: explicit hosted CI regression list synchronized with policy. The evidence builder validates manual Windows claims before opening reports; the auditor repeats validation. Minimum 1084 tests; CI and manual Windows verification pending.
 
 44.8.0: the public ZIP builder compiles Python files from the trusted source snapshot without execution or pyc output. The full manifest is checked on every OS. Minimum 1079 tests; CI and manual Windows verification pending.
 

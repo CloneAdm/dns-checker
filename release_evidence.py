@@ -9,7 +9,7 @@ import xml.etree.ElementTree as ET
 
 from cancellation import checkpoint
 from release_build import ROOT,ensure_new,project_version,publish_file,temporary_output,version_tuple
-from release_gate import MATRIX,PORTABLE_NAMES,audit,digest,positive_id
+from release_gate import MATRIX,PORTABLE_NAMES,audit,digest,positive_id,check_manual_windows
 from release_verify import read_bounded_file
 from strict_json import loads
 
@@ -53,6 +53,7 @@ def assemble(run_file,jobs_file,manual_file,target,repo,commit,version,*,artifac
     run=read_json(run_file);jobs=read_json(jobs_file);manual=read_json(manual_file)
     run_id,by_name=metadata(run,jobs,repo,commit,version)
     if type(portable) is not bool or portable and artifacts_file is None:raise ValueError('Portable требует список артефактов')
+    check_manual_windows(manual,commit,version)
     artifacts=None;portable_rows=None
     if artifacts_file is not None:
         from release_artifacts import artifact_plan,junit_bytes,portable_plan

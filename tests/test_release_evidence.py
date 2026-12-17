@@ -113,3 +113,24 @@ def test_evidence_schema4_portable_roundtrip(tmp_path,monkeypatch):
     target=tmp_path/'manifest.json'
     result=evidence.assemble(*saved(tmp_path,run,jobs,manual),target,REPO,COMMIT,VERSION,artifacts_file=listing,portable=True)
     assert result['PortableHashesVerified'] and json.loads(target.read_text())['schema']==4
+
+
+
+@pytest.mark.parametrize('mutation',['commit','version','check','future','timezone'])
+def test_evidence_manual_preflight_before_report_access(tmp_path,monkeypatch,mutation):
+    run,jobs,manual=inputs(tmp_path)
+    if mutation=='commit':manual['commit']='b'*40
+    elif mutation=='version':manual['version']='42.7.0'
+    elif mutation=='check':manual['checks']['resize']=False
+    elif mutation=='future':manual['checked_utc']=(dt.datetime.now(dt.timezone.utc)+dt.timedelta(days=1)).isoformat()
+    elif mutation=='timezone':manual['checked_utc']='2026-01-01T00:00:00'
+    paths=saved(tmp_path,run,jobs,manual)
+    original=evidence.read_bounded_file
+    def guarded(path,*args,**kwargs):
+        assert path.suffix not in ('.xml','.zip'), 'manual preflight reached report'
+        return original(path,*args,**kwargs)
+    monkeypatch.setattr(evidence,'read_bounded_file',guarded)
+    target=tmp_path/'manifest.json'
+    with pytest.raises(ValueError):
+        evidence.assemble(*paths,target,REPO,COMMIT,VERSION)
+    assert not target.exists()

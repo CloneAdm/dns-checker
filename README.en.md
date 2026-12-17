@@ -1,4 +1,4 @@
-# DNS Checker 44.8.0
+# DNS Checker 44.8.1
 
 [Isolated testing and CI](docs/en/testing.md)
 

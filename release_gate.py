@@ -51,6 +51,21 @@ def utc_time(value):
     return stamp.astimezone(dt.timezone.utc).isoformat()
 
 
+def check_manual_windows(manual,expected_commit,expected_version,*,now=None):
+    """Validate the claimed manual check before accessing expensive artifacts."""
+    checkpoint()
+    if not isinstance(manual,dict) or set(manual)!={'commit','version','checked_utc','checks'} or manual['commit']!=expected_commit or manual['version']!=expected_version:
+        raise ValueError('Ручная проверка Windows не привязана к версии')
+    checks=manual['checks']
+    if not isinstance(checks,dict) or set(checks)!=MANUAL_CHECKS or any(value is not True for value in checks.values()):
+        raise ValueError('Ручная проверка Windows не завершена')
+    checked=utc_time(manual['checked_utc'])
+    now=dt.datetime.now(dt.timezone.utc) if now is None else now
+    if not isinstance(now,dt.datetime) or now.utcoffset() is None:raise ValueError('Требуется время проверки с часовым поясом')
+    if dt.datetime.fromisoformat(checked)>now+dt.timedelta(minutes=5):raise ValueError('Ручная проверка датирована будущим')
+    return checked
+
+
 def artifact_pins(rows,attempt):
     from release_artifacts import MAX_ZIP
     expected={f'junit-{os}-{python}' for os,python in MATRIX}
@@ -144,16 +159,7 @@ def audit(manifest,expected_commit,expected_hash,expected_version,*,now=None,exp
         pairs.add(pair);ids.add(ident)
         name=f'junit-{pair[0]}-{pair[1]}.xml'
         planned.append((pair,ident,name,digest(row['report_sha256'])))
-    manual=data['manual_windows']
-    if not isinstance(manual,dict) or set(manual)!={'commit','version','checked_utc','checks'} or manual['commit']!=expected_commit or manual['version']!=expected_version:
-        raise ValueError('Ручная проверка Windows не привязана к версии')
-    checks=manual['checks']
-    if not isinstance(checks,dict) or set(checks)!=MANUAL_CHECKS or any(value is not True for value in checks.values()):
-        raise ValueError('Ручная проверка Windows не завершена')
-    checked=utc_time(manual['checked_utc'])
-    now=dt.datetime.now(dt.timezone.utc) if now is None else now
-    if not isinstance(now,dt.datetime) or now.utcoffset() is None:raise ValueError('Требуется время проверки с часовым поясом')
-    if dt.datetime.fromisoformat(checked)>now+dt.timedelta(minutes=5):raise ValueError('Ручная проверка датирована будущим')
+    checked=check_manual_windows(data['manual_windows'],expected_commit,expected_version,now=now)
     results=[];total_bytes=0;inventories={}
     # Validate all metadata before opening any report. Verify the same immutable
     # bytes whose hash was checked, rather than reopening the source path.
