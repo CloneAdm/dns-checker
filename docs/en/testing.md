@@ -1,4 +1,6 @@
-# Isolated testing and CI (32.0.65)
+# Isolated testing and CI (32.0.66)
+
+32.0.66 validates the complete DNSSEC anchor ZIP layout and each payload before CMS verification; cancellation remains supported. Minimum 857 tests.
 
 32.0.65 validates exact ZIP stored/deflated payload spans with bounded chunks, CRC, decompressor EOF and actual sizes. Minimum 851 tests.
 

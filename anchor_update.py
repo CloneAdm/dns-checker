@@ -83,13 +83,18 @@ def review(path,ca,pin,expected=None,now=None):
             infos=z.infolist()
             if len(infos)!=2 or {i.filename for i in infos}!=set(limits):raise ValueError('Некорректный состав пакета ключей')
             from release_verify import check_headers
+            from zip_layout import archive_limits, validate_payload
+            boundaries=archive_limits(raw,infos,z.start_dir,z.comment)
             for i in infos:
                 checkpoint()
-                check_headers(raw,i)
+                start=check_headers(raw,i,boundaries[i.header_offset])
                 if i.compress_type not in (zipfile.ZIP_STORED,zipfile.ZIP_DEFLATED):raise ValueError('Неподдерживаемое сжатие пакета ключей')
                 if i.external_attr & 0x410 or i.orig_filename!=i.filename or i.flag_bits&1 or stat.S_IFMT(i.external_attr>>16) not in (0,stat.S_IFREG) or not 0<i.file_size<=limits[i.filename]:raise ValueError('Недопустимая запись пакета')
+                validate_payload(raw,i,start)
+            checkpoint()
             files={i.filename:z.read(i) for i in infos}
     except (zipfile.BadZipFile,RuntimeError,NotImplementedError) as exc:raise ValueError('Некорректный ZIP ключей') from exc
+    checkpoint()
     with tempfile.TemporaryDirectory() as directory:
         d=Path(directory)
         for name,content in files.items():(d/name).write_bytes(content)
