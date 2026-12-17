@@ -183,6 +183,7 @@ def create_app(database, read_token=None, agent_tokens=None, schedule_file=None,
                 body.extend(chunk)
         try:await asyncio.wait_for(read_body(),timeout=20)
         except asyncio.TimeoutError:raise HTTPException(408,'Истекло время приёма отчёта')
+        if length is not None and int(length)!=len(body):raise HTTPException(400,'Длина отчёта не соответствует телу')
         try:
             from starlette.concurrency import run_in_threadpool
             def validate_and_store():

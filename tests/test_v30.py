@@ -270,3 +270,17 @@ def test_release_layout_rejects_unaccounted_bytes(tmp_path,kind):
         raw[i+4]^=1
     p=tmp_path/'bad.zip';p.write_bytes(raw)
     with pytest.raises((ValueError,zipfile.BadZipFile)):verify(p)
+
+
+
+@pytest.mark.parametrize('delta',[-1,1])
+def test_ingest_content_length_mismatch_no_persistence(tmp_path,delta):
+    import json,uuid
+    from fastapi.testclient import TestClient
+    from web_dashboard import create_app
+    from test_v6 import report
+    token='a'*32
+    body=json.dumps({'id':str(uuid.uuid4()),'agent':'local','profile':'default','report':report()}).encode()
+    with TestClient(create_app(tmp_path/'db',agent_tokens={'local':token})) as c:
+        r=c.post('/api/v1/ingest',headers={'Authorization':'Bearer '+token,'Content-Type':'application/json','Content-Length':str(len(body)+delta)},content=body)
+        assert r.status_code==400 and c.get('/api/v1/runs').json()==[]

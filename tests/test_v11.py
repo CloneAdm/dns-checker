@@ -403,3 +403,55 @@ def test_availability_noncanonical_received_not_counted_as_coverage(tmp_path,sta
     r=summarize(store,'pc','direct','example.com',now=dt.datetime(2026,1,2,tzinfo=dt.timezone.utc),interval=60,verify=True)
     assert r['Coverage']['InvalidTimestamps']==1 and r['Coverage']['ObservedSlots']==0
     assert r['Verification']['Invalid']==1 and r['Verification']['Valid']==0
+
+
+
+def test_sse_slot_released_when_response_fails_before_iteration(monkeypatch):
+    import asyncio
+    from web_live import LimitedStreamingResponse,StreamingResponse
+    async def run():
+        slots=asyncio.Semaphore(1)
+        async def broken(*args):
+            assert slots.locked()
+            raise RuntimeError('disconnect before iteration')
+        monkeypatch.setattr(StreamingResponse,'__call__',broken)
+        async def stream():
+            pytest.fail('stream unexpectedly iterated')
+            yield ''
+        response=LimitedStreamingResponse(slots,stream())
+        with pytest.raises(RuntimeError,match='disconnect'):
+            await response({},None,None)
+        assert not slots.locked()
+    asyncio.run(run())
+
+
+def test_sse_full_slots_return_busy_without_streaming():
+    import asyncio
+    from web_live import LimitedStreamingResponse
+    async def run():
+        slots=asyncio.Semaphore(0);messages=[]
+        async def send(value):messages.append(value)
+        async def stream():
+            pytest.fail('busy response started streaming')
+            yield ''
+        await LimitedStreamingResponse(slots,stream())({'type':'http'},None,send)
+        assert messages[0]['status']==503
+    asyncio.run(run())
+
+
+def test_sse_unavailable_store_reports_error(tmp_path,monkeypatch):
+    import sqlite3
+    from fastapi.testclient import TestClient
+    from web_dashboard import create_app
+    from observability import Store
+    def unavailable(*args):raise sqlite3.OperationalError('private database details')
+    monkeypatch.setattr(Store,'list',unavailable)
+    with TestClient(create_app(tmp_path/'db')) as c:
+        r=c.get('/api/v1/live?samples=1')
+    assert r.status_code==200 and '"UNAVAILABLE"' in r.text and 'private database details' not in r.text
+
+
+def test_sse_duplicate_run_id_rejected():
+    from web_live import snapshot
+    row={'received':'2026-01-01','agent':'pc','profile':'direct','domain':'example.com','queries':1,'successful':1,'id':'same'}
+    assert snapshot([row,dict(row)])=={'Error':'INVALID_SNAPSHOT'}

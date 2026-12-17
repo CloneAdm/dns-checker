@@ -1,14 +1,16 @@
 """Живая сводка SSE: только чтение, ограниченные потоки, без внешних скриптов."""
 import asyncio
 import json
+import sqlite3
 from fastapi import Request, HTTPException
-from fastapi.responses import HTMLResponse, PlainTextResponse, StreamingResponse
+from fastapi.responses import HTMLResponse, PlainTextResponse, StreamingResponse, JSONResponse
 from starlette.concurrency import run_in_threadpool
 
 PAGE = """<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>DNS Checker · Live</title><style>body{font:16px system-ui;background:#111b29;color:#e3edf6;margin:2rem}a{color:#8ddce9}section{background:#1b293c;padding:1rem;margin:1rem 0;overflow:auto;border-radius:8px}table{border-collapse:collapse;width:100%}td,th{padding:.6rem;text-align:left;border-bottom:1px solid #35475b}h1,h2,strong{color:#a6e5f3}meter{accent-color:#5dcbb5}</style><a href="/">← История</a><h1>Живая сводка</h1><p id="state">Подключение…</p><section><h2>Последние 20 запусков</h2><p><strong id="totals">—</strong> положительных DNS-ответов</p><meter id="ratio" min="0" max="100" value="0"></meter></section><section><table><thead><tr><th>Время UTC</th><th>Агент</th><th>Профиль</th><th>Домен</th><th>DNS</th></tr></thead><tbody id="rows"></tbody></table></section><script src="/live.js" defer></script></html>"""
 SCRIPT = """const state=document.getElementById('state');const totals=document.getElementById('totals');const ratio=document.getElementById('ratio');const rows=document.getElementById('rows');const stream=new EventSource('/api/v1/live');
 stream.onmessage=e=>{try{
  const d=JSON.parse(e.data);
+ if(d&&d.Error==='UNAVAILABLE'){state.textContent='Хранилище временно недоступно (показан последний снимок)';return}
  const count=n=>Number.isSafeInteger(n)&&n>=0;
  if(!Array.isArray(d.RecentRuns)||d.RecentRuns.length>20||!count(d.Successful)||!count(d.Queries)||d.Successful>d.Queries)throw Error('invalid snapshot');
  const fragment=document.createDocumentFragment();let successful=0,queries=0;
@@ -26,7 +28,7 @@ stream.onerror=()=>{state.textContent='Переподключение… (пок
 def snapshot(rows):
     if not isinstance(rows,list) or len(rows)>20:
         return {'Error':'INVALID_SNAPSHOT'}
-    clean=[]
+    clean=[];ids=set()
     bounds={'received':64,'agent':64,'profile':64,'domain':253}
     for row in rows:
         if not isinstance(row,dict) or not all(isinstance(row.get(k),str) and 1<=len(row[k])<=limit and row[k].isprintable() for k,limit in bounds.items()):
@@ -35,9 +37,26 @@ def snapshot(rows):
         if type(queries) is not int or type(successful) is not int or not 0<=successful<=queries<=100000:
             return {'Error':'INVALID_SNAPSHOT'}
         if 'id' in row and (not isinstance(row['id'],str) or not 1<=len(row['id'])<=64 or not row['id'].isprintable()):return {'Error':'INVALID_SNAPSHOT'}
+        if 'id' in row:
+            if row['id'] in ids:return {'Error':'INVALID_SNAPSHOT'}
+            ids.add(row['id'])
         if 'ips' in row and (type(row['ips']) is not int or not 0<=row['ips']<=100000):return {'Error':'INVALID_SNAPSHOT'}
         clean.append({k:row[k] for k in (*bounds,'queries','successful','id','ips') if k in row})
     return {'RecentRuns':clean,'Queries':sum(r['queries'] for r in clean),'Successful':sum(r['successful'] for r in clean)}
+
+
+class LimitedStreamingResponse(StreamingResponse):
+    """Hold a slot for the actual ASGI response, including early disconnects."""
+    def __init__(self,slots,*args,**kwargs):
+        super().__init__(*args,**kwargs)
+        self.slots=slots
+
+    async def __call__(self,scope,receive,send):
+        if self.slots.locked():
+            await JSONResponse({'detail':'Достигнут лимит живых подключений'},status_code=503,headers={'Retry-After':'5'})(scope,receive,send)
+            return
+        async with self.slots:
+            await super().__call__(scope,receive,send)
 
 
 def install(app, store, authorize):
@@ -58,21 +77,17 @@ def install(app, store, authorize):
         authorize(request)
         if not 1 <= samples <= 60 or not 2 <= interval <= 30:
             raise HTTPException(400, 'samples: 1–60; interval: 2–30 секунд')
-        if slots.locked():
-            raise HTTPException(503, 'Достигнут лимит живых подключений')
-        await slots.acquire()
-
         async def stream():
-            try:
-                yield 'retry: 5000\n\n'
-                for i in range(samples):
-                    if await request.is_disconnected():
-                        break
-                    rows = await run_in_threadpool(store.list, 20)
-                    data = snapshot(rows)
-                    yield 'data: ' + json.dumps(data, ensure_ascii=False) + '\n\n'
-                    if i+1 < samples:
-                        await asyncio.sleep(interval)
-            finally:
-                slots.release()
-        return StreamingResponse(stream(), media_type='text/event-stream', headers={'X-Accel-Buffering':'no'})
+            yield 'retry: 5000\n\n'
+            for i in range(samples):
+                if await request.is_disconnected():
+                    break
+                try:
+                    rows=await run_in_threadpool(store.list,20)
+                    data=snapshot(rows)
+                except (sqlite3.Error,OSError,ValueError,TypeError,KeyError):
+                    data={'Error':'UNAVAILABLE'}
+                if await request.is_disconnected():break
+                yield 'data: '+json.dumps(data,ensure_ascii=False)+'\n\n'
+                if i+1<samples:await asyncio.sleep(interval)
+        return LimitedStreamingResponse(slots,stream(),media_type='text/event-stream',headers={'X-Accel-Buffering':'no'})
