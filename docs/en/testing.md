@@ -1,4 +1,6 @@
-# Isolated testing and CI (32.0.21)
+# Isolated testing and CI (32.0.22)
+
+In 32.0.22 local test execution filters inherited Python, pytest and uv execution overrides while preserving index, certificate, proxy and cache settings. Use the explicit `--python` option when needed. This is not a general secret filter or sandbox. The minimum is 510 tests.
 
 In 32.0.21 the snapshot manifest itself is validated before reading, bounded to 256 KiB and 4096 paths; missing source files are rejected before copying. The minimum is 490 tests.
 

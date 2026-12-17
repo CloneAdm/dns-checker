@@ -8,9 +8,10 @@ import sys
 import tempfile
 import uuid
 from snapshot_policy import safe_local, source_plan, read_manifest
+from runner_env import sanitized_environment
 
 ROOT=Path(__file__).resolve().parent
-IMAGE='dns-checker-test:32.0.21'
+IMAGE='dns-checker-test:32.0.22'
 
 
 def run(args, *, cwd=None, env=None):
@@ -31,7 +32,7 @@ def snapshot(root, target):
 
 
 def test_env(root):
-    env={k:v for k,v in os.environ.items() if not k.upper().startswith('DNS_CHECKER_') and k.upper() not in {'VIRTUAL_ENV','PYTHONPATH','PYTHONHOME','UV_PROJECT_ENVIRONMENT'}}
+    env=sanitized_environment(os.environ)
     tool_dirs=[safe_local(root,x) for x in ('.tools/openssl/bin','.tools/bin')]
     env['PATH']=os.pathsep.join([str(x) for x in tool_dirs if x.is_dir()]+[env.get('PATH','')])
     env.update(UV_PROJECT_ENVIRONMENT=str(safe_local(root,'.venv-test')),PLAYWRIGHT_BROWSERS_PATH=str(safe_local(root,'.tools/test-browsers')),UV_LINK_MODE='copy',PYTHONDONTWRITEBYTECODE='1')
