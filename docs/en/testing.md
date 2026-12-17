@@ -1,4 +1,6 @@
-# Isolated testing and CI (32.0.58)
+# Isolated testing and CI (32.0.59)
+
+32.0.59 adds cooperative cancellation during snapshot validation/comparison and marks persisted snapshots lacking capture time partial. Minimum 801 tests.
 
 32.0.58 restores legacy snapshot reads without synthesizing missing metadata; capture remains strict. The mandatory paired-port test performs real TCP/UDP exchange rather than SO_ACCEPTCONN. Minimum 797 tests.
 
