@@ -1,4 +1,6 @@
-# Isolated testing and CI (32.0.63)
+# Isolated testing and CI (32.0.64)
+
+32.0.64 bounds complete manifest and ZIP paths to 4096 UTF-8 bytes and 64 components before expanding ancestor prefixes. Existing component checks remain. Minimum 843 tests.
 
 32.0.63 preserves the selected tool for failed and unavailable route commands and displays legacy failed probes lacking the tool field. Minimum 837 tests.
 

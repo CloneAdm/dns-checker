@@ -1,4 +1,6 @@
-# Тестирование 32.0.63: изолированная среда
+# Тестирование 32.0.64: изолированная среда
+
+32.0.64 ограничивает полный путь манифеста и ZIP 4096 байтами UTF-8 и 64 компонентами до построения родительских префиксов. Прежние проверки компонентов сохранены. Минимум — 843 теста.
 
 32.0.63 сохраняет выбранный инструмент при ошибках и недоступности команды; старые неуспешные проверки без поля Tool отображаются явно. Минимум — 837 тестов.
 
@@ -150,7 +152,7 @@ Docker строит отдельный Linux-образ из снимка фай
 ```powershell
 $img = docker inspect dns-checker-ci-runner-1 --format '{{.Image}}'
 $base = docker image inspect $img --format '{{index .RepoDigests 0}}'
-Get-Content -Raw Dockerfile.runner | docker build --build-arg "RUNNER_BASE=$base" -t dns-checker-runner:32.0.63 -
+Get-Content -Raw Dockerfile.runner | docker build --build-arg "RUNNER_BASE=$base" -t dns-checker-runner:32.0.64 -
 ```
 
 Если контейнер уже удалён, возьмите digest сохранённого исходного образа через `docker image ls --digests`. Если digest отсутствует, укажите проверенный version tag вручную. Образ не содержит кода, конфигурации или токенов проектов. После безопасной перерегистрации, из папки существующего Compose с его фактическим именем файла (здесь `compose.yaml` — пример), используйте `compose.runner.override.yaml` из DNS Checker:

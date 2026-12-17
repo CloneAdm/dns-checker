@@ -8,6 +8,7 @@ import unicodedata
 import zipfile
 from pathlib import Path,PurePosixPath
 from zip_layout import archive_limits, complete_payload, payload_end
+from snapshot_policy import validate_path_budget
 
 
 def check_extra(extra):
@@ -57,7 +58,10 @@ def verify(path,expected=None):
         for item in infos:
             if item.compress_type not in (zipfile.ZIP_STORED,zipfile.ZIP_DEFLATED):raise ValueError('Неподдерживаемое сжатие ZIP')
             check_headers(raw,item,limits[item.header_offset])
-            name=item.filename;parts=PurePosixPath(name).parts
+            name=item.filename
+            try:validate_path_budget(name.rstrip('/') if item.is_dir() else name)
+            except ValueError as exc:raise ValueError('Превышен бюджет пути ZIP') from exc
+            parts=PurePosixPath(name).parts
             if item.orig_filename!=name or item.flag_bits & 1:raise ValueError("Недопустимое имя или шифрование ZIP")
             if not parts or parts[0]!='dns-checker' or any(x in ('..','.') for x in name.split('/')) or '\\' in name or ':' in name or name.startswith('/') or not name.isprintable():raise ValueError('Небезопасный путь ZIP')
             norm=unicodedata.normalize('NFC',name.rstrip('/')).casefold()

@@ -8,9 +8,21 @@ PRIVATE_SUFFIXES = ('.key', '.pem', '.sqlite', '.sqlite3', '.db', '.pfx', '.p12'
 DEVICE = re.compile(r'(?i)(CON|PRN|AUX|NUL|CONIN\$|CONOUT\$|COM[1-9¹²³]|LPT[1-9¹²³])')
 
 
+MAX_PATH_BYTES = 4096
+MAX_PATH_COMPONENTS = 64
+
+
+def validate_path_budget(name):
+    if len(name)>MAX_PATH_BYTES or len(name.encode('utf-8'))>MAX_PATH_BYTES:
+        raise ValueError('Path exceeds byte budget')
+    if name.count('/')+1>MAX_PATH_COMPONENTS:
+        raise ValueError('Path exceeds component budget')
+
+
 def relative_parts(name):
     if not isinstance(name, str) or not name or '\\' in name:
         raise ValueError('Unsafe source path')
+    validate_path_budget(name)
     parts = name.split('/')
     for part in parts:
         if (not part or part in ('.', '..') or part.rstrip(' .') != part
