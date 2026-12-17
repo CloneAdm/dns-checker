@@ -38,13 +38,21 @@ async def exchange(cfg,address,target,port,query,result):
         result.update(Status='TLS_VERIFIED',TLSVersion='TLSv1.3')
         if query is None:return
         q=dns.message.make_query(query,'A');q.id=0;wire=q.to_wire()
+        checkpoint()
         reader,writer=await protocol.create_stream()
+        checkpoint()
         writer.write(struct.pack('!H',len(wire))+wire);writer.write_eof();await writer.drain()
+        checkpoint()
         size=struct.unpack('!H',await reader.readexactly(2))[0]
+        checkpoint()
         if size<12:raise ValueError('Некорректная длина DNS')
-        r=dns.message.from_wire(await reader.readexactly(size))
+        wire=await reader.readexactly(size)
+        checkpoint()
+        r=dns.message.from_wire(wire)
         from dns_response import matches
-        if await reader.read(1) or not matches(q,r):raise ValueError('Некорректный DoQ ответ')
+        extra=await reader.read(1)
+        checkpoint()
+        if extra or not matches(q,r):raise ValueError('Некорректный DoQ ответ')
         checkpoint()
         result.update(Status='DNS_VERIFIED',DNSStatus=dns.rcode.to_text(r.rcode()),Note='DoQ в том же QUIC соединении; RCODE оценивается отдельно.')
 

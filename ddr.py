@@ -1,5 +1,7 @@
 """Обнаружение SVCB согласно RFC 9462; непроверенные кандидаты не применяются."""
 import ipaddress
+import math
+import time
 import dns.message
 import dns.rdatatype
 import dns.name
@@ -52,6 +54,9 @@ def verify_tls(cfg,resolver,target,port=853,alpn='dot',query=None,path=None):
     from cancellation import checkpoint
     checkpoint()
     import socket,ssl
+    timeout=cfg['DnsTimeoutSeconds']
+    if type(timeout) not in (int,float) or not math.isfinite(timeout) or timeout<=0:raise ValueError('Некорректный срок DDR')
+    if not isinstance(target,str):raise ValueError('Нужно имя TLS')
     from network_tools import source_for
     address=str(ipaddress.ip_address(resolver))
     import re
@@ -75,33 +80,44 @@ def verify_tls(cfg,resolver,target,port=853,alpn='dot',query=None,path=None):
     context.set_alpn_protocols([alpn])
     binding=(source_for(cfg['Interface'],ipaddress.ip_address(address).version),0) if cfg.get('Interface') else None
     result={'Resolver':address,'Target':name,'Port':port,'ALPN':alpn,'Status':'UNVERIFIED','Note':'Только TLS к исходному IP, без проверки DNS-запроса и без изменения настроек.'}
+    deadline=time.monotonic()+timeout
+    def remaining():
+        checkpoint()
+        left=deadline-time.monotonic()
+        if left<=0:raise TimeoutError('Истёк общий срок DDR')
+        return left
     try:
-        with socket.create_connection((address,port),timeout=cfg['DnsTimeoutSeconds'],source_address=binding) as raw:
+        with socket.create_connection((address,port),timeout=remaining(),source_address=binding) as raw:
+            raw.settimeout(remaining())
             with context.wrap_socket(raw,server_hostname=name) as conn:
-                checkpoint()
+                remaining()
                 cert=conn.getpeercert(); negotiated=conn.selected_alpn_protocol()
                 ips={ipaddress.ip_address(value) for kind,value in cert.get('subjectAltName',()) if kind=='IP Address'}
                 if ipaddress.ip_address(address) not in ips:raise ValueError('Исходный IP отсутствует в SAN')
                 if negotiated!=alpn:raise ValueError('ALPN не согласован')
+                remaining()
                 result.update(Status='TLS_VERIFIED',TLSVersion=conn.version())
                 if query is not None:
-                    import time,struct
+                    import struct
                     from leak_tcp import read_exact
-                    q=dns.message.make_query(query,'A');deadline=time.monotonic()+cfg['DnsTimeoutSeconds']
+                    q=dns.message.make_query(query,'A')
                     if alpn=='h2':
                         from ddr_http import post
                         q.id=0
-                        response=dns.message.from_wire(post(conn,name,port,path,q.to_wire(),cfg['DnsTimeoutSeconds']))
+                        response=dns.message.from_wire(post(conn,name,port,path,q.to_wire(),remaining()))
                     else:
-                        wire=q.to_wire();conn.sendall(struct.pack('!H',len(wire))+wire)
+                        wire=q.to_wire();conn.settimeout(remaining());conn.sendall(struct.pack('!H',len(wire))+wire)
+                        remaining()
                         size=struct.unpack('!H',read_exact(conn,2,deadline))[0]
                         if size<12:raise ValueError('Некорректная длина DNS-пакета')
                         response=dns.message.from_wire(read_exact(conn,size,deadline))
-                    checkpoint()
+                    remaining()
                     from dns_response import matches
                     if not matches(q,response):raise ValueError('Нет полного соответствующего DNS-ответа')
                     result.update(Status='DNS_VERIFIED',DNSStatus=dns.rcode.to_text(response.rcode()),Note='Подтверждена DNS-транзакция в том же TLS-соединении; RCODE оценивается отдельно. Настройки ОС не изменены.')
+                remaining()
                 return result
     except (OSError,ValueError,EOFError,ImportError,dns.exception.DNSException) as exc:
+        checkpoint()
         if query is not None and result['Status']=='TLS_VERIFIED':result['Status']='DNS_ERROR'
         return {**result,'Error':str(exc)[:300]}

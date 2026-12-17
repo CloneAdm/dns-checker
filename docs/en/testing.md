@@ -1,4 +1,6 @@
-# Isolated testing and CI (45.3.0)
+# Isolated testing and CI (45.4.0)
+
+45.4.0: one DDR deadline for connection, TLS and DNS; cancellation at QUIC stream boundaries. Minimum 1141 tests; CI and manual Windows verification pending.
 
 45.3.0: DoQ/H3 and DDR HTTP/2 enforce deadlines, cancellation and complete matching responses. Minimum 1133 tests; CI and manual Windows verification pending.
 

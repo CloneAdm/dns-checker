@@ -166,3 +166,66 @@ def test_nsec3_wildcard_nodata():
     index=0 if records[0][0]==wild_hash else 2
     nxt=records[(index//2+1)%2][0];r.authority[index]=dns.rrset.from_text(wild_hash+'.example.',60,'IN','NSEC3',f'1 0 0 - {nxt} TXT RRSIG')
     assert run()['Status']!='VALID_NODATA'
+
+
+
+@pytest.mark.parametrize('timeout',[True,0,float('inf'),float('nan')])
+def test_ddr_tls_invalid_deadline_before_network(monkeypatch,timeout):
+    import ddr,socket
+    from test_v6 import config
+    monkeypatch.setattr(socket,'create_connection',lambda *a,**kw:pytest.fail('invalid deadline reached network'))
+    with pytest.raises(ValueError,match='срок'):
+        ddr.verify_tls({**config(),'DnsTimeoutSeconds':timeout},'127.0.0.1','localhost')
+
+
+@pytest.mark.parametrize('phase',['connect','handshake','dns'])
+def test_ddr_tls_single_budget(monkeypatch,phase):
+    import ddr,socket,ssl,struct,dns.message
+    from types import SimpleNamespace
+    from test_v6 import config
+    clock=[0.0];timeouts=[]
+    monkeypatch.setattr(ddr,'time',SimpleNamespace(monotonic=lambda:clock[0]))
+    class Conn:
+        def __enter__(self):return self
+        def __exit__(self,*args):pass
+        def settimeout(self,value):timeouts.append(value)
+        def getpeercert(self):return {'subjectAltName':[('IP Address','127.0.0.1')]}
+        def selected_alpn_protocol(self):return 'dot'
+        def version(self):return 'TLSv1.3'
+        def sendall(self,wire):
+            assert phase=='dns'
+            clock[0]=1.1
+        def recv(self,*args):pytest.fail('expired transaction read bytes')
+    conn=Conn()
+    class Context:
+        def set_alpn_protocols(self,values):pass
+        def wrap_socket(self,*args,**kwargs):
+            if phase=='handshake':clock[0]=1.1
+            else:clock[0]=0.6
+            return conn
+    def connect(*args,**kwargs):
+        assert kwargs['timeout']==1
+        clock[0]=1.1 if phase=='connect' else 0.2
+        return conn
+    monkeypatch.setattr(ssl,'create_default_context',lambda **kw:Context())
+    monkeypatch.setattr(socket,'create_connection',connect)
+    result=ddr.verify_tls({**config(),'DnsTimeoutSeconds':1},'127.0.0.1','localhost',query='example.com')
+    assert result['Status']==('DNS_ERROR' if phase=='dns' else 'UNVERIFIED')
+    assert 'срок' in result['Error']
+    assert all(0<value<=1 for value in timeouts)
+
+
+def test_ddr_tls_cancel_during_connection(monkeypatch):
+    import ddr,socket,threading
+    from cancellation import scope,Cancelled
+    from test_v6 import config
+    stop=threading.Event()
+    class Conn:
+        def __enter__(self):return self
+        def __exit__(self,*args):pass
+        def settimeout(self,value):pytest.fail('cancelled connection reached TLS')
+    def connect(*a,**kw):
+        stop.set();return Conn()
+    monkeypatch.setattr(socket,'create_connection',connect)
+    with scope(stop),pytest.raises(Cancelled):
+        ddr.verify_tls(config(),'127.0.0.1','localhost')
