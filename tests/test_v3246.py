@@ -35,10 +35,10 @@ def test_release_required_present_and_passed(tmp_path):
 def test_release_gate_cli_enforces_regression_names(monkeypatch,tmp_path):
     captured=[]
     def verify(path,**kwargs):
-        captured.append(kwargs['required'])
-        return {'passed':718}
+        captured.append((kwargs['required'],kwargs['required_cases']))
+        return {'passed':726}
     monkeypatch.setattr(policy,'verify',verify)
     monkeypatch.setattr(sys,'argv',['ci_skip_policy.py',str(tmp_path/'junit.xml')])
     policy.main()
-    assert captured==[policy.RELEASE_REQUIRED]
+    assert captured==[(policy.RELEASE_REQUIRED,policy.RELEASE_REQUIRED_IDENTITIES)]
     assert len(set(policy.RELEASE_REQUIRED))==8

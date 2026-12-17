@@ -1,4 +1,6 @@
-# Isolated testing and CI (32.0.46)
+# Isolated testing and CI (32.0.47)
+
+In 32.0.47 critical release regressions must match both their normalized module/class and case name. The minimum is 726 tests.
 
 In 32.0.46 the release-gate CLI requires eight named recent regressions to pass on every platform in addition to the test count and existing skip policy. The minimum is 718 tests.
 

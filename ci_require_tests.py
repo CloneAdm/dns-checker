@@ -5,7 +5,7 @@ from pathlib import Path
 from junit_identity import case_identity, skipped_identities, unexpected_skips, display
 
 
-def check(path,required,*,minimum=1,no_skips=False,minimum_passed=0,allowed_skips=None,details=False):
+def check(path,required,*,minimum=1,no_skips=False,minimum_passed=0,allowed_skips=None,details=False,required_cases=()):
     if type(minimum_passed) is not int or minimum_passed<0:raise ValueError('Минимум успешных тестов должен быть неотрицательным')
     if type(minimum) is not int or minimum<1:raise ValueError('Минимум тестов должен быть положительным')
     with Path(path).open('rb') as handle:raw=handle.read(16_000_001)
@@ -58,6 +58,16 @@ def check(path,required,*,minimum=1,no_skips=False,minimum_passed=0,allowed_skip
     for name in required:
         found=[c for c in cases if c.get('name')==name]
         if len(found)!=1 or any(found[0].find(tag) is not None for tag in ('skipped','failure','error')):raise ValueError('Обязательный тест не прошёл: '+name)
+    # Match critical regressions by both module/class and case name.
+    exact=set()
+    for identity in required_cases:
+        if not isinstance(identity,tuple) or len(identity)!=2 or any(not isinstance(v,str) or not v.strip() or not v.isprintable() for v in identity) or identity in exact:
+            raise ValueError('Некорректный обязательный идентификатор JUnit')
+        exact.add(identity)
+    for identity in exact:
+        found=[c for c in cases if case_identity(c)==identity]
+        if len(found)!=1 or any(found[0].find(tag) is not None for tag in ('skipped','failure','error')):
+            raise ValueError('Обязательный тест не прошёл: '+display(identity))
     skipped=skipped_identities(cases)
     if allowed_skips is not None:
         unexpected=unexpected_skips(skipped,allowed_skips)
