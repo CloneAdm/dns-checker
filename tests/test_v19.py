@@ -139,13 +139,17 @@ def test_release_read_directory_refused(tmp_path):
     with pytest.raises(ValueError,match='обычный файл'):read_bounded_file(tmp_path,100)
 
 
-def test_release_read_detects_changed_file(tmp_path,monkeypatch):
+@pytest.mark.parametrize('field',[0,1,2,3],ids=['device','inode','size','mtime'])
+def test_release_read_detects_changed_file(tmp_path,monkeypatch,field):
     import release_verify as r
     p=tmp_path/'data';p.write_bytes(b'abc')
     original=r.file_signature;calls=[]
     def changed(info):
         value=original(info);calls.append(value)
-        return value if len(calls)<3 else (*value[:-1],value[-1]+1)
+        # Mutate a portable numeric field, not optional POSIX ctime.
+        if len(calls)<3:return value
+        changed_value=list(value);changed_value[field]+=1
+        return tuple(changed_value)
     monkeypatch.setattr(r,'file_signature',changed)
     with pytest.raises(ValueError,match='изменился'):r.read_bounded_file(p,10)
 

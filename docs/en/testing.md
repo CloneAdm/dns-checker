@@ -1,4 +1,6 @@
-# Isolated testing and CI (45.0.0)
+# Isolated testing and CI (45.0.1)
+
+45.0.1: fixed Windows file-change test simulation; four portable signature fields are tested instead of optional ctime. Minimum 1099 tests; CI and manual Windows verification pending.
 
 45.0.0: release file snapshots include POSIX ctime while preserving Windows lstat/fstat compatibility. Invalid byte limits fail before I/O. This is change detection, not file locking. Minimum 1096 tests; CI and manual Windows verification pending.
 
