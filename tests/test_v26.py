@@ -29,9 +29,12 @@ def test_task_cooperative_cancel():
         m.cancel();raise Cancelled('stop')
     m.start('test',target);m.thread.join(2)
     assert m.snapshot()['State']=='CANCELLED' and m.snapshot()['Error'] is None
-    def unexpected():raise Cancelled('unexpected')
+    def explicit():raise Cancelled('explicit cancellation')
+    m.start('test',explicit);m.thread.join(2)
+    assert m.snapshot()['State']=='CANCELLED' and m.snapshot()['Error'] is None
+    def unexpected():raise RuntimeError('unexpected failure')
     m.start('test',unexpected);m.thread.join(2)
-    assert m.snapshot()['State']=='ERROR'
+    assert m.snapshot()['State']=='ERROR' and m.snapshot()['Error']=='RuntimeError'
 
 
 def test_ci_skipped_suite(tmp_path):
