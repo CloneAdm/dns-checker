@@ -25,8 +25,9 @@ def hops(route):
         if not isinstance(items,list) or len(items)>64:return []
         for h in items:
             if not isinstance(h,dict):continue
-            n=h.get('count'); a=ip(h.get('host',''))
+            n=h.get('count'); host=h.get('host'); a=ip(host)
             if type(n) is not int or not 1<=n<=64:continue
+            if a is None and host not in ('???','*'):continue
             def num(k):
                 v=h.get(k);return v if type(v) in (int,float) and 0<=v<=1e12 and math.isfinite(v) else None
             loss=num('Loss%'); avg=num('Avg')
@@ -46,6 +47,7 @@ def hops(route):
             text=re.sub(r'[<+\-]\s*\d+(?:[.,]\d+)?\s*(?:ms|мс)\b',' ',m[2])
             times=[float(x.replace(',','.')) for x in re.findall(r'(?<![\d<.,+\-])\b(\d+(?:[.,]\d+)?)\s*(?:ms|мс)\b',text)]
             times=[x for x in times if math.isfinite(x) and 0<=x<=1e12]
+            if not ips and not times and not re.search(r'(?<!\S)\*(?!\S)',m[2]):continue
             rows.append({'Hop':int(m[1]),'IPs':ips,'RTT_ms':times,'Loss_pct':None})
     from collections import Counter
     counts=Counter(r['Hop'] for r in rows)

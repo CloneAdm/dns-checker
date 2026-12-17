@@ -1,4 +1,6 @@
-# Тестирование 32.0.37: изолированная среда
+# Тестирование 32.0.38: изолированная среда
+
+В 32.0.38 парсеры отличают повреждённые строки и адреса MTR от наблюдаемых переходов без ответа. Успешный процесс без наблюдений получает PARTIAL. Минимум — 649 тестов.
 
 В 32.0.37 захват вывода маршрутных процессов ограничен 65536 байтами на каждый поток во время выполнения; тайм-аут, отмена и переполнение останавливают непосредственный дочерний процесс. Это не остановка всего дерева процессов. Минимум — 641 тест.
 
@@ -98,7 +100,7 @@ Docker строит отдельный Linux-образ из снимка фай
 ```powershell
 $img = docker inspect dns-checker-ci-runner-1 --format '{{.Image}}'
 $base = docker image inspect $img --format '{{index .RepoDigests 0}}'
-Get-Content -Raw Dockerfile.runner | docker build --build-arg "RUNNER_BASE=$base" -t dns-checker-runner:32.0.37 -
+Get-Content -Raw Dockerfile.runner | docker build --build-arg "RUNNER_BASE=$base" -t dns-checker-runner:32.0.38 -
 ```
 
 Если контейнер уже удалён, возьмите digest сохранённого исходного образа через `docker image ls --digests`. Если digest отсутствует, укажите проверенный version tag вручную. Образ не содержит кода, конфигурации или токенов проектов. После безопасной перерегистрации, из папки существующего Compose с его фактическим именем файла (здесь `compose.yaml` — пример), используйте `compose.runner.override.yaml` из DNS Checker:

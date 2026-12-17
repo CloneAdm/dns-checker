@@ -1,4 +1,6 @@
-# Isolated testing and CI (32.0.37)
+# Isolated testing and CI (32.0.38)
+
+In 32.0.38 route parsers distinguish invalid diagnostic lines and malformed MTR hosts from observed unanswered hops. Successful processes without observations are PARTIAL. The minimum is 649 tests.
 
 In 32.0.37 route subprocess capture is limited to 65536 bytes per stream while running; timeout, cancellation and output overflow stop the direct child. This is not process-tree termination. The minimum is 641 tests.
 

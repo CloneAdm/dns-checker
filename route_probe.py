@@ -54,8 +54,8 @@ def check(cfg,address,source_for,which,run,os_name,platform,parse_hops):
         elif result['StructuredOutput'] is None and p.returncode==0:
             result.update(Status='PARTIAL',Detail=f'{tool} output exceeds parsing budget')
         result['Hops']=parse_hops(result)
-        if tool=='mtr' and result['Status']=='OK' and not result['Hops']:
-            result.update(Status='PARTIAL',Detail='MTR returned no parseable hops')
+        if result['Status']=='OK' and not result['Hops']:
+            result.update(Status='PARTIAL',Detail=f'{tool} returned no parseable hops')
         checkpoint()
         return result
     except (OSError,subprocess.SubprocessError,ValueError) as exc:
