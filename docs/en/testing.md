@@ -1,4 +1,6 @@
-# Isolated testing and CI (32.0.16)
+# Isolated testing and CI (32.0.17)
+
+In 32.0.17 the Russian `--help` CP1252 crash in Windows CI is addressed. Redirected CLI output defaults to UTF-8 without changing interactive terminal settings or an explicit PYTHONIOENCODING. The total minimum is 466 tests.
 
 In 32.0.16 notification selection excludes active leases and rate limits before applying LIMIT; five SQLite regressions. The total minimum is 462 tests.
 

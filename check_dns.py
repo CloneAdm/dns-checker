@@ -29,7 +29,7 @@ import suite
 import network_tools
 
 ROOT = Path(sys.executable if getattr(sys, "frozen", False) else __file__).resolve().parent
-VERSION = '32.0.16'
+VERSION = '32.0.17'
 GROUPS = ('All', 'RU', 'Global', 'ISP', 'System', 'Custom')
 TRANSPORTS = ('Auto', 'UDP', 'TCP', 'DoH', 'DoT', 'All')
 TYPES = ('A', 'AAAA', 'Both')
@@ -555,5 +555,7 @@ def _scan(cfg,servers,previous,emit,on_query,on_report):
     return (0 if summary['Successful'] else 1),queries
 
 if __name__=='__main__':
+    from cli_stdio import configure_windows_output
+    configure_windows_output()
     try: raise SystemExit(main())
     except KeyboardInterrupt: raise SystemExit(130)

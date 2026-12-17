@@ -1,5 +1,7 @@
 # Windows
 
+Since 32.0.17 redirected Python CLI output defaults to UTF-8. Configure UTF-8 decoding in legacy PowerShell if needed; explicit `PYTHONIOENCODING` is respected. Interactive console settings are not changed.
+
 Extract into a writable folder, open Windows Terminal / PowerShell (UTF-8, approximately 100×28).
 
 ```powershell
