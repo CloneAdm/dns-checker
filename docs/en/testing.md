@@ -1,4 +1,6 @@
-# Isolated testing and CI (45.17.0)
+# Isolated testing and CI (45.18.0)
+
+45.18.0: Diagnostic lab validates DoH URLs and explicit audit opt-in, bounds benchmark jobs and discards late/invalid samples. Minimum 1241 tests.
 
 45.17.0: Network snapshot health consistency, aggregate address budget and cancellation during validation. Legacy incident regression now checks rejected corrupt history and unchanged row count. Minimum 1231 tests.
 

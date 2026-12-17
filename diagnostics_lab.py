@@ -7,11 +7,14 @@ import statistics
 from urllib.parse import urlsplit
 
 
+def valid_latency(value):
+    return type(value) in (int,float) and 0<=value<=1e12 and math.isfinite(value)
+
+
 def latency_summary(rows):
     """Учитывает только положительные ответы; ошибки не маскируются задержкой."""
     times = sorted(float(r['DNS_ms']) for r in rows if r.get('Status') == 'OK'
-                   and isinstance(r.get('DNS_ms'), (int, float))
-                   and math.isfinite(r['DNS_ms']) and r['DNS_ms'] >= 0)
+                   and valid_latency(r.get('DNS_ms')))
     return dict(Queries=len(rows), Successful=sum(r.get('Status')=='OK' for r in rows),
                 Samples=len(times), Median_ms=round(statistics.median(times),3) if times else None,
                 P95_ms=round(times[math.ceil(len(times)*.95)-1],3) if times else None,
@@ -24,13 +27,15 @@ def benchmark(cfg, jobs, rounds, query, stop, on_sample=lambda row: None):
     """Последовательные повторения для каждого транспорта; отмена между запросами."""
     if type(rounds) is not int or not 2<=rounds<=30:
         raise ValueError('Количество измерений: 2–30')
-    jobs=list(jobs)
+    from itertools import islice
+    jobs=list(islice(jobs,5))
     if not 1<=len(jobs)<=4: raise ValueError('Выберите один DNS, до четырёх транспортов')
     samples=[]
     for n in range(1,rounds+1):
         for r,kind,transport in jobs:
             if stop.is_set(): return samples
             row={**query(cfg,r,kind,transport),'Sample':n}
+            if stop.is_set():return samples
             samples.append(row); on_sample(row)
     return samples
 
@@ -64,16 +69,19 @@ def history_lines(rows):
     result=['ИСТОРИЯ ЗАДЕРЖЕК / выбранный DNS', 'Тот же домен, агент, профиль, интерфейс и транспорт.',
             f"Успех: {stats['Successful']}/{stats['Queries']} · медиана {stats['Median_ms']} мс · p95 {stats['P95_ms']} мс",'']
     for r in rows:
-        val=r.get('DNS_ms'); ok=r.get('Status')=='OK' and isinstance(val,(int,float)) and math.isfinite(val) and val>=0
+        val=r.get('DNS_ms'); ok=r.get('Status')=='OK' and valid_latency(val)
         result.append(f"{r['Received'][:19]}  {('█'*max(1,min(32,round(val/high*32)))) if ok else '—':32} {f'{val:.3f} мс' if ok else r.get('Status','UNKNOWN')}")
     return result if rows else result+['Нет сопоставимых измерений. Включите SQLite и выполните несколько проверок.']
 
 
 def validate_catalog(entries,engine,cfg):
     """Редактирование каталога атомарно; запрещаем неоднозначные дубликаты."""
+    from cancellation import checkpoint
+    checkpoint()
     if not isinstance(entries,list) or not 1<=len(entries)<=200: raise ValueError('Каталог: 1–200 записей')
     normalized=[]; names=set(); identities=set()
     for r in entries:
+        checkpoint()
         if not isinstance(r,dict): raise ValueError('Запись DNS должна быть объектом')
         row=copy.deepcopy(r)
         if row.get('Group') not in engine.GROUPS[1:]:raise ValueError('Выберите допустимую группу DNS')
@@ -87,8 +95,10 @@ def validate_catalog(entries,engine,cfg):
             if not row.get(key):row.pop(key,None)
         if row['DNS']=='SYSTEM' and (row.get('DoH') or row.get('DoT')):raise ValueError('Для системного DNS нельзя задать DoH/DoT')
         if row.get('DoH'):
-            u=urlsplit(row['DoH']); _=u.port
-            if u.scheme!='https' or not u.hostname or u.username or u.password or u.fragment or any(c.isspace() for c in row['DoH']): raise ValueError('DoH: HTTPS URL без учётных данных и фрагмента')
+            url=row['DoH']
+            if not isinstance(url,str) or len(url)>4096 or '\\' in url or '#' in url or any(c.isspace() or not c.isprintable() for c in url):raise ValueError('Некорректный URL DoH')
+            u=urlsplit(url);port=u.port
+            if u.scheme!='https' or not u.hostname or u.username is not None or u.password is not None or port==0:raise ValueError('DoH: HTTPS URL без учётных данных и фрагмента')
         if row.get('DoT'):
             host=row['DoT']; import re
             if not isinstance(host,str) or len(host)>253 or not all(re.fullmatch(r'[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?',s) for s in host.rstrip('.').split('.')): raise ValueError('DoT: имя TLS-сервера без схемы и порта')
@@ -98,6 +108,7 @@ def validate_catalog(entries,engine,cfg):
     engine.select_resolvers({**cfg,'Resolvers':normalized,'Group':'All','Server':[]})
     if cfg.get('Authoritative') and cfg.get('AuthorityTransport') in ('DoH','DoT') and not any(r['DNS']==cfg['AuthorityResolver'] and r.get(cfg['AuthorityTransport']) for r in normalized):
         raise ValueError('Сначала выберите другой bootstrap DNS для авторитетных запросов или выключите эту проверку')
+    checkpoint()
     return normalized
 
 

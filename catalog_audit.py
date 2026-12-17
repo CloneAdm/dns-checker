@@ -4,17 +4,21 @@ import copy
 
 
 def audit(cfg,engine,probe=False,stop=None):
+    from cancellation import checkpoint
+    checkpoint()
+    if type(probe) is not bool:raise ValueError('probe: требуется bool')
     from diagnostics_lab import validate_catalog
     entries=validate_catalog(cfg['Resolvers'],engine,cfg)
     counts=Counter(row['Group'] for row in entries)
     rows=[]
     for row in entries:
+        checkpoint()
         transports=['Auto','UDP','TCP']+[t for t in ('DoH','DoT') if row.get(t)]
         rows.append({'Name':row['Name'],'DNS':row['DNS'],'Group':row['Group'],'Enabled':row.get('Enabled',True),'Port':row.get('Port',cfg['Port']),'Transports':transports,'ISPRestricted':row['Group']=='ISP'})
     result={'Entries':len(rows),'Enabled':sum(r['Enabled'] for r in rows),'Groups':dict(counts),'Rows':rows,'ProbeStatus':'NOT_RUN','Note':'Проверка структуры, не официальное подтверждение адресов. ISP DNS могут быть доступны только абонентам.'}
     if not probe:return result
     import cancellation
-    current={**copy.deepcopy(cfg),'Group':'All','Server':[],'Domain':'example.com','Type':'A','Transport':'Auto','DnsTries':1}
+    current={**copy.deepcopy(cfg),'Resolvers':entries,'Group':'All','Server':[],'Domain':'example.com','Type':'A','Transport':'Auto','DnsTries':1}
     selected=engine.select_resolvers(current)
     try:
         with cancellation.scope(stop):

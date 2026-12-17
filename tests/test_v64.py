@@ -145,3 +145,34 @@ def test_benchmark_live_terminal_focus_and_stop():
                 if not task.done():app.exit(result='quit')
                 await task
     asyncio.run(scenario())
+
+
+@pytest.mark.parametrize('url',['https://@localhost/dns-query','https://localhost:0/dns-query','https://localhost/dns-query#','https://localhost\\bad/dns-query'])
+def test_catalog_rejects_ambiguous_doh_endpoints(url):
+    c=cfg();rows=[{'Name':'Local','DNS':'127.0.0.1','Group':'Custom','DoH':url}]
+    with pytest.raises(ValueError):lab.validate_catalog(rows,d,c)
+
+
+@pytest.mark.parametrize('probe',[1,'false',None])
+def test_catalog_probe_requires_explicit_bool(probe):
+    from catalog_audit import audit
+    with pytest.raises(ValueError,match='bool'):audit({},None,probe)
+
+
+def test_benchmark_bounded_job_iterator():
+    def jobs():
+        for i in range(5):yield None
+        pytest.fail('unbounded job list')
+    with pytest.raises(ValueError):lab.benchmark({},jobs(),2,None,threading.Event())
+
+
+def test_benchmark_discards_late_sample():
+    stop=threading.Event()
+    def measure(*args):stop.set();return {'Status':'OK'}
+    assert lab.benchmark({},[({},'A','UDP')],2,measure,stop,lambda row:pytest.fail('late sample'))==[]
+
+
+def test_latency_invalid_numbers_are_not_samples():
+    values=[True,10**400,float('nan'),float('inf'),-1,3]
+    result=lab.latency_summary([{'Status':'OK','DNS_ms':v} for v in values])
+    assert result['Samples']==1 and result['Median_ms']==3
