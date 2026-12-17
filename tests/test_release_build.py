@@ -328,3 +328,26 @@ def test_lock_metadata_size_budget(monkeypatch):
     import release_verify
     monkeypatch.setattr(release_verify,'MAX_LOCK_BYTES',4)
     with pytest.raises(ValueError,match='размер'):release_verify.lock_project_version(b'x'*5)
+
+
+
+@pytest.mark.parametrize('field,extra',[('name','name = "other"'),('version','version = "40.8.0"'),('source','source = { virtual = "." }')])
+def test_lock_metadata_rejects_duplicate_fields(field,extra):
+    from release_verify import lock_project_version
+    raw=lock_text('40.9.0')
+    lines=raw.splitlines()
+    index=next(i for i,line in enumerate(lines) if i>1 and line.startswith(field+' = '))
+    lines.insert(index+1,extra)
+    with pytest.raises(ValueError,match='uv.lock'):
+        lock_project_version(('\n'.join(lines)+'\n').encode('utf-8'))
+
+
+def test_lock_metadata_crlf():
+    from release_verify import lock_project_version
+    assert lock_project_version(lock_text('40.9.0').replace('\n','\r\n').encode('utf-8'))=='40.9.0'
+
+
+def test_lock_metadata_ignores_nested_metadata():
+    from release_verify import lock_project_version
+    raw=lock_text('40.9.0')+'\n[package.metadata]\nname = "other"\n'
+    assert lock_project_version(raw.encode('utf-8'))=='40.9.0'

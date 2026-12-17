@@ -1,4 +1,6 @@
-# Isolated testing and CI (44.7.0)
+# Isolated testing and CI (44.7.1)
+
+44.7.1: restored release_verify.py after the 44.7.0 syntax failure. Strict uv.lock verification retained; five additional regression cases. Minimum 1074 tests; CI and manual Windows verification pending.
 
 44.7.0: Strict source ZIP verification checks canonical self-package metadata in uv.lock: one dns-checker entry with matching version and local virtual source, bounded lock size. Metadata validation is not a substitute for uv lock --check. Seven regression cases.
 

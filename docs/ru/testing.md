@@ -1,4 +1,6 @@
-# Тестирование 44.7.0: изолированная среда
+# Тестирование 44.7.1: изолированная среда
+
+44.7.1: восстановлен модуль release_verify.py после синтаксического сбоя 44.7.0. Строгая проверка uv.lock сохранена; пять дополнительных регрессий. Минимум 1074 теста, CI и ручная проверка Windows ещё не подтверждены.
 
 44.7.0: Публичный ZIP в строгом режиме проверяет каноническую запись собственного пакета в uv.lock: ровно один dns-checker с совпадающей версией и локальным virtual source, ограниченный размер lock. Это проверка метаданных, не замена uv lock --check. Семь регрессий.
 
@@ -316,7 +318,7 @@ Docker строит отдельный Linux-образ из снимка фай
 ```powershell
 $img = docker inspect dns-checker-ci-runner-1 --format '{{.Image}}'
 $base = docker image inspect $img --format '{{index .RepoDigests 0}}'
-Get-Content -Raw Dockerfile.runner | docker build --build-arg "RUNNER_BASE=$base" -t dns-checker-runner:44.7.0 -
+Get-Content -Raw Dockerfile.runner | docker build --build-arg "RUNNER_BASE=$base" -t dns-checker-runner:44.7.1 -
 ```
 
 Если контейнер уже удалён, возьмите digest сохранённого исходного образа через `docker image ls --digests`. Если digest отсутствует, укажите проверенный version tag вручную. Образ не содержит кода, конфигурации или токенов проектов. После безопасной перерегистрации, из папки существующего Compose с его фактическим именем файла (здесь `compose.yaml` — пример), используйте `compose.runner.override.yaml` из DNS Checker:
