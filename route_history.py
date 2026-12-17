@@ -11,6 +11,7 @@ def ip(value):
 
 
 TOOLS={'mtr','traceroute','traceroute6','tracert'}
+MAX_OUTPUT=20000
 
 
 def hops(route):
@@ -18,14 +19,13 @@ def hops(route):
     checkpoint()
     if not isinstance(route,dict):return []
     output=route.get('Output',''); tool=route.get('Tool',''); rows=[]
-    if not isinstance(output,str):return []
-    output=output[-20000:]
+    if not isinstance(tool,str) or tool not in TOOLS or not isinstance(output,str) or len(output)>MAX_OUTPUT:return []
     if tool=='mtr':
         from strict_json import loads
         try: items=loads(output)['report']['hubs']
         except (ValueError,KeyError,TypeError):return []
-        if not isinstance(items,list):return []
-        for h in items[:64]:
+        if not isinstance(items,list) or len(items)>64:return []
+        for h in items:
             checkpoint()
             if not isinstance(h,dict):continue
             n=h.get('count'); a=ip(h.get('host',''))
@@ -72,7 +72,9 @@ def compare(left,right):
         elif old['RTT_ms'] and new['RTT_ms']:
             x,y=median(old['RTT_ms']),median(new['RTT_ms'])
             latency.append({'Hop':n,'BeforeMedian_ms':x,'AfterMedian_ms':y,'Delta_ms':round(y-x,3)})
-    missing=sorted((a.keys()|b.keys())-set(common))
+    # Missing TTLs in both samples are still unobserved, not evidence of agreement.
+    maximum=max((*a,*b),default=0)
+    missing=sorted(set(range(1,maximum+1))-set(common))
     reached=[any(target in v['IPs'] for v in rows.values()) for rows in (a,b)]
     return {'Status':'DIFFERENT' if changes else 'SAME_OBSERVED' if common else 'INCONCLUSIVE','Changes':changes,'ComparableHops':len(common),'UnobservedHops':missing,'TargetObservedBefore':reached[0],'TargetObservedAfter':reached[1],'Partial':bool(missing) or not all(reached),'LatencyComparisons':latency,'Note':'Сравниваются видимые IP и медианы наблюдаемых RTT; это не доказательство причины потерь или задержек.'}
 
@@ -80,6 +82,7 @@ def compare(left,right):
 def index_routes(report,limit=64):
     from cancellation import checkpoint
     checkpoint()
+    if type(limit) is not int or not 1<=limit<=64:raise ValueError('Лимит маршрутов: 1–64')
     network=report.get('Network',{}) if isinstance(report,dict) else {}
     values=network.get('Routes',[]) if isinstance(network,dict) else []
     if not isinstance(values,list):return {},[],1,False

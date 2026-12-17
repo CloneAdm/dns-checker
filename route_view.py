@@ -14,6 +14,7 @@ def page(report):
     routes=graph(report)
     for route in routes:
         parts.append('<details open><summary>'+e(route['IP'])+' · '+e(route['Tool'])+'</summary><ol>')
+        if not route['Hops']:parts.append('<p>Нет пригодных наблюдений переходов.</p>')
         for hop in route['Hops']:
             times = ', '.join(str(v) for v in hop['RTT_ms'])
             loss=hop['Loss_pct'];metrics=(times+' мс' if times else 'RTT неизвестен')+(' · потери ответов '+str(loss)+'%' if loss is not None else '')

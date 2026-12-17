@@ -1,4 +1,6 @@
-# Isolated testing and CI (45.15.0)
+# Isolated testing and CI (45.16.0)
+
+45.16.0: Route evidence rejects oversized output and marks shared TTL gaps as partial; bounded MTR and route indexing. Minimum 1224 tests.
 
 45.15.0: Router Lite bounded regular-file reads, portable IP constraints, address budgets and relay identity validation. Minimum 1218 tests.
 

@@ -195,3 +195,29 @@ def test_overview_cancel_before_connection():
     from operations_center import overview
     stop=threading.Event();stop.set()
     with scope(stop),pytest.raises(Cancelled):overview(None)
+
+
+def test_route_oversize_output_not_partial_text_evidence():
+    from route_history import hops,compare
+    r={'Tool':'traceroute','IP':'192.0.2.1','Output':'x'*20000+'\n1 192.0.2.1 1 ms'}
+    assert hops(r)==[] and compare(r,r)['Status']=='INCONCLUSIVE'
+
+
+def test_route_shared_missing_ttl_remains_partial():
+    from route_history import compare
+    r={'Tool':'traceroute','IP':'192.0.2.1','Output':'1 192.0.2.2 1 ms\n3 192.0.2.1 2 ms'}
+    result=compare(r,r)
+    assert result['Status']=='SAME_OBSERVED' and result['Partial'] and result['UnobservedHops']==[2]
+
+
+def test_route_mtr_excessive_hops_not_evidence():
+    import json
+    from route_history import hops
+    r={'Tool':'mtr','Output':json.dumps({'report':{'hubs':[{'count':1,'host':'192.0.2.1'}]*65}})}
+    assert hops(r)==[]
+
+
+@pytest.mark.parametrize('limit',[True,0,65])
+def test_route_index_limit_guard(limit):
+    from route_history import index_routes
+    with pytest.raises(ValueError,match='Лимит'):index_routes({},limit)

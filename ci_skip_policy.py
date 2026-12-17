@@ -104,7 +104,7 @@ def required_names(platform):
     return tuple(sorted(set(COMMON_REQUIRED) | (set(LINUX_REQUIRED) if platform=='linux' else set())))
 
 
-MINIMUM_TESTS=1218
+MINIMUM_TESTS=1224
 
 
 def verify(path, platform=None, minimum=MINIMUM_TESTS, *, require_critical=False):
