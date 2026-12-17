@@ -1,4 +1,6 @@
-# Isolated testing and CI (32.0.19)
+# Isolated testing and CI (32.0.20)
+
+In 32.0.20 collector delivery propagates explicit and inherited cancellation while preserving confirmed deliveries and lease fencing. The minimum is 485 tests.
 
 In 32.0.19 public ZIP verification requires exact physical entry, central-directory and EOCD boundaries without extraneous bytes. The total minimum is 479 tests.
 
