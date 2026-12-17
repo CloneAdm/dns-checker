@@ -1,4 +1,6 @@
-# Isolated testing and CI (32.0.39)
+# Isolated testing and CI (32.0.40)
+
+In 32.0.40 the saved-route page tolerates malformed network sections, bounds labels and explicitly displays absent hop observations. The minimum is 666 tests.
 
 In 32.0.39 route processes receive EOF on stdin, reject invalid timeouts before launch and report an error if capture readers fail to terminate. Descendant process termination is not guaranteed. The minimum is 658 tests.
 
