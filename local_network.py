@@ -1,45 +1,7 @@
 """Снимок локальной сети: только чтение системных интерфейсов, DNS и маршрутов."""
-import ipaddress
-import json
 import platform
-import shutil
 import subprocess
-
-
-def gateways_linux(raw,family):
-    from strict_json import loads
-    data=loads(raw)
-    if not isinstance(data,list) or any(not isinstance(row,dict) for row in data):raise ValueError('Некорректный JSON маршрутов')
-    out=[]
-    for row in data[:128]:
-        if row.get('dst')!='default':continue
-        gw=row.get('gateway'); dev=row.get('dev','')
-        if gw and ipaddress.ip_address(gw.split('%')[0]).version!=family:continue
-        out.append({'Family':family,'Gateway':gw,'Interface':dev,'Metric':row.get('metric'),'Table':row.get('table','main')})
-    return out
-
-
-def gateways_windows(raw):
-    from strict_json import loads
-    data=loads(raw or '[]');data=[data] if isinstance(data,dict) else data
-    if not isinstance(data,list) or any(not isinstance(row,dict) for row in data):raise ValueError('Некорректный JSON маршрутов')
-    out=[]
-    for row in data[:128]:
-        if row.get('DestinationPrefix') not in ('0.0.0.0/0','::/0'):continue
-        family=4 if row['DestinationPrefix']=='0.0.0.0/0' else 6
-        gw=ipaddress.ip_address(row['NextHop'].split('%')[0]);
-        if gw.version!=family:continue
-        out.append({'Family':family,'Gateway':None if gw.is_unspecified else str(gw),'Interface':row.get('InterfaceAlias'),'Metric':row.get('RouteMetric')})
-    return out
-
-
-def gateways_macos(raw,family):
-    fields={k.strip():v.strip() for line in raw.splitlines() if ':' in line for k,v in [line.split(':',1)]}
-    if not fields.get('interface'):return []
-    gw=fields.get('gateway')
-    try:gw=str(ipaddress.ip_address(gw.split('%')[0])) if gw else None
-    except ValueError:gw=None
-    return [{'Family':family,'Gateway':gw,'Interface':fields['interface'],'Metric':None}]
+from route_inventory import linux as gateways_linux, windows as gateways_windows, macos as gateways_macos
 
 
 def inventory(system=None, runner=subprocess.run):

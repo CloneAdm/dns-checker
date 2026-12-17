@@ -158,6 +158,7 @@ ripe_http.py
 requirements.txt
 root_anchors.py
 route_history.py
+route_inventory.py
 route_view.py
 router-agent.sh
 router-report.jq
@@ -237,6 +238,7 @@ tests/test_v3223.py
 tests/test_v3224.py
 tests/test_v3225.py
 tests/test_v3226.py
+tests/test_v3227.py
 tests/test_v321.py
 tests/test_v4.py
 tests/test_v6.py
