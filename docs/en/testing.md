@@ -1,4 +1,6 @@
-# Isolated testing and CI (45.4.0)
+# Isolated testing and CI (45.5.0)
+
+45.5.0: DNSSEC cancellation, bounded DS anchors, matching complete responses and deadlines. Minimum 1147 tests; CI and manual Windows verification pending.
 
 45.4.0: one DDR deadline for connection, TLS and DNS; cancellation at QUIC stream boundaries. Minimum 1141 tests; CI and manual Windows verification pending.
 

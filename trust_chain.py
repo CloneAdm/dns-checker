@@ -8,6 +8,8 @@ import dns.message
 import dns.rdata
 import dns.rdatatype as rd
 from dnssec_lab import get_set
+from cancellation import checkpoint,Cancelled
+from itertools import islice
 
 
 def signed(response, name, kind):
@@ -20,21 +22,30 @@ def signed(response, name, kind):
 
 def chain(request, name, kind, anchors, stop=None, negative=False, parent=None):
     """Определяем подписывающие зоны по RRSIG, каждый DS проверяем ключами родителя."""
+    def check_stop():
+        checkpoint()
+        if stop is not None and stop.is_set():raise Cancelled('Проверка остановлена')
+    check_stop()
     name=dns.name.from_text(name); kind=rd.from_text(kind)
-    anchors=[dns.rdata.from_text('IN','DS',s) for s in anchors]
-    if not anchors or len(anchors)>8: raise ValueError('Нужен 1–8 доверенных корневых DS')
+    if isinstance(anchors,(str,bytes)):raise ValueError('Нужен список доверенных DS')
+    limited=list(islice(anchors,9))
+    if not 1<=len(limited)<=8:raise ValueError('Нужен 1–8 доверенных корневых DS')
+    anchors=[]
+    for value in limited:
+        check_stop()
+        anchors.append(dns.rdata.from_text('IN','DS',value))
     if not dns.dnssec._have_pyca: return {'Status':'UNSUPPORTED','Steps':[]}
     from cancellation import current as current_stop
     if stop is None:stop=current_stop.get()
     steps=[]; cached={}; count=0
     def response_for(owner,k):
         nonlocal count
-        if stop is not None and stop.is_set(): raise ValueError('Отменено')
+        check_stop()
         count+=1
         if count>40: raise ValueError('Лимит запросов цепочки')
         response=request(owner,k)
-        if stop is not None and stop.is_set():raise ValueError('Отменено')
-        if not response.flags & dns.flags.QR or response.opcode()!=0 or len(response.question)!=1:
+        check_stop()
+        if not response.flags & dns.flags.QR or response.flags & dns.flags.TC or response.opcode()!=0 or len(response.question)!=1:
             raise ValueError('Некорректный DNS-ответ цепочки')
         q=response.question[0]
         if q.name!=owner or q.rdtype!=k or q.rdclass!=1:raise ValueError('Вопрос DNS не соответствует цепочке')
@@ -42,12 +53,14 @@ def chain(request, name, kind, anchors, stop=None, negative=False, parent=None):
     def fetch(owner,k):
         return signed(response_for(owner,k),owner,k)
     def verify(rr,sigs,zone,keys):
+        check_stop()
         selected=dns.rrset.RRset(rr.name,rr.rdclass,rd.RRSIG,rr.rdtype)
         for sig in sigs:
             # Без доказательства closest-encloser не принимаем расширенную wildcard-подпись.
             if sig.signer==zone and sig.labels==len(rr.name.labels)-1-int(rr.name.is_wild()): selected.add(sig,sigs.ttl)
         if not selected: raise ValueError('Нет подписи ожидаемой зоны')
         dns.dnssec.validate(rr,selected,{zone:keys})
+        check_stop()
     def verify_answer(rr,sigs,zone,keys,response):
         # Сначала точные подписи; wildcard допускается только с доказательством.
         if any(sig.signer==zone and sig.labels==len(rr.name.labels)-1 for sig in sigs):
@@ -61,6 +74,7 @@ def chain(request, name, kind, anchors, stop=None, negative=False, parent=None):
                 for proof,psig in pairs:verify(proof,psig,zone,keys)
                 selected=dns.rrset.from_rdata(rr.name,sigs.ttl,sig)
                 dns.dnssec.validate(rr,selected,{zone:keys})
+                check_stop()
                 steps.append({'Zone':zone.to_text(),'Status':'VALID_WILDCARD','Proof':mechanism});return
             except (ValueError,dns.dnssec.ValidationFailure):continue
         raise ValueError('Wildcard требует полного подписанного доказательства')
@@ -69,6 +83,7 @@ def chain(request, name, kind, anchors, stop=None, negative=False, parent=None):
         if len(zones)!=1: raise ValueError('Неоднозначная подписывающая зона')
         return zones.pop()
     def keys(zone,depth=0):
+        check_stop()
         if zone in cached:return cached[zone]
         if depth>16:raise ValueError('Лимит глубины')
         if zone==dns.name.root: ds=anchors
@@ -78,6 +93,7 @@ def chain(request, name, kind, anchors, stop=None, negative=False, parent=None):
         rr,sig=fetch(zone,rd.DNSKEY)
         trusted=dns.rrset.RRset(zone,rr.rdclass,rd.DNSKEY)
         for key in rr:
+            check_stop()
             for digest in ds:
                 if digest.digest_type not in (2,4):continue
                 try: matches=dns.dnssec.make_ds(zone,key,digest.digest_type,validating=True)==digest
@@ -99,6 +115,7 @@ def chain(request, name, kind, anchors, stop=None, negative=False, parent=None):
             return {'Status':status,'Steps':steps,'Requests':count,'Parent':zone.to_text(),'Name':name.to_text(),'Note':'Отсутствие DS; данные дочерней зоны не валидированы.'}
         current=name; aliases=[]; seen=set()
         while True:
+            check_stop()
             if current in seen or len(aliases)>8:raise ValueError('Цикл или лимит CNAME')
             seen.add(current);response=response_for(current,kind)
             if response.flags & dns.flags.TC or response.rcode() not in ((0,3) if negative else (0,)):
@@ -150,11 +167,15 @@ def chain(request, name, kind, anchors, stop=None, negative=False, parent=None):
             zone=signer(sig,current);verify_answer(rr,sig,zone,keys(zone),response)
             if negative:raise ValueError('Запрошенная запись существует')
             return {'Status':'VALID','Steps':steps,'Records':[x.to_text() for x in rr],'CNAME':aliases,'CanonicalName':current.to_text(),'Requests':count,'Note':'Положительные RRset, CNAME, DNAME и wildcard при наличии поддерживаемых подписанных доказательств.'}
+    except Cancelled:raise
     except dns.dnssec.ValidationFailure as exc:return {'Status':'INVALID_SIGNATURE','Steps':steps,'Error':str(exc)[:300]}
     except Exception as exc:return {'Status':'INCONCLUSIVE','Steps':steps,'Error':str(exc)[:300]}
 
 
 def probe(cfg,engine,name,kind,anchors,resolver='SYSTEM',transport='Auto',stop=None,negative=False,parent=None):
+    checkpoint()
+    if stop is not None and stop.is_set():raise Cancelled('Проверка остановлена')
+    from dns_response import matches
     if resolver!='SYSTEM':resolver=engine.ip(resolver)
     entry=next((r for r in cfg['Resolvers'] if r['DNS']==resolver),{'DNS':resolver,'Name':resolver,'Group':'Custom'})
     deadline=time.monotonic()+60
@@ -163,6 +184,8 @@ def probe(cfg,engine,name,kind,anchors,resolver='SYSTEM',transport='Auto',stop=N
         if remaining<=0:raise TimeoutError('Истёк бюджет цепочки')
         q=dns.message.make_query(owner,k,want_dnssec=True);q.flags|=dns.flags.CD
         r,_,_=engine.exchange(engine.load_dns(),q,entry,transport,min(remaining,cfg['DnsTimeoutSeconds']),cfg)
-        if not q.is_response(r):raise ValueError('Несоответствие ответа')
+        checkpoint()
+        if time.monotonic()>=deadline:raise TimeoutError('Истёк бюджет цепочки')
+        if not matches(q,r):raise ValueError('Несоответствие ответа')
         return r
     return chain(request,name,kind,anchors,stop,negative,parent)

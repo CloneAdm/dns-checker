@@ -238,3 +238,65 @@ def test_ddr_http_cancel_before_frame_processing(monkeypatch):
             return b'invalid frame'
     with scope(stop),pytest.raises(Cancelled):
         ddr_http.post(Conn(),'localhost',443,'/dns-query',b'x'*12,1)
+
+
+
+@pytest.mark.parametrize('explicit',[False,True])
+def test_dnssec_chain_cancel_before_request(explicit):
+    import threading
+    from cancellation import scope,Cancelled
+    from trust_chain import chain
+    stop=threading.Event();stop.set()
+    with scope(None if explicit else stop),pytest.raises(Cancelled):
+        chain(lambda *a:pytest.fail('cancelled chain reached network'),'example.','A',[],stop=stop if explicit else None)
+
+
+def test_dnssec_chain_bounded_anchor_iterator():
+    from trust_chain import chain
+    count=[]
+    def anchors():
+        while True:
+            count.append(1)
+            if len(count)>9:pytest.fail('unbounded anchors consumed')
+            yield 'invalid'
+    with pytest.raises(ValueError,match='1–8'):
+        chain(lambda *a:pytest.fail('invalid anchor list reached network'),'example.','A',anchors())
+    assert len(count)==9
+
+
+def test_dnssec_chain_cancel_after_request():
+    import threading,dns.message
+    from cancellation import scope,Cancelled
+    from trust_chain import chain
+    _,_,_,_,anchor=signed_fixture()
+    stop=threading.Event()
+    def request(name,kind):
+        stop.set();return dns.message.make_response(dns.message.make_query(name,kind))
+    with scope(stop),pytest.raises(Cancelled):
+        chain(request,'example.','A',[anchor])
+
+
+def test_dnssec_direct_probe_cancel_after_request(monkeypatch):
+    import threading,dns.message,dnssec_lab
+    from cancellation import scope,Cancelled
+    stop=threading.Event()
+    def request(dns,q,*args):
+        stop.set();return dns.message.make_response(q),'127.0.0.1','UDP'
+    monkeypatch.setattr(d,'exchange',request)
+    with scope(stop),pytest.raises(Cancelled):
+        dnssec_lab.probe(config(),d,'example.','invalid','example.','A','127.0.0.1','UDP')
+
+
+def test_dnssec_chain_cancel_after_crypto(monkeypatch):
+    import threading,dns.dnssec,dns.rrset
+    from trust_chain import chain
+    from cancellation import scope,Cancelled
+    zone,responses,_,add,anchor=signed_fixture()
+    add(dns.rrset.from_text('example.',60,'IN','A','192.0.2.1'),zone)
+    stop=threading.Event()
+    original=dns.dnssec.validate
+    def validate(*args,**kwargs):
+        original(*args,**kwargs);stop.set()
+    monkeypatch.setattr(dns.dnssec,'validate',validate)
+    with scope(stop),pytest.raises(Cancelled):
+        chain(lambda n,k:responses[n,k],'example.','A',[anchor])
