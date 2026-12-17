@@ -88,16 +88,19 @@ def test_scheduler_store(tmp_path,monkeypatch):
 
 def test_webhook_signing(monkeypatch):
     import webhook,hmac,hashlib
+    from contextlib import contextmanager
     secret='s'*32;monkeypatch.setenv('DNS_CHECKER_WEBHOOK_SECRET',secret);monkeypatch.setenv('DNS_CHECKER_WEBHOOK_URL','https://example.test/notify')
     class Client:
         def __init__(self,**kw):assert not kw['follow_redirects'] and not kw['trust_env']
         def __enter__(self):return self
         def __exit__(self,*args):pass
-        def post(self,url,content,headers):
+        @contextmanager
+        def stream(self,method,url,content,headers):
+            assert method=='POST'
             assert b'example' not in content and b'192.' not in content
             expected=hmac.new(secret.encode(),headers['X-DNS-Checker-Timestamp'].encode()+b'.'+content,hashlib.sha256).hexdigest()
             assert headers['X-DNS-Checker-Signature']=='sha256='+expected
-            return type('R',(),{'raise_for_status':lambda self:None})()
+            yield type('R',(),{'raise_for_status':lambda self:None})()
     cfg={**config(),'Webhook':True};r=report();assert not webhook.send(cfg,r,None,Client)
     assert webhook.send(cfg,r,{'Changes':[{'ConfirmedIPChange':True}]},Client)
     monkeypatch.setenv('DNS_CHECKER_WEBHOOK_URL','http://example.test');

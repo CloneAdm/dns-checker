@@ -1,4 +1,6 @@
-# Isolated testing and CI (32.0.7)
+# Isolated testing and CI (32.0.8)
+
+In 32.0.8 Webhook bodies are not buffered; Telegram responses are bounded to 64 KiB and parsed strictly. Tests use local MockTransport without delivering notifications. The total minimum is 427 tests.
 
 In 32.0.7 public ZIP verification also validates physical entry bounds and data descriptors without extraction. The total minimum is 423 tests.
 

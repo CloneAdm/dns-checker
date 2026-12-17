@@ -38,6 +38,8 @@ def test_schedule_delivery_opt_in(tmp_path,monkeypatch):
 
 def test_telegram_durable_queue(tmp_path,monkeypatch):
     import telegram_queue as tq
+    import httpx
+    from contextlib import contextmanager
     from observability import Store
     monkeypatch.setenv('DNS_CHECKER_TELEGRAM_TOKEN','123:abc');monkeypatch.setenv('DNS_CHECKER_TELEGRAM_CHAT_ID','42')
     cfg={**config(),'Telegram':True};store=Store(tmp_path/'db');r=report()
@@ -47,10 +49,12 @@ def test_telegram_durable_queue(tmp_path,monkeypatch):
         def __init__(self,**kw):pass
         def __enter__(self):return self
         def __exit__(self,*a):pass
-        def post(self,url,**kw):
+        @contextmanager
+        def stream(self,method,url,**kw):
+            assert method=='POST'
             calls.append(kw['json'])
             if len(calls)==1:raise OSError('123:abc')
-            return type('Response',(),{'raise_for_status':lambda self:None,'json':lambda self:{'ok':True}})()
+            yield httpx.Response(200,json={'ok':True},request=httpx.Request('POST',url))
     assert tq.deliver(store,cfg,client_factory=Client)['Pending']==1
     monkeypatch.setenv('DNS_CHECKER_TELEGRAM_CHAT_ID','43');assert not tq.deliver(store,cfg,True,Client)['Attempts']
     monkeypatch.setenv('DNS_CHECKER_TELEGRAM_CHAT_ID','42');assert tq.deliver(Store(store.path),cfg,True,Client)['Pending']==0

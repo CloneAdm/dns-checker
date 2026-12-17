@@ -35,6 +35,7 @@ def test_schedule_probes(monkeypatch):
 
 def test_notification_retry(tmp_path, monkeypatch):
     import notification_queue as n
+    from contextlib import contextmanager
     from observability import Store
     monkeypatch.setenv('DNS_CHECKER_WEBHOOK_URL','https://example.com/hook')
     monkeypatch.setenv('DNS_CHECKER_WEBHOOK_SECRET','s'*32)
@@ -45,10 +46,12 @@ def test_notification_retry(tmp_path, monkeypatch):
         def __init__(self,**kw):pass
         def __enter__(self):return self
         def __exit__(self,*args):pass
-        def post(self,url,**kw):
+        @contextmanager
+        def stream(self,method,url,**kw):
+            assert method=='POST'
             calls.append(kw)
             if len(calls)==1:raise OSError('secret')
-            return type('Response',(),{'raise_for_status':lambda self:None})()
+            yield type('Response',(),{'raise_for_status':lambda self:None})()
     assert n.deliver(store,cfg,client_factory=Client)['Pending']==1
     monkeypatch.setenv('DNS_CHECKER_WEBHOOK_URL','https://other.example/hook')
     assert not n.deliver(store,cfg,True,Client)['Attempts']

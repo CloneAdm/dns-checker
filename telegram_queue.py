@@ -5,6 +5,7 @@ import os
 import re
 import time
 import httpx
+from delivery_http import RateLimited, telegram_post
 
 
 def destination():
@@ -54,16 +55,12 @@ def deliver(store,cfg,force=False,client_factory=httpx.Client):
         try:
             if not isinstance(row['body'],str) or len(row['body'])>4096 or not row['body'].endswith('\nID: '+ident):raise ValueError('Повреждённое сообщение Telegram')
             with client_factory(timeout=cfg['NetworkTimeout'],trust_env=False,follow_redirects=False) as client:
-                response=client.post('https://api.telegram.org/bot'+token+'/sendMessage',json={'chat_id':chat,'text':row['body']})
-                response.raise_for_status()
-                if response.json().get('ok') is not True:raise ValueError('Telegram не подтвердил сообщение')
+                telegram_post(client,'https://api.telegram.org/bot'+token+'/sendMessage',{'chat_id':chat,'text':row['body']},cfg['NetworkTimeout'])
         except Exception as exc:
             error=type(exc).__name__
             # Не сохраняем исключение или URL: в URL присутствует токен.
-            if isinstance(exc,httpx.HTTPStatusError) and exc.response.status_code==429:
-                error='RATE_LIMIT'
-                try:delay=max(delay,min(86400,int(exc.response.json()['parameters']['retry_after'])))
-                except (ValueError,TypeError,KeyError):pass
+            if isinstance(exc,RateLimited):
+                error='RATE_LIMIT';delay=max(delay,exc.delay)
         with store.connect() as c:
             changed=c.execute('UPDATE telegram_outbox SET state=?,next_try=?,last_error=? WHERE id=? AND attempts=? AND last_error=?',('PENDING' if error else 'DELIVERED',time.time()+delay if error else 0,error,ident,row['attempts']+1,'IN_FLIGHT')).rowcount
         attempts.append({'ID':ident,'Status':('PENDING' if error else 'DELIVERED') if changed else 'SUPERSEDED'})

@@ -6,6 +6,7 @@ import os
 import time
 from urllib.parse import urlsplit
 import httpx
+from delivery_http import webhook_post
 
 
 def send(cfg,report,comparison,client_factory=httpx.Client):
@@ -20,6 +21,6 @@ def send(cfg,report,comparison,client_factory=httpx.Client):
     stamp=str(int(time.time())); signature=hmac.new(key.encode(),stamp.encode()+b'.'+body,hashlib.sha256).hexdigest()
     try:
         with client_factory(timeout=cfg['NetworkTimeout'],trust_env=False,follow_redirects=False) as c:
-            r=c.post(url,content=body,headers={'Content-Type':'application/json','X-DNS-Checker-Timestamp':stamp,'X-DNS-Checker-Signature':'sha256='+signature});r.raise_for_status()
+            webhook_post(c,url,body,{'Content-Type':'application/json','X-DNS-Checker-Timestamp':stamp,'X-DNS-Checker-Signature':'sha256='+signature})
     except Exception:raise RuntimeError('Ошибка доставки Webhook (адрес и секрет скрыты)') from None
     return True
