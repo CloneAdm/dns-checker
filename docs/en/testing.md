@@ -1,4 +1,6 @@
-# Isolated testing and CI (32.0.49)
+# Isolated testing and CI (32.0.50)
+
+In 32.0.50 real DNS UDP/TCP fallback and paired listener allocation are mandatory exact CI cases; retry exhaustion and socket cleanup are covered. The minimum is 740 tests.
 
 In 32.0.49 the real UDP-to-TCP fallback test retries ephemeral port pairs when UDP is reserved; exhaustion fails the test rather than skipping it. The minimum is 735 tests.
 

@@ -21,11 +21,13 @@ RELEASE_REQUIRED_IDENTITIES = (
     ('test_v3243','test_windows_inventory_command_and_failure'),
     ('test_v3244','test_linux_valid_tables_are_preserved'),
     ('test_v3245','test_junit_accepts_text_logs_and_properties'),
+    ('test_v4.AdvancedTests','test_udp_truncation_tcp_fallback_real'),
+    ('test_v3249','test_paired_listeners_real_loopback'),
 )
 RELEASE_REQUIRED = tuple(name for _,name in RELEASE_REQUIRED_IDENTITIES)
 
 
-def verify(path, platform=None, minimum=735, *, required=(), required_cases=()):
+def verify(path, platform=None, minimum=740, *, required=(), required_cases=()):
     platform = sys.platform if platform is None else platform
     if platform not in ALLOWED:
         raise ValueError('Unsupported release test platform: '+platform)

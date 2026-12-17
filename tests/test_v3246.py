@@ -41,4 +41,4 @@ def test_release_gate_cli_enforces_regression_names(monkeypatch,tmp_path):
     monkeypatch.setattr(sys,'argv',['ci_skip_policy.py',str(tmp_path/'junit.xml')])
     policy.main()
     assert captured==[(policy.RELEASE_REQUIRED,policy.RELEASE_REQUIRED_IDENTITIES)]
-    assert len(set(policy.RELEASE_REQUIRED))==8
+    assert len(set(policy.RELEASE_REQUIRED))==10
