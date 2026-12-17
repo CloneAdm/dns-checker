@@ -1,4 +1,6 @@
-# Isolated testing and CI (32.0.59)
+# Isolated testing and CI (32.0.60)
+
+32.0.60 bounds network address and scope lengths and rejects nonprintable scopes in inventory and snapshots, retaining printable interface names with spaces. Minimum 807 tests.
 
 32.0.59 adds cooperative cancellation during snapshot validation/comparison and marks persisted snapshots lacking capture time partial. Minimum 801 tests.
 

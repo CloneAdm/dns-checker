@@ -4,6 +4,17 @@ import re
 from strict_json import loads
 
 MAX_ROUTE_ROWS = 128
+MAX_ADDRESS_LENGTH = 320
+
+
+def parse_address(value):
+    if not isinstance(value,str) or not 1 <= len(value) <= MAX_ADDRESS_LENGTH or not value.isprintable():
+        raise ValueError('Invalid network address')
+    address=ipaddress.ip_address(value)
+    scope=getattr(address,'scope_id',None)
+    if scope is not None and (not scope.strip() or len(scope)>256):
+        raise ValueError('Invalid network address scope')
+    return address
 
 
 def rows(raw, *, singleton=False):
@@ -25,7 +36,7 @@ def record(family, gateway, interface, metric):
     if gateway is not None:
         if not isinstance(gateway, str):
             raise ValueError('Invalid route gateway')
-        address = ipaddress.ip_address(gateway)
+        address = parse_address(gateway)
         if address.version != family:
             raise ValueError('Route gateway family mismatch')
         gateway = None if address.is_unspecified else str(ipaddress.ip_address(gateway.split('%')[0]))

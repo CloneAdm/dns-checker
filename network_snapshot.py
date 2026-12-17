@@ -4,6 +4,7 @@ import json
 import os
 import ipaddress
 from pathlib import Path
+from route_inventory import parse_address
 
 
 def capture(path):
@@ -66,12 +67,12 @@ def validate_network(data):
         if len(row['Addresses'])>1000:raise ValueError('Слишком много IP интерфейса')
         for value in row['Addresses']:
             checkpoint()
-            ipaddress.ip_address(value)
+            parse_address(value)
         names.add(row['Name'])
     if any(not isinstance(x,str) for x in data['SystemDNS']) or any(not isinstance(x,dict) for x in data['DefaultRoutes']):raise ValueError('Некорректный DNS или маршрут')
     for value in data['SystemDNS']:
         checkpoint()
-        ipaddress.ip_address(value)
+        parse_address(value)
     for row in data['DefaultRoutes']:
         checkpoint()
         canonical_route(row)
@@ -85,7 +86,7 @@ def canonical_route(row):
         raise ValueError('Некорректный маршрут')
     if gateway is not None:
         if not isinstance(gateway,str):raise ValueError('Некорректный шлюз')
-        address=ipaddress.ip_address(gateway)
+        address=parse_address(gateway)
         if address.version!=family:raise ValueError('Некорректный шлюз')
         # The interface is already part of the route identity; zone spelling is not.
         address=ipaddress.ip_address(str(address).split('%',1)[0])
@@ -109,7 +110,7 @@ def compare(left,right):
     import ipaddress
     def norm(value):
         checkpoint()
-        return str(ipaddress.ip_address(value))
+        return str(parse_address(value))
     def indexed(data):
         return {r['Name']:{'Up':r['Up'],'Addresses':sorted({norm(x) for x in r['Addresses']})} for r in data['Interfaces']}
     def routes(data):
