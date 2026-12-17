@@ -390,13 +390,21 @@ def collector_address(url):
 
 def agent_send(cfg, report, run_id, require_ack=False):
     from cancellation import checkpoint
+    import math
     checkpoint()
+    if type(require_ack) is not bool:raise ValueError('require_ack: требуется bool')
     url=cfg.get('CollectorURL'); token=os.environ.get('DNS_CHECKER_AGENT_TOKEN')
     if not url: return
     url=collector_address(url)
     if not token:raise ValueError('Задайте DNS_CHECKER_AGENT_TOKEN')
-    with httpx.Client(timeout=cfg['NetworkTimeout'],trust_env=False,follow_redirects=False) as c:
-        deadline=time.monotonic()+min(90,max(1,cfg['NetworkTimeout']*3))
+    timeout=cfg['NetworkTimeout']
+    if type(timeout) not in (int,float) or not 0<timeout<=30 or not math.isfinite(timeout):raise ValueError('Некорректный сетевой тайм-аут коллектора')
+    deadline=time.monotonic()+min(90,max(1,timeout*3))
+    def remaining():
+        checkpoint()
+        if time.monotonic()>=deadline:raise ValueError('Превышен бюджет подтверждения коллектора')
+    with httpx.Client(timeout=timeout,trust_env=False,follow_redirects=False) as c:
+        remaining()
         with c.stream('POST',url.rstrip('/')+'/api/v1/ingest',headers={'Authorization':'Bearer '+token,'Accept-Encoding':'identity'},json={'id':run_id,'agent':cfg['AgentName'],'profile':cfg['NetworkProfile'],'report':report}) as r:
             r.raise_for_status()
             checkpoint()
@@ -413,7 +421,7 @@ def agent_send(cfg, report, run_id, require_ack=False):
                 ack=loads(raw.decode('utf-8'))
                 checkpoint()
                 if not isinstance(ack,dict) or ack.get('id')!=run_id or ack.get('status')!='stored':raise ValueError('Нет подтверждения UUID от коллектора')
-    checkpoint()
+    remaining()
 
 
 def telegram(cfg,report,comparison):

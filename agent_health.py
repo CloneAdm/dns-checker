@@ -1,5 +1,6 @@
 """Heartbeat отдельно от измерений: присутствие агента не доказывает доступность сервисов."""
 import datetime as dt
+import math
 import os
 import threading
 import time
@@ -88,10 +89,18 @@ def send(cfg,client_factory=httpx.Client):
     from observability import collector_address,NAME
     agent=cfg['AgentName'];token=os.environ.get('DNS_CHECKER_AGENT_TOKEN','');url=collector_address(cfg['CollectorURL'])
     if not token or not isinstance(agent,str) or not NAME.fullmatch(agent):raise ValueError('Нужны токен и имя агента')
+    timeout=cfg['NetworkTimeout']
+    if type(timeout) not in (int,float) or not 0<timeout<=30 or not math.isfinite(timeout):raise ValueError('Некорректный сетевой тайм-аут heartbeat')
+    deadline=time.monotonic()+min(90,max(1,timeout*3))
+    def remaining():
+        checkpoint()
+        left=deadline-time.monotonic()
+        if left<=0:raise ValueError('Превышен бюджет heartbeat')
+        return left
     try:
-        with client_factory(timeout=cfg['NetworkTimeout'],trust_env=False,follow_redirects=False) as client:
+        with client_factory(timeout=timeout,trust_env=False,follow_redirects=False) as client:
             from strict_json import loads
-            deadline=time.monotonic()+min(90,max(1,cfg['NetworkTimeout']*3))
+            remaining()
             with client.stream('POST',url+'/api/v1/heartbeat/'+quote(agent,safe=''),headers={'Authorization':'Bearer '+token,'Accept-Encoding':'identity'}) as response:
                 response.raise_for_status()
                 checkpoint()
@@ -106,11 +115,11 @@ def send(cfg,client_factory=httpx.Client):
                 if time.monotonic()>=deadline:raise ValueError('Превышен бюджет heartbeat')
                 checkpoint()
                 result=loads(raw.decode('utf-8-sig'))
+        remaining()
         if not isinstance(result,dict) or result.get('Agent')!=agent or result.get('Status')!='stored':raise ValueError('Не подтверждён heartbeat')
         if 'Received' in result:
-            if not isinstance(result['Received'],str) or len(result['Received'])>64:raise ValueError('Некорректное время heartbeat')
-            stamp=dt.datetime.fromisoformat(result['Received'])
-            if stamp.tzinfo is None or stamp.utcoffset() is None:raise ValueError('Heartbeat без часового пояса')
+            if canonical_received(result['Received']) is None:raise ValueError('Некорректное UTC время heartbeat')
+        remaining()
     except Cancelled:raise
     except Exception as exc:return {'Status':'ERROR','Error':type(exc).__name__}
     checkpoint()

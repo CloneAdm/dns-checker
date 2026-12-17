@@ -143,3 +143,50 @@ def test_matrix_invalid_interface_not_evidence(tmp_path,interface):
     db=Store(tmp_path/'db');r=report();r['Network']={'Interface':interface};db.put(r,'bad')
     result=latest_matrix(db,'example.com','default')
     assert result['InvalidAgents']==['bad'] and result['Rows']==[]
+
+
+@pytest.mark.parametrize('channel',['heartbeat','collector'])
+@pytest.mark.parametrize('timeout',[True,float('nan'),31])
+def test_agent_delivery_timeout_validated_before_client(monkeypatch,channel,timeout):
+    import agent_health,observability
+    monkeypatch.setenv('DNS_CHECKER_AGENT_TOKEN','token')
+    cfg={'AgentName':'local','NetworkProfile':'default','CollectorURL':'https://collector.example','NetworkTimeout':timeout}
+    def factory(**kw):pytest.fail('invalid timeout reached client')
+    monkeypatch.setattr(observability.httpx,'Client',factory)
+    with pytest.raises(ValueError,match='тайм-аут'):
+        if channel=='heartbeat':agent_health.send(cfg,factory)
+        else:observability.agent_send(cfg,report(),'test',require_ack=True)
+
+
+@pytest.mark.parametrize('channel',['heartbeat','collector'])
+def test_agent_delivery_client_setup_consumes_deadline(monkeypatch,channel):
+    import agent_health,observability
+    from types import SimpleNamespace
+    monkeypatch.setenv('DNS_CHECKER_AGENT_TOKEN','token')
+    cfg={'AgentName':'local','NetworkProfile':'default','CollectorURL':'https://collector.example','NetworkTimeout':1}
+    clock=[0.0];module=agent_health if channel=='heartbeat' else observability
+    monkeypatch.setattr(module,'time',SimpleNamespace(monotonic=lambda:clock[0]))
+    class Client:
+        def __enter__(self):clock[0]=10;return self
+        def __exit__(self,*args):pass
+        def stream(self,*args,**kwargs):pytest.fail('expired setup reached network')
+    monkeypatch.setattr(observability.httpx,'Client',lambda **kw:Client())
+    if channel=='heartbeat':assert agent_health.send(cfg,lambda **kw:Client())['Status']=='ERROR'
+    else:
+        with pytest.raises(ValueError,match='бюджет'):observability.agent_send(cfg,report(),'test',require_ack=True)
+
+
+@pytest.mark.parametrize('stamp',['2026-01-01T00:00:00+01:00','2026-01-01T00:00:00.1+00:00'])
+def test_heartbeat_noncanonical_received_is_invalid(monkeypatch,stamp):
+    import httpx
+    from agent_health import send
+    monkeypatch.setenv('DNS_CHECKER_AGENT_TOKEN','token')
+    cfg={'AgentName':'local','CollectorURL':'https://collector.example','NetworkTimeout':2}
+    result=send(cfg,lambda **kw:httpx.Client(transport=httpx.MockTransport(lambda r:httpx.Response(200,json={'Agent':'local','Status':'stored','Received':stamp})),**kw))
+    assert result['Status']=='ERROR'
+
+
+@pytest.mark.parametrize('flag',[1,'false'])
+def test_collector_ack_requires_explicit_bool(flag):
+    from observability import agent_send
+    with pytest.raises(ValueError,match='bool'):agent_send({},None,None,require_ack=flag)

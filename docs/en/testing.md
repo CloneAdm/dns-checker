@@ -1,4 +1,6 @@
-# Isolated testing and CI (45.19.0)
+# Isolated testing and CI (45.20.0)
+
+45.20.0: Heartbeat and collector validate network budgets before client setup, account for setup and response completion, and require explicit acknowledgement flags. Minimum 1260 tests.
 
 45.19.0: Operations center uses the same queue metadata rules as claims, bounded streaming reads, and explicit invalid timestamp counts. Minimum 1248 tests.
 

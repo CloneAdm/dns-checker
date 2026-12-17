@@ -1,4 +1,6 @@
-# Тестирование 45.19.0: изолированная среда
+# Тестирование 45.20.0: изолированная среда
+
+45.20.0: Heartbeat и коллектор: проверка сетевого бюджета до создания клиента, учёт подготовки клиента и завершения ответа, каноническая отметка UTC, явный флаг подтверждения. Минимум 1260 тестов.
 
 45.19.0: Центр эксплуатации использует согласованную проверку аренды очередей с ограниченным чтением метаданных и отменой; не показывает повреждённые отметки UTC, явно сообщает счётчики ошибок времени агентов. Минимум 1248 тестов.
 
@@ -366,7 +368,7 @@ Docker строит отдельный Linux-образ из снимка фай
 ```powershell
 $img = docker inspect dns-checker-ci-runner-1 --format '{{.Image}}'
 $base = docker image inspect $img --format '{{index .RepoDigests 0}}'
-Get-Content -Raw Dockerfile.runner | docker build --build-arg "RUNNER_BASE=$base" -t dns-checker-runner:45.19.0 -
+Get-Content -Raw Dockerfile.runner | docker build --build-arg "RUNNER_BASE=$base" -t dns-checker-runner:45.20.0 -
 ```
 
 Если контейнер уже удалён, возьмите digest сохранённого исходного образа через `docker image ls --digests`. Если digest отсутствует, укажите проверенный version tag вручную. Образ не содержит кода, конфигурации или токенов проектов. После безопасной перерегистрации, из папки существующего Compose с его фактическим именем файла (здесь `compose.yaml` — пример), используйте `compose.runner.override.yaml` из DNS Checker:
