@@ -108,7 +108,7 @@ def test_grafana_and_queue_metric(tmp_path):
     import observability
     store=observability.Store(tmp_path/'db');assert 'dns_checker_outbox_oldest_timestamp_seconds 0' in store.metrics()
     store.put(report(),collector='https://collector.example');assert 'dns_checker_outbox_pending 1' in store.metrics()
-    data=json.loads((d.ROOT/'grafana/dashboard.json').read_text());assert {p['id'] for p in data['panels']}==set(range(1,10))
+    data=json.loads((d.ROOT/'grafana/dashboard.json').read_text(encoding='utf-8'));assert {p['id'] for p in data['panels']}==set(range(1,10))
     expressions={t['expr'] for p in data['panels'] for t in p['targets']}
     assert {'dns_checker_webhook_pending','dns_checker_telegram_pending','dns_checker_agents_heartbeat_seen'} <= expressions
     assert 'dns_checker_telegram_pending 0' in store.metrics()
@@ -119,7 +119,7 @@ def test_router_import(tmp_path):
     path=tmp_path/'router.tsv';path.write_text('Group\tDNS\tProvider\tType\tStatus\tIPs\nRU\t1.1.1.1\tDNS\tA\tOK\t192.0.2.1\n\nIP\tPing\tLoss\n192.0.2.1\tOK\t0%\n')
     result=router_import.read(path,'example.com',d);assert result['Queries'][0]['Records']=={'192.0.2.1':None} and result['Queries'][0]['DNS_ms'] is None
     store=observability.Store(tmp_path/'db');assert store.get(store.put(result,'router'))['Summary']['Source']=='manual-import'
-    path.write_text(path.read_text().replace('192.0.2.1','2001:db8::1'))
+    path.write_text(path.read_text(encoding='utf-8').replace('192.0.2.1','2001:db8::1'))
     with pytest.raises(ValueError):router_import.read(path,'example.com',d)
 
 

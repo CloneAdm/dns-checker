@@ -44,9 +44,17 @@ jobs:
             }
           }
           if (-not $found) {
-            choco install openssl -y --no-progress
-            if ($LASTEXITCODE -ne 0) { throw 'OpenSSL setup failed' }
-            "$env:ProgramFiles\OpenSSL-Win64\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+            $versions = @(choco search openssl --exact --all-versions --limit-output | ForEach-Object {
+              if ($_ -match '^openssl\|(3\.\d+\.\d+)$') { [version]$Matches[1] }
+            })
+            if ($LASTEXITCODE -ne 0 -or $versions.Count -eq 0) { throw 'No stable OpenSSL 3 package found' }
+            $version = ($versions | Sort-Object -Descending | Select-Object -First 1).ToString()
+            choco install openssl --version=$version --allow-downgrade -y --no-progress
+            if ($LASTEXITCODE -ne 0) { throw 'OpenSSL 3 setup failed' }
+            $dir = "$env:ProgramFiles\OpenSSL-Win64\bin"
+            $exe = Join-Path $dir 'openssl.exe'
+            if (-not (Test-Path $exe) -or ((& $exe version) -notmatch '^OpenSSL 3\.')) { throw 'OpenSSL 3 executable not found' }
+            $dir | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
           }
       - name: Проверить зафиксированные зависимости
         run: uv lock --check
@@ -57,7 +65,8 @@ jobs:
         run: uv run --locked --all-extras --group browser python -m playwright install --with-deps chromium
       - if: runner.os != 'Linux'
         run: uv run --locked --all-extras --group browser python -m playwright install chromium
-      - run: openssl version
+      - name: Verify OpenSSL 3 resolved by Python
+        run: uv run --locked --all-extras --group browser python -c "import subprocess; version = subprocess.check_output(['openssl', 'version']); print(version.decode('ascii', errors='replace')); assert version.startswith(b'OpenSSL 3.')"
       - run: uv run --locked --all-extras --group browser pytest -q -rs --junitxml=results.xml
       - run: uv run --locked --all-extras --group browser python ci_skip_policy.py results.xml
       - name: Обязательные регрессии Windows и интерфейсов на каждой ОС

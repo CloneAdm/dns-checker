@@ -1,4 +1,6 @@
-# Isolated testing and CI (32.0.4)
+# Isolated testing and CI (32.0.5)
+
+Windows CI requires OpenSSL 3 before pytest; if necessary it selects a stable 3.x package rather than OpenSSL 4. Reports are read explicitly as UTF-8. The DDR HTTP/2 test waits for the client to close after responding. The new minimum is 414 tests.
 
 In 32.0.4 browser waits use locator assertions without string eval; the application CSP is unchanged. The disposable Docker suite disables the pytest cache, not JUnit or the strict gate. The 32.0.3 Docker run reported 410 passed, one CSP-related test failure and zero skips; the new minimum is 413 tests.
 

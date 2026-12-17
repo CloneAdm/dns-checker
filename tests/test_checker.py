@@ -71,16 +71,16 @@ class Tests(unittest.TestCase):
             with patch.object(d,'exchange',side_effect=fake),patch.object(d,'ping_ip',return_value=dict(Ping='OK',RTT_ms=2,Loss_pct=0)) as ping,patch.object(d,'tcp_check',return_value=dict(IP='192.0.2.10',Port=443,Status='OPEN',Connect_ms=1.0)) as tcp,contextlib.redirect_stdout(io.StringIO()):
                 self.assertEqual(d.main(args),0)
             self.assertEqual(ping.call_count,1); self.assertEqual(tcp.call_count,1); self.assertEqual(len(list(Path(tmp).iterdir())),4)
-            r=json.loads(next(Path(tmp).glob('*.json')).read_text()); self.assertEqual(r['Summary']['UniqueIPs'],1); self.assertEqual(r['Results'][0]['Expected'],'MATCH')
+            r=json.loads(next(Path(tmp).glob('*.json')).read_text(encoding='utf-8')); self.assertEqual(r['Summary']['UniqueIPs'],1); self.assertEqual(r['Results'][0]['Expected'],'MATCH')
             def changed(dns,q,r,transport,timeout,cfg): return answer(q,'192.0.2.11'),r['DNS'],'UDP'
             with patch.object(d,'exchange',side_effect=changed),contextlib.redirect_stdout(io.StringIO()):
                 self.assertEqual(d.main([x for x in args if x not in ('--ports','443')]+['--no-ping']),3)
-            r=json.loads(sorted(Path(tmp).glob('*.json'))[-1].read_text()); self.assertEqual(r['Summary']['HistoryChanges'],2); self.assertEqual(r['Summary']['ExpectedMismatches'],2)
+            r=json.loads(sorted(Path(tmp).glob('*.json'))[-1].read_text(encoding='utf-8')); self.assertEqual(r['Summary']['HistoryChanges'],2); self.assertEqual(r['Summary']['ExpectedMismatches'],2)
     def test_csv_formula_safety(self): self.assertEqual(d.safe_csv('=1+1'),"'=1+1")
     def test_html_escape(self):
         with tempfile.TemporaryDirectory() as tmp:
             report=dict(Summary={'Domain':'<script>'},Results=[],UniqueIPs=[],Ranking=[],Ports=[],TransportComparison=[],Changes=[],Html=True)
-            base=d.write_reports(Path(tmp),report); s=base.with_suffix('.html').read_text(); self.assertIn('&lt;script&gt;',s); self.assertNotIn('<script>',s)
+            base=d.write_reports(Path(tmp),report); s=base.with_suffix('.html').read_text(encoding='utf-8'); self.assertIn('&lt;script&gt;',s); self.assertNotIn('<script>',s)
     def test_udp_loopback_integration(self):
         sock=socket.socket(socket.AF_INET,socket.SOCK_DGRAM)
         try:

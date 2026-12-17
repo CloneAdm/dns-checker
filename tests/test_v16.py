@@ -88,7 +88,13 @@ def test_ddr_h2_transaction(tmp_path):
                                 if isinstance(event,h2.events.RequestReceived):assert dict(event.headers)[':path']=='/dns-query'
                                 if isinstance(event,h2.events.DataReceived):body+=event.data;h.acknowledge_received_data(event.flow_controlled_length,event.stream_id)
                                 if isinstance(event,h2.events.StreamEnded):
-                                    wire=dns.message.make_response(dns.message.from_wire(body)).to_wire();h.send_headers(event.stream_id,[(':status','200'),('content-type',media)]);h.send_data(event.stream_id,wire,end_stream=True);conn.sendall(h.data_to_send());return
+                                    wire=dns.message.make_response(dns.message.from_wire(body)).to_wire();h.send_headers(event.stream_id,[(':status','200'),('content-type',media)]);h.send_data(event.stream_id,wire,end_stream=True);conn.sendall(h.data_to_send())
+                                    # Keep the socket alive until the client consumes the response.
+                                    # Immediate close with unread SETTINGS ACK can reset TCP on Windows.
+                                    try:
+                                        while conn.recv(16384):pass
+                                    except (ConnectionResetError, ssl.SSLEOFError):pass
+                                    return
                             data=h.data_to_send()
                             if data:conn.sendall(data)
                 except Exception as exc:errors.append(exc)
@@ -97,7 +103,8 @@ def test_ddr_h2_transaction(tmp_path):
             finally:t.join(6)
             assert not errors,errors
             return result
-    assert attempt('application/dns-message')['Status']=='DNS_VERIFIED'
+    result=attempt('application/dns-message')
+    assert result['Status']=='DNS_VERIFIED',result
     assert attempt('text/html')['Status']=='DNS_ERROR'
     with pytest.raises(ValueError):verify_tls(config(),'127.0.0.1','localhost',443,'h2',query='example.com',path='//bad.example/')
 

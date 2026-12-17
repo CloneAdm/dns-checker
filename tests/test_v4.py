@@ -159,7 +159,7 @@ class AdvancedTests(unittest.TestCase):
                 return res,r['DNS'],t
             auth=dict(Zone='example.com.',Bootstrap='1.1.1.1',Transport='DoH',Status='INCONCLUSIVE',Nameservers=[],Results=[],Notes=[])
             with patch.object(d,'exchange',side_effect=exchange),patch.object(a,'authority',return_value=auth),contextlib.redirect_stdout(io.StringIO()): self.assertEqual(d.run(c,rs),0)
-            report=json.loads(next(Path(tmp).glob('*.json')).read_text()); html=next(Path(tmp).glob('*.html')).read_text()
+            report=json.loads(next(Path(tmp).glob('*.json')).read_text(encoding='utf-8')); html=next(Path(tmp).glob('*.html')).read_text(encoding='utf-8')
             self.assertIn('Interception',report); self.assertIn('Authority',report); self.assertIn('<meter',html); self.assertEqual(report['Summary']['Queries'],4)
 
 @unittest.skipUnless(shutil.which('openssl'),'openssl required to generate temporary CA')
@@ -206,7 +206,7 @@ class LiteTests(unittest.TestCase):
             cfg=root/'cfg.json'; cfg.write_text(json.dumps({'Domain':'example.com','Group':'Custom','Server':['192.0.2.53'],'Type':'Both','NoPing':True,'OpenWrtOutputDir':tmp}))
             p=subprocess.run(['busybox','ash',str(d.ROOT/'check-dns-openwrt.sh'),'--config',str(cfg)],env={**os.environ,'PATH':tmp+os.pathsep+os.environ['PATH'],'DNS_CHECKER_USE_PATH_NSLOOKUP':'1'},capture_output=True,text=True,timeout=20)
             self.assertEqual(p.returncode,0,p.stderr+p.stdout); self.assertIn('2/2 positive DNS answers',p.stdout)
-            report=next(root.glob('*.tsv')).read_text(); self.assertIn('A\tOK\t192.0.2.42',report); self.assertIn('AAAA\tOK\t2001:db8::42',report); self.assertNotIn('A\tOK\t192.0.2.53',report)
+            report=next(root.glob('*.tsv')).read_text(encoding='utf-8'); self.assertIn('A\tOK\t192.0.2.42',report); self.assertIn('AAAA\tOK\t2001:db8::42',report); self.assertNotIn('A\tOK\t192.0.2.53',report)
     def test_busybox_list(self):
         p=subprocess.run(['busybox','ash',str(d.ROOT/'check-dns-openwrt.sh'),'--config',str(d.ROOT/'config.json'),'--list','--group','RU'],capture_output=True,text=True,timeout=20)
         self.assertEqual(p.returncode,0,p.stderr); self.assertEqual(len(p.stdout.splitlines()),14)
