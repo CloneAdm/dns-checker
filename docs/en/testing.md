@@ -1,4 +1,6 @@
-# Isolated testing and CI (32.0.25)
+# Isolated testing and CI (32.0.26)
+
+In 32.0.26 Quick, Full, Docker and Clean share an exclusive `.test-results/runner.lock` in the working copy. After a crash, remove it manually only after confirming that no test process remains. Never remove a live lock. The minimum is 540 tests.
 
 In 32.0.25 JUnit skip authorization compares exact class/case pairs. The minimum is 536 tests.
 

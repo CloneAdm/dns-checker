@@ -9,9 +9,10 @@ import tempfile
 import uuid
 from snapshot_policy import safe_local, source_plan, read_manifest
 from runner_env import sanitized_environment
+from runner_lock import exclusive_run
 
 ROOT=Path(__file__).resolve().parent
-IMAGE='dns-checker-test:32.0.25'
+IMAGE='dns-checker-test:32.0.26'
 
 
 def run(args, *, cwd=None, env=None):
@@ -95,11 +96,12 @@ def main():
     p=argparse.ArgumentParser();p.add_argument('mode',choices=['quick','full','docker','clean','container-suite']);p.add_argument('--python');a=p.parse_args()
     try:
         if a.mode=='container-suite':return container_suite()
-        if a.mode=='clean':clean(ROOT);return 0
-        if not (ROOT/'uv.lock').is_file():raise ValueError('Run uv lock first; test requires a committed/current lock')
         base=safe_local(ROOT,'.test-results');base.mkdir(exist_ok=True)
-        results=base/uuid.uuid4().hex;results.mkdir();print('Reports:',results,flush=True)
-        return docker(ROOT,results) if a.mode=='docker' else local(a.mode,ROOT,results,a.python)
+        with exclusive_run(safe_local(ROOT,'.test-results/runner.lock')):
+            if a.mode=='clean':clean(ROOT);return 0
+            if not (ROOT/'uv.lock').is_file():raise ValueError('Run uv lock first; test requires a committed/current lock')
+            results=base/uuid.uuid4().hex;results.mkdir();print('Reports:',results,flush=True)
+            return docker(ROOT,results) if a.mode=='docker' else local(a.mode,ROOT,results,a.python)
     except (OSError,ValueError,RuntimeError,subprocess.SubprocessError) as exc:
         print('Test setup failed:',exc,file=sys.stderr);return 1
 

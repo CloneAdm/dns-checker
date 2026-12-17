@@ -1,4 +1,6 @@
-# Тестирование 32.0.25: изолированная среда
+# Тестирование 32.0.26: изолированная среда
+
+В 32.0.26 Quick, Full, Docker и Clean используют эксклюзивный файл `.test-results/runner.lock` в рабочей копии. После аварийного завершения удалите его вручную только после подтверждения, что ни один тестовый процесс больше не работает. Не удаляйте активную блокировку. Минимум — 540 тестов.
 
 В 32.0.25 разрешённые пропуски JUnit сравниваются по точной паре класса и имени теста. Минимум — 536 тестов.
 
@@ -74,7 +76,7 @@ Docker строит отдельный Linux-образ из снимка фай
 ```powershell
 $img = docker inspect dns-checker-ci-runner-1 --format '{{.Image}}'
 $base = docker image inspect $img --format '{{index .RepoDigests 0}}'
-Get-Content -Raw Dockerfile.runner | docker build --build-arg "RUNNER_BASE=$base" -t dns-checker-runner:32.0.25 -
+Get-Content -Raw Dockerfile.runner | docker build --build-arg "RUNNER_BASE=$base" -t dns-checker-runner:32.0.26 -
 ```
 
 Если контейнер уже удалён, возьмите digest сохранённого исходного образа через `docker image ls --digests`. Если digest отсутствует, укажите проверенный version tag вручную. Образ не содержит кода, конфигурации или токенов проектов. После безопасной перерегистрации, из папки существующего Compose с его фактическим именем файла (здесь `compose.yaml` — пример), используйте `compose.runner.override.yaml` из DNS Checker:

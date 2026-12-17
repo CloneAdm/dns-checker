@@ -174,6 +174,7 @@ service_cli.py
 services/dns-checker.service
 services/register-monitor.ps1
 runner_env.py
+runner_lock.py
 snapshot_policy.py
 strict_json.py
 suite.py
@@ -235,6 +236,7 @@ tests/test_v3222.py
 tests/test_v3223.py
 tests/test_v3224.py
 tests/test_v3225.py
+tests/test_v3226.py
 tests/test_v321.py
 tests/test_v4.py
 tests/test_v6.py
