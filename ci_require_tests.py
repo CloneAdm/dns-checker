@@ -29,7 +29,7 @@ def check(path,required,*,minimum=1,no_skips=False,minimum_passed=0,allowed_skip
         if node.tag=='properties' and any(child.tag!='property' for child in node):
             raise ValueError('Некорректные свойства JUnit')
         if node.tag in ('property','system-out','system-err','skipped','failure','error') and len(node):
-            raise ValueError('Вложенная разметка результата JUnit запрещена')
+            raise ValueError('Некорректная структура JUnit: вложенная разметка результата запрещена')
     identities=set()
     for case in cases:
         identity=case_identity(case)

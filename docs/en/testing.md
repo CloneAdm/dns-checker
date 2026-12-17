@@ -1,4 +1,6 @@
-# Isolated testing and CI (32.0.47)
+# Isolated testing and CI (32.0.48)
+
+In 32.0.48 JUnit nested markup is still rejected, with the established structure diagnostic restored. The minimum is 730 tests.
 
 In 32.0.47 critical release regressions must match both their normalized module/class and case name. The minimum is 726 tests.
 
