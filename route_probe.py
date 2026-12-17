@@ -9,6 +9,7 @@ from route_history import ROUTE_OUTPUT_LIMIT
 def check(cfg,address,source_for,which,run,os_name,platform,parse_hops):
     checkpoint()
     result={'IP':address}
+    tool=None
     try:
         if not isinstance(address,str):raise ValueError('Invalid route IP')
         target=ipaddress.ip_address(address)
@@ -28,18 +29,18 @@ def check(cfg,address,source_for,which,run,os_name,platform,parse_hops):
         flag='-4' if target.version==4 else '-6'
         if mode=='MTR':
             tool='mtr';exe=which(tool)
-            if not exe:return dict(IP=address,Status='UNAVAILABLE',Detail='Установите MTR или выберите Traceroute.')
+            if not exe:return dict(IP=address,Tool=tool,Status='UNAVAILABLE',Detail='Установите MTR или выберите Traceroute.')
             args=[exe,'--report','--json','--no-dns','--report-cycles',str(cfg['RouteCycles']),'--max-ttl',str(hops),flag]
             if source:args+=['--address',source]
         elif os_name=='nt' and (exe:=which('tracert')):
             tool='tracert'
-            if source and target.version==4:return dict(IP=address,Status='UNSUPPORTED',Detail='tracert Windows не поддерживает привязку IPv4.')
+            if source and target.version==4:return dict(IP=address,Tool=tool,Status='UNSUPPORTED',Detail='tracert Windows не поддерживает привязку IPv4.')
             args=[exe,'-d','-h',str(hops),'-w',str(timeout*1000),flag]
             if source:args+=['-S',source]
         else:
             tool='traceroute6' if platform=='darwin' and target.version==6 else 'traceroute'
             exe=which(tool)
-            if not exe:return dict(IP=address,Status='UNAVAILABLE',Detail='Установите traceroute или mtr.')
+            if not exe:return dict(IP=address,Tool=tool,Status='UNAVAILABLE',Detail='Установите traceroute или mtr.')
             args=[exe,'-n','-m',str(hops),'-q','1','-w',str(timeout)]
             if platform!='darwin':args+=[flag]
             if source:args+=['-s',source]
@@ -60,4 +61,6 @@ def check(cfg,address,source_for,which,run,os_name,platform,parse_hops):
         return result
     except (OSError,subprocess.SubprocessError,ValueError) as exc:
         checkpoint()
-        return dict(IP=address,Status='ERROR',Error=str(exc)[:400])
+        failure=dict(IP=address,Status='ERROR',Error=str(exc)[:400])
+        if tool is not None:failure['Tool']=tool
+        return failure

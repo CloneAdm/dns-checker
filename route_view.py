@@ -21,7 +21,17 @@ def graph(report):
     values = network.get('Routes')
     if not isinstance(values, list):
         return []
-    return [{'IP': r['IP'], 'Tool': r['Tool'], 'StatusLabel': status_label(r), 'Hops': hops(r)} for r in values[:16] if isinstance(r, dict) and isinstance(r.get('IP'), str) and 0 < len(r['IP']) <= 128 and isinstance(r.get('Tool'), str) and 0 < len(r['Tool']) <= 64]
+    result=[]
+    for r in values[:16]:
+        if not isinstance(r,dict) or not isinstance(r.get('IP'),str) or not 0 < len(r['IP']) <= 128:
+            continue
+        tool=r.get('Tool')
+        if not isinstance(tool,str) or not 0 < len(tool) <= 64:
+            if 'Tool' in r or r.get('Status') not in ('ERROR','UNAVAILABLE','UNSUPPORTED'):
+                continue
+            tool='Инструмент не указан'
+        result.append({'IP':r['IP'],'Tool':tool,'StatusLabel':status_label(r),'Hops':hops(r)})
+    return result
 
 
 def page(report):

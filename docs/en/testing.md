@@ -1,4 +1,6 @@
-# Isolated testing and CI (32.0.62)
+# Isolated testing and CI (32.0.63)
+
+32.0.63 preserves the selected tool for failed and unavailable route commands and displays legacy failed probes lacking the tool field. Minimum 837 tests.
 
 32.0.62 labels probe status explicitly and presents measured MTR nonresponse percentages without inferring packet loss at a downstream destination. Minimum 828 tests.
 
