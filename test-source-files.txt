@@ -146,6 +146,7 @@ path_mtu.py
 prometheus.example.yml
 public_ip_http.py
 pyproject.toml
+queue_selection.py
 release_collection.py
 release_verify.py
 report_rules.py
@@ -219,6 +220,7 @@ tests/test_v3212.py
 tests/test_v3213.py
 tests/test_v3214.py
 tests/test_v3215.py
+tests/test_v3216.py
 tests/test_v321.py
 tests/test_v4.py
 tests/test_v6.py

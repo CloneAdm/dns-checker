@@ -1,4 +1,6 @@
-# Isolated testing and CI (32.0.15)
+# Isolated testing and CI (32.0.16)
+
+In 32.0.16 notification selection excludes active leases and rate limits before applying LIMIT; five SQLite regressions. The total minimum is 462 tests.
 
 In 32.0.15 three CI regressions from 32.0.14 are addressed: unexpected-skip diagnostics and concurrent-delivery HTTPX mocks. OpenSSL 3.5.10 provisioning succeeded on both Windows runners. The total minimum is 457 tests.
 

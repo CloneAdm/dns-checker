@@ -7,6 +7,7 @@ import time
 from urllib.parse import urlsplit
 import httpx
 from delivery_http import webhook_post
+from queue_selection import candidates
 
 
 def destination():
@@ -43,7 +44,7 @@ def deliver(store, cfg, force=False, client_factory=httpx.Client):
     now = time.time()
     results = []
     with store.connect() as c:
-        ids = [r[0] for r in c.execute('SELECT n.id FROM notifications n JOIN runs r ON n.id=r.id WHERE n.target=? AND r.agent=? AND n.state=? AND n.next_try<=? ORDER BY n.created LIMIT ?', (target, cfg['AgentName'], 'PENDING', now + (3600 if force else 0), 10 if force else 3))]
+        ids = candidates(c,'notifications',target,cfg['AgentName'],now,force)
     from cancellation import current
     for ident in ids:
         stop=current.get()

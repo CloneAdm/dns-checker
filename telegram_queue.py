@@ -6,6 +6,7 @@ import re
 import time
 import httpx
 from delivery_http import RateLimited, telegram_post
+from queue_selection import candidates
 
 
 def destination():
@@ -40,7 +41,7 @@ def status(store):
 def deliver(store,cfg,force=False,client_factory=httpx.Client):
     token,chat,target=destination(); attempts=[]
     with store.connect() as c:
-        ids=[r[0] for r in c.execute("SELECT t.id FROM telegram_outbox t JOIN runs r ON t.id=r.id WHERE t.target=? AND r.agent=? AND t.state='PENDING' AND t.next_try<=? ORDER BY t.created LIMIT ?",(target,cfg['AgentName'],time.time()+(3600 if force else 0),10 if force else 3))]
+        ids=candidates(c,'telegram_outbox',target,cfg['AgentName'],time.time(),force)
     from cancellation import current
     for ident in ids:
         stop=current.get()
