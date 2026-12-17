@@ -1,4 +1,6 @@
-# Isolated testing and CI (32.0.57)
+# Isolated testing and CI (32.0.58)
+
+32.0.58 restores legacy snapshot reads without synthesizing missing metadata; capture remains strict. The mandatory paired-port test performs real TCP/UDP exchange rather than SO_ACCEPTCONN. Minimum 797 tests.
 
 In 32.0.57 JUnit XML parsing bounds depth (32), nodes (100000) and cases (20000) while feeding chunks; the existing 16 MB limit and release checks remain. The minimum is 790 tests.
 

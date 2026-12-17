@@ -14,7 +14,7 @@ def capture(path):
     if path.exists() or path.is_symlink():raise FileExistsError(path)
     from local_network import inventory
     data = {'Schema':1,'CapturedUTC':dt.datetime.now(dt.timezone.utc).isoformat(),'Network':inventory()}
-    validate_saved_snapshot(data)
+    validate_saved_snapshot(data, require_metadata=True)
     checkpoint()
     fd,tmp=tempfile.mkstemp(prefix='.network-',suffix='.partial',dir=path.parent)
     try:
@@ -36,17 +36,18 @@ def load(path):
     return data
 
 
-def validate_saved_snapshot(data):
+def validate_saved_snapshot(data, *, require_metadata=False):
     if not isinstance(data,dict) or type(data.get('Schema')) is not int or data['Schema']!=1 or not isinstance(data.get('Network'),dict):raise ValueError('Неизвестный формат снимка')
     network=data['Network']
-    if network.get('Status') not in ('OK','PARTIAL'):raise ValueError('Некорректный статус снимка сети')
+    if (require_metadata or 'Status' in network) and network.get('Status') not in ('OK','PARTIAL'):raise ValueError('Некорректный статус снимка сети')
+    validate_network(network)
+    if not require_metadata and 'CapturedUTC' not in data:return
     stamp=data.get('CapturedUTC')
     if not isinstance(stamp,str) or len(stamp)>64:raise ValueError('Некорректное время снимка сети')
     try:
         parsed=dt.datetime.fromisoformat(stamp[:-1]+'+00:00' if stamp.endswith('Z') else stamp)
         if parsed.utcoffset()!=dt.timedelta(0):raise ValueError('Expected UTC')
     except ValueError as exc:raise ValueError('Некорректное время снимка сети') from exc
-    validate_network(network)
 
 
 def validate_network(data):
