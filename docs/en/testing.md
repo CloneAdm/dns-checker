@@ -1,4 +1,6 @@
-# Isolated testing and CI (32.0.11)
+# Isolated testing and CI (32.0.12)
+
+In 32.0.12 Telegram uses the shared bounded HTTP reader, requires HTTP 200 for acknowledgement and honors numeric Retry-After on 429. Cancellation is checked before notification requests. The total minimum is 446 tests.
 
 In 32.0.11 heartbeat uses bounded HTTP responses and propagates loop cancellation into the request. The total minimum is 441 tests.
 
