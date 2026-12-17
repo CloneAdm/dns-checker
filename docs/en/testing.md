@@ -1,4 +1,6 @@
-# Isolated testing and CI (32.0.42)
+# Isolated testing and CI (32.0.43)
+
+In 32.0.43 Windows route inventory reports PowerShell failures instead of accepting empty output, and emits an explicit JSON array for an empty result. The minimum is 689 tests.
 
 In 32.0.42 local route inventory uses bounded subprocess capture with explicit UTF-8 decoding; overflow rejects only the affected component. The minimum is 681 tests.
 

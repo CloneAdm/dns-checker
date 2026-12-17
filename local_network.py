@@ -32,7 +32,7 @@ def inventory(system=None, runner=run_inventory, *, interface_reader=None, resol
     if system=='Linux':
         commands=[(['ip','-j','-'+str(family),'route','show','default'],lambda raw,f=family:gateways_linux(raw,f)) for family in (4,6)]
     elif system=='Windows':
-        ps='[Console]::OutputEncoding=[System.Text.Encoding]::UTF8; @(Get-NetRoute -DestinationPrefix "0.0.0.0/0","::/0" -ErrorAction SilentlyContinue | Select-Object DestinationPrefix,NextHop,InterfaceAlias,RouteMetric) | ConvertTo-Json -Compress'
+        ps='[Console]::OutputEncoding=[System.Text.Encoding]::UTF8; $ErrorActionPreference="Stop"; $routes=@(Get-NetRoute -ErrorAction Stop | Where-Object { $_.DestinationPrefix -in @("0.0.0.0/0","::/0") } | Select-Object DestinationPrefix,NextHop,InterfaceAlias,RouteMetric); ConvertTo-Json -InputObject $routes -Compress'
         commands=[(['powershell.exe','-NoProfile','-NonInteractive','-Command',ps],gateways_windows)]
     elif system=='Darwin':
         commands=[(['route','-n','get','-inet'+('6' if f==6 else ''),'default'],lambda raw,f=f:gateways_macos(raw,f)) for f in (4,6)]

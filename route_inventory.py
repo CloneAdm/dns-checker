@@ -39,10 +39,10 @@ def linux(raw, family):
 
 def windows(raw):
     result = []
-    for row in rows(raw or '[]', singleton=True):
+    for row in rows(raw, singleton=True):
         prefix = row.get('DestinationPrefix')
         if prefix not in ('0.0.0.0/0','::/0'):
-            continue
+            raise ValueError('Unexpected Windows route prefix')
         if not isinstance(row.get('NextHop'), str):
             raise ValueError('Missing Windows route gateway')
         result.append(record(4 if prefix == '0.0.0.0/0' else 6, row['NextHop'], row.get('InterfaceAlias'), row.get('RouteMetric')))
