@@ -1,4 +1,6 @@
-# Isolated testing and CI (45.20.0)
+# Isolated testing and CI (45.21.0)
+
+45.21.0: Integration acceptance: strict JUnit structure, explicit policy flags and bounded name lists before report access. Eight cycle regressions are required across all OSes. Minimum 1272 tests.
 
 45.20.0: Heartbeat and collector validate network budgets before client setup, account for setup and response completion, and require explicit acknowledgement flags. Minimum 1260 tests.
 

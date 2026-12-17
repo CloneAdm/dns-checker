@@ -13,6 +13,18 @@ def check(path,required,*,minimum=1,no_skips=False,minimum_passed=0,allowed_skip
     from cancellation import checkpoint
     from release_verify import read_bounded_file
     checkpoint()
+    if type(no_skips) is not bool or type(details) is not bool:raise ValueError('Флаги JUnit требуют bool')
+    def names(values):
+        from itertools import islice
+        if isinstance(values,(str,bytes)):raise ValueError('Список имён JUnit')
+        try:sample=list(islice(values,10001))
+        except TypeError as exc:raise ValueError('Список имён JUnit') from exc
+        if len(sample)>10000 or any(not isinstance(v,str) or not 1<=len(v)<=4096 or not v.isprintable() or v.strip()!=v for v in sample):raise ValueError('Некорректный список имён JUnit')
+        if len(sample)!=len(set(sample)):raise ValueError('Повторяющееся обязательное имя теста')
+        return sample
+    required=names(required)
+    if allowed_skips is not None:allowed_skips=names(allowed_skips)
+    checkpoint()
     raw=read_bounded_file(path,16_000_000,'JUnit слишком большой')
     if len(raw)>16_000_000:raise ValueError('JUnit слишком большой')
     text=raw.decode('utf-8-sig')
@@ -25,6 +37,12 @@ def check(path,required,*,minimum=1,no_skips=False,minimum_passed=0,allowed_skip
         if nodes%256==0:checkpoint()
         if depth>32 or nodes+len(stack)+len(node)>200000:raise ValueError('Слишком сложная структура JUnit')
         if not isinstance(node.tag,str) or '}' in node.tag or ':' in node.tag:raise ValueError('Пространства имён JUnit запрещены')
+        if node.tag in ('testsuite','testsuites'):
+            allowed={'testsuite','testsuites','properties','system-out','system-err','failure','error','skipped'}
+            if node.tag=='testsuite':allowed.add('testcase')
+            if any(child.tag not in allowed for child in node):raise ValueError('Некорректная структура JUnit: suite')
+        if node.tag=='properties' and any(child.tag!='property' for child in node):raise ValueError('Некорректная структура JUnit: properties')
+        if node.tag in ('property','system-out','system-err','failure','error','skipped') and len(node):raise ValueError('Некорректная структура JUnit: текстовый элемент')
         stack.extend((child,depth+1) for child in node)
     if not cases or root.tag not in ('testsuites','testsuite'):raise ValueError('Нет тестов в JUnit')
     parents={child:parent for parent in root.iter() for child in parent}

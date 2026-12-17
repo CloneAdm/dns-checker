@@ -56,6 +56,14 @@ COMMON_REQUIRED = (
     'test_ddr_tls_cancel_during_connection',
     'test_dnssec_chain_cancel_after_crypto',
     'test_dnssec_direct_probe_cancel_after_request',
+    'test_collector_unsent_cancel_restores_schedule',
+    'test_incident_corrupt_state_cannot_transition',
+    'test_matrix_interface_context_separates_observations',
+    'test_router_import_requires_regular_file',
+    'test_route_shared_missing_ttl_remains_partial',
+    'test_snapshot_cancel_during_address_validation',
+    'test_benchmark_discards_late_sample',
+    'test_latency_invalid_numbers_are_not_samples',
     'test_public_zip_python_not_executed',
     'test_profiles_roundtrip_and_validation',
     'test_public_ip_cancel_during_response',
@@ -104,7 +112,7 @@ def required_names(platform):
     return tuple(sorted(set(COMMON_REQUIRED) | (set(LINUX_REQUIRED) if platform=='linux' else set())))
 
 
-MINIMUM_TESTS=1260
+MINIMUM_TESTS=1272
 
 
 def verify(path, platform=None, minimum=MINIMUM_TESTS, *, require_critical=False):

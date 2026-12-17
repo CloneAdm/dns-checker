@@ -406,3 +406,26 @@ def test_release_archive_preflight_cancel_before_io(tmp_path):
     stop=threading.Event();stop.set()
     with scope(stop),pytest.raises(Cancelled):
         gate.preflight_archive_files(tmp_path,{}, {})
+
+
+@pytest.mark.parametrize('markup',[
+    '<testsuite><testcase name="a"/><unknown/></testsuite>',
+    '<testsuite><testcase name="a"><system-out><unknown/></system-out></testcase></testsuite>',
+    '<testsuite><testcase name="a"><properties><unknown/></properties></testcase></testsuite>',
+    '<testsuite><testcase name="a"><properties><property name="p"><unknown/></property></properties></testcase></testsuite>'])
+def test_junit_unknown_nested_markup_is_not_success(tmp_path,markup):
+    from ci_require_tests import check
+    p=tmp_path/'results.xml';p.write_text(markup,encoding='utf-8')
+    with pytest.raises(ValueError,match='структура'):check(p,['a'])
+
+
+@pytest.mark.parametrize('kw',[{'no_skips':1},{'details':'false'},{'allowed_skips':'test'},{'allowed_skips':[None]},{'allowed_skips':['a','a']}])
+def test_junit_policy_flags_and_allowlist_rejected_before_io(tmp_path,kw):
+    from ci_require_tests import check
+    with pytest.raises(ValueError):check(tmp_path/'missing',[],**kw)
+
+
+@pytest.mark.parametrize('required',['a',[None],['a','a']])
+def test_junit_invalid_required_names_before_io(tmp_path,required):
+    from ci_require_tests import check
+    with pytest.raises(ValueError):check(tmp_path/'missing',required)
