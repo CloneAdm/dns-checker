@@ -28,9 +28,9 @@ class TaskManager:
                     with scope(self.stop):
                         checkpoint()
                         target(*args)
-                except Cancelled as exc:
+                except Cancelled:
                     with self.lock:
-                        if not self.stop.is_set():self.error = type(exc).__name__
+                        self.stop.set()
                 except Exception as exc:
                     with self.lock:
                         self.error = type(exc).__name__
@@ -54,7 +54,9 @@ class TaskManager:
 
     def fail(self, exc):
         with self.lock:
-            self.error = type(exc).__name__
+            if isinstance(exc,Cancelled):
+                self.stop.set()
+            else:self.error=type(exc).__name__
 
     def cancel(self):
         with self.lock:
@@ -64,5 +66,5 @@ class TaskManager:
     def snapshot(self):
         with self.lock:
             state = 'STOPPING' if self.state == 'RUNNING' and self.stop.is_set() else self.state
-            elapsed = round((self.finished or time.monotonic())-self.started, 2) if self.started is not None else 0
+            elapsed = round(((self.finished if self.finished is not None else time.monotonic())-self.started), 2) if self.started is not None else 0
             return {'Name': self.name, 'State': state, 'ElapsedSeconds': elapsed, 'Error': self.error}

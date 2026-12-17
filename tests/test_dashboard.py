@@ -93,3 +93,35 @@ def test_http_url_validation_consistent(url):
     with pytest.raises(ValueError):b.update_value(c,'HTTPURLs',url,d)
     assert c==before
     with pytest.raises(SystemExit):d.parse_args(['--config',str(d.ROOT/'config.json'),'--http-url',url])
+
+
+
+@pytest.mark.parametrize('value',[True,2.0,2.9,'2.9','1e1'])
+def test_ui_integer_input_does_not_coerce(value):
+    c=cfg();before=dict(c)
+    with pytest.raises(ValueError):b.update_value(c,'Workers',value,d)
+    assert c==before
+
+
+@pytest.mark.parametrize('mode',['raise','return_after_stop'])
+def test_lab_cancellation_is_not_success_or_error(mode):
+    from cancellation import Cancelled
+    ui=b.Dashboard(cfg(),d);ui.report={'Summary':{'Domain':'original'}}
+    def work():
+        if mode=='raise':raise Cancelled('stop')
+        ui.stop.set();return ['late result']
+    ui.start_lab('Лаборатория',work)
+    ui.tasks.thread.join(5)
+    assert not ui.tasks.active() and not ui.retry_running
+    assert ui.tasks.snapshot()['State']=='CANCELLED' and ui.tasks.snapshot()['Error'] is None
+    assert ui.lab_results['lab']==['Лаборатория остановлен']
+    assert ui.report=={'Summary':{'Domain':'original'}}
+
+
+def test_task_manager_explicit_cancelled_without_flag():
+    from task_manager import TaskManager
+    from cancellation import Cancelled
+    manager=TaskManager()
+    def work():raise Cancelled('stop')
+    manager.start('task',work);manager.thread.join(5)
+    assert manager.snapshot()['State']=='CANCELLED' and manager.snapshot()['Error'] is None

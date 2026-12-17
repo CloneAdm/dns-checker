@@ -17,7 +17,9 @@ def update_value(cfg, key, value, engine):
     if key in choices:
         if value not in choices[key]:raise ValueError('Недопустимое значение: '+key)
     elif key in RANGES:
-        value=int(value); lo,hi=RANGES[key]
+        if type(value) is not int and (not isinstance(value,str) or not re.fullmatch(r'[0-9]+',value.strip())):
+            raise ValueError('Требуется целое число')
+        value=int(value);lo,hi=RANGES[key]
         if not lo<=value<=hi or (key=='InterfaceFamily' and value not in (4,6)): raise ValueError(f'Допустимый диапазон: {lo}–{hi}')
     elif key=='Domain':
         value=value.strip().rstrip('.').encode('idna').decode().lower()

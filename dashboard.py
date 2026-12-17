@@ -4,6 +4,7 @@ import threading
 import ipaddress
 import ui_help
 from task_manager import TaskManager
+from cancellation import Cancelled
 from prompt_toolkit import Application
 from prompt_toolkit.filters import Condition
 from prompt_toolkit.key_binding import KeyBindings, merge_key_bindings
@@ -240,6 +241,7 @@ class Dashboard:
                 if code in (2,3,4,130) or not watch or (cfg['WatchRounds'] and self.round>=cfg['WatchRounds']): break
                 self.status=f'Следующая проверка через {cfg["WatchIntervalSeconds"]} с'; self.app.invalidate()
                 self.stop.wait(cfg['WatchIntervalSeconds'])
+        except Cancelled as exc:self.tasks.fail(exc)
         except Exception as exc: self.tasks.fail(exc); self.append(f'Ошибка: {exc}'); self.status='Ошибка диагностики'
         finally:
             self.finished_elapsed=round(time.monotonic()-self.started_at,2) if self.started_at is not None else 0.0
@@ -647,9 +649,12 @@ class Dashboard:
                 for r,k,t in jobs:
                     if self.stop.is_set():break
                     q=self.engine.query(cfg,r,k,t)
-                    with self.lock:self.retry_rows.append(q); self.revision+=1
+                    with self.lock:
+                        if self.stop.is_set():break
+                        self.retry_rows.append(q);self.revision+=1
                     self.app.invalidate()
                 self.status='Повтор DNS остановлен' if self.stop.is_set() else 'Повтор DNS завершён'
+            except Cancelled as exc:self.tasks.fail(exc);self.status='Повтор DNS остановлен'
             except Exception as exc:self.tasks.fail(exc); self.status='Ошибка повторного запроса: '+type(exc).__name__
             finally:self.retry_running=False; self.app.invalidate()
         self.tasks.start(self.status, task)
@@ -662,10 +667,17 @@ class Dashboard:
             try:
                 result=work()
                 with self.lock:
+                    if self.stop.is_set():raise Cancelled('Проверка остановлена')
                     self.lab_results[view]=result
                     if self.view==view:self.view_lines=result
                     self.revision+=1
-                self.status=title+(' остановлен' if self.stop.is_set() else ' завершён')
+                self.status=title+' завершён'
+            except Cancelled as exc:
+                self.tasks.fail(exc);self.status=title+' остановлен'
+                with self.lock:
+                    self.lab_results[view]=[self.status]
+                    if self.view==view:self.view_lines=[self.status]
+                    self.revision+=1
             except Exception as exc:self.tasks.fail(exc);self.status=title+': '+self.clean(str(exc))
             finally:
                 self.retry_running=False

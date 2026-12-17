@@ -1,4 +1,6 @@
-# Isolated testing and CI (45.9.0)
+# Isolated testing and CI (45.10.0)
+
+45.10.0: TUI task cancellation contract, discard late results and validate integer fields. Minimum 1180 tests; CI and manual Windows verification pending.
 
 45.9.0: SSE slot lifecycle, database error frames and collector Content-Length validation. Minimum 1172 tests; CI and manual Windows verification pending.
 
