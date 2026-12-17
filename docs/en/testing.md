@@ -1,4 +1,6 @@
-# Isolated testing and CI (32.0.60)
+# Isolated testing and CI (32.0.61)
+
+32.0.61 refuses comparison of failed route probes and parses authoritative structured output independently of the display field. Legacy and partial observations remain supported. Minimum 817 tests.
 
 32.0.60 bounds network address and scope lengths and rejects nonprintable scopes in inventory and snapshots, retaining printable interface names with spaces. Minimum 807 tests.
 

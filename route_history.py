@@ -21,11 +21,10 @@ def ip(value):
 
 def hops(route):
     if not isinstance(route,dict):return []
-    output=route.get('Output',''); tool=route.get('Tool',''); rows=[]
+    output=route.get('StructuredOutput',route.get('Output','')); tool=route.get('Tool',''); rows=[]
     if not isinstance(output,str):return []
     if tool=='mtr':
-        output=route.get('StructuredOutput',output)
-        if not isinstance(output,str) or len(output)>MTR_OUTPUT_LIMIT:return []
+        if len(output)>MTR_OUTPUT_LIMIT:return []
         from strict_json import loads
         try: items=loads(output)['report']['hubs']
         except (ValueError,KeyError,TypeError):return []
@@ -41,8 +40,7 @@ def hops(route):
             rows.append({'Hop':n,'IPs':[a] if a else [],'RTT_ms':[avg] if avg is not None and a else [],'Loss_pct':loss if loss is not None and loss<=100 else None})
     elif tool in ('traceroute','traceroute6','tracert'):
         if 'StructuredOutput' in route:
-            output=route['StructuredOutput']
-            if not isinstance(output,str) or len(output)>ROUTE_OUTPUT_LIMIT:return []
+            if len(output)>ROUTE_OUTPUT_LIMIT:return []
         else:
             output=output[-20000:]
         for line in output.splitlines():
@@ -64,6 +62,8 @@ def hops(route):
 
 def compare(left,right):
     if not isinstance(left,dict) or not isinstance(right,dict):return {'Status':'INCOMPARABLE','Changes':[]}
+    if any('Status' in r and r['Status'] not in ('OK','PARTIAL') for r in (left,right)):
+        return {'Status':'INCOMPARABLE','Changes':[]}
     target=ip(left.get('IP'))
     if target is None or target!=ip(right.get('IP')) or left.get('Tool') not in ROUTE_TOOLS or left.get('Tool')!=right.get('Tool'):
         return {'Status':'INCOMPARABLE','Changes':[]}
