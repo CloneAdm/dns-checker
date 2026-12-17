@@ -1,4 +1,6 @@
-# Isolated testing and CI (32.0.12)
+# Isolated testing and CI (32.0.13)
+
+In 32.0.13 HTTP/TLS does not perform a network request if an explicitly selected source interface is unavailable, and cancellation prevents additional probes. The total minimum is 450 tests.
 
 In 32.0.12 Telegram uses the shared bounded HTTP reader, requires HTTP 200 for acknowledgement and honors numeric Retry-After on 429. Cancellation is checked before notification requests. The total minimum is 446 tests.
 

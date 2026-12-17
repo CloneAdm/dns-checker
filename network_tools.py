@@ -75,27 +75,8 @@ def nat_assessment(wan, public):
 
 
 def web_check(cfg, url):
-    from urllib.parse import urlsplit
-    u=urlsplit(url); result=dict(URL=url); start=time.monotonic()
-    source=None
-    try:
-        if cfg.get('Interface'):
-            source=source_for(cfg['Interface'], cfg['InterfaceFamily'])
-        with client(cfg['NetworkTimeout'], source, cfg.get('TLSCAFile')) as c:
-            with c.stream('GET',url,headers={'User-Agent':'DNS-Checker/6'}) as r:
-                result.update(Status='OK' if r.status_code<400 else 'HTTP_ERROR', HTTPStatus=r.status_code, Location=r.headers.get('location'), HTTPVersion=r.http_version)
-    except Exception as e:
-        result.update(Status='ERROR', Error=str(e)[:400])
-    result['Elapsed_ms']=round((time.monotonic()-start)*1000,1)
-    if u.scheme=='https':
-        try:
-            ctx=ssl.create_default_context(cafile=cfg.get('TLSCAFile'))
-            with socket.create_connection((u.hostname,u.port or 443),timeout=cfg['NetworkTimeout'],source_address=(source,0) if source else None) as s:
-                with ctx.wrap_socket(s,server_hostname=u.hostname) as tls:
-                    cert=tls.getpeercert(); end=ssl.cert_time_to_seconds(cert['notAfter']); days=math.floor((end-time.time())/86400)
-                    result['TLS']=dict(Status='EXPIRING' if days<cfg['TLSWarnDays'] else 'OK', Expires=dt.datetime.fromtimestamp(end,dt.timezone.utc).isoformat(), Days=days, Version=tls.version(), Issuer=cert.get('issuer'), Subject=cert.get('subject'))
-        except Exception as e: result['TLS']=dict(Status='ERROR',Error=str(e)[:400])
-    return result
+    from web_probe import check
+    return check(cfg, url, client, source_for)
 
 
 def asn_lookup(cfg, address):

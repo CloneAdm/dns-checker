@@ -1,4 +1,6 @@
-# Тестирование 32.0.12: изолированная среда
+# Тестирование 32.0.13: изолированная среда
+
+В 32.0.13 HTTP/TLS не выполняет сетевой запрос при недоступности явно выбранного интерфейса, а отмена предотвращает дополнительные проверки. Общий минимум — 450 тестов.
 
 В 32.0.12 ответы Telegram используют общий ограниченный HTTP-ридер, HTTP 200 для подтверждения и Retry-After при 429. Отмена проверяется перед отправкой уведомлений. Общий минимум — 446 тестов.
 
@@ -48,7 +50,7 @@ Docker строит отдельный Linux-образ из снимка фай
 ```powershell
 $img = docker inspect dns-checker-ci-runner-1 --format '{{.Image}}'
 $base = docker image inspect $img --format '{{index .RepoDigests 0}}'
-Get-Content -Raw Dockerfile.runner | docker build --build-arg "RUNNER_BASE=$base" -t dns-checker-runner:32.0.12 -
+Get-Content -Raw Dockerfile.runner | docker build --build-arg "RUNNER_BASE=$base" -t dns-checker-runner:32.0.13 -
 ```
 
 Если контейнер уже удалён, возьмите digest сохранённого исходного образа через `docker image ls --digests`. Если digest отсутствует, укажите проверенный version tag вручную. Образ не содержит кода, конфигурации или токенов проектов. После безопасной перерегистрации, из папки существующего Compose с его фактическим именем файла (здесь `compose.yaml` — пример), используйте `compose.runner.override.yaml` из DNS Checker:

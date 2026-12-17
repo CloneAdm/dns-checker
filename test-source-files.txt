@@ -215,6 +215,7 @@ tests/test_v3209.py
 tests/test_v3210.py
 tests/test_v3211.py
 tests/test_v3212.py
+tests/test_v3213.py
 tests/test_v321.py
 tests/test_v4.py
 tests/test_v6.py
@@ -235,6 +236,7 @@ ui_tools.py
 web_charts.py
 web_dashboard.py
 web_live.py
+web_probe.py
 web_schedule.py
 webhook.py
 zip_layout.py
