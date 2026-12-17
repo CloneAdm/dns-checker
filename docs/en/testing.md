@@ -1,4 +1,6 @@
-# Isolated testing and CI (32.0.36)
+# Isolated testing and CI (32.0.37)
+
+In 32.0.37 route subprocess capture is limited to 65536 bytes per stream while running; timeout, cancellation and output overflow stop the direct child. This is not process-tree termination. The minimum is 641 tests.
 
 In 32.0.36 Traceroute and tracert use bounded stdout separately from diagnostic stderr; legacy route reports remain readable. The minimum is 635 tests.
 

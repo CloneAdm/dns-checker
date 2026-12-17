@@ -1,0 +1,72 @@
+"""Bound route subprocess output while it is being produced."""
+import locale
+import subprocess
+import threading
+import time
+from cancellation import checkpoint
+from route_history import ROUTE_OUTPUT_LIMIT
+
+
+def run(args, *, capture_output, text, errors, timeout, env):
+    """Capture at most ROUTE_OUTPUT_LIMIT bytes per stream; kill on overflow or cancellation."""
+    if not capture_output or not text:
+        raise ValueError('Route process requires text capture')
+    checkpoint()
+    deadline = time.monotonic() + timeout
+    process = subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env)
+    overflow = threading.Event()
+    failed = threading.Event()
+    buffers = [bytearray(), bytearray()]
+
+    def drain(stream, target):
+        try:
+            with stream:
+                while True:
+                    block = stream.read1(4096)
+                    if not block:
+                        return
+                    room = ROUTE_OUTPUT_LIMIT - len(target)
+                    target.extend(block[:room])
+                    if len(block) > room:
+                        overflow.set()
+                        return
+        except (OSError, ValueError):
+            failed.set()
+
+    threads = [threading.Thread(target=drain, args=(stream, target), daemon=True)
+               for stream, target in zip((process.stdout, process.stderr), buffers)]
+    started = []
+    try:
+        for thread in threads:
+            thread.start()
+            started.append(thread)
+        while True:
+            checkpoint()
+            if overflow.is_set():
+                break
+            if failed.is_set():
+                raise OSError('Route output read failed')
+            if process.poll() is not None and not any(t.is_alive() for t in started):
+                break
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise subprocess.TimeoutExpired(args, timeout)
+            overflow.wait(min(0.02, remaining))
+    finally:
+        if process.poll() is None:
+            process.kill()
+        process.wait(timeout=2)
+        for thread in started:
+            thread.join(timeout=0.2)
+        for stream, thread in zip((process.stdout, process.stderr), threads):
+            if thread not in started:
+                stream.close()
+    checkpoint()
+    limited = overflow.is_set()
+    if failed.is_set() and not limited:
+        raise OSError('Route output read failed')
+    encoding = locale.getpreferredencoding(False)
+    output = [bytes(buf).decode(encoding, errors=errors).replace('\r\n', '\n').replace('\r', '\n') for buf in buffers]
+    result = subprocess.CompletedProcess(args, process.returncode, *output)
+    result.output_limited = limited
+    return result

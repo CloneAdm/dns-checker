@@ -47,8 +47,11 @@ def check(cfg,address,source_for,which,run,os_name,platform,parse_hops):
         p=run(args+[str(target)],capture_output=True,text=True,errors='replace',timeout=cfg['RouteBudget'],env={**os.environ,'LC_ALL':'C'})
         checkpoint()
         result.update(Status='OK' if p.returncode==0 else 'ERROR',Tool=tool,ExitCode=p.returncode,Output=(p.stdout+'\n'+p.stderr)[-20000:])
-        result['StructuredOutput']=p.stdout if len(p.stdout)<=ROUTE_OUTPUT_LIMIT else None
-        if result['StructuredOutput'] is None and p.returncode==0:
+        limited=getattr(p,'output_limited',False)
+        result['StructuredOutput']=p.stdout if not limited and len(p.stdout)<=ROUTE_OUTPUT_LIMIT else None
+        if limited:
+            result.update(Status='PARTIAL',Detail='Route process output exceeded capture budget')
+        elif result['StructuredOutput'] is None and p.returncode==0:
             result.update(Status='PARTIAL',Detail=f'{tool} output exceeds parsing budget')
         result['Hops']=parse_hops(result)
         if tool=='mtr' and result['Status']=='OK' and not result['Hops']:

@@ -124,7 +124,7 @@ def test_live_https_tls(tmp_path):
 
 def test_route_arguments():
     c=config('--route','--route-mode','MTR')
-    with patch.object(n.shutil,'which',return_value='/usr/bin/mtr'),patch.object(n.subprocess,'run',return_value=subprocess.CompletedProcess([],0,'{"report":{"hubs":[{"count":1,"host":"192.0.2.1"}]}}','')) as run:
+    with patch.object(n.shutil,'which',return_value='/usr/bin/mtr'),patch('route_process.run',return_value=subprocess.CompletedProcess([],0,'{"report":{"hubs":[{"count":1,"host":"192.0.2.1"}]}}','')) as run:
         assert n.route_check(c,'8.8.8.8')['Status']=='OK'
         assert '--json' in run.call_args.args[0] and run.call_args.args[0][-1]=='8.8.8.8'
     with patch.object(n.shutil,'which',return_value=None): assert n.route_check(c,'8.8.8.8')['Status']=='UNAVAILABLE'

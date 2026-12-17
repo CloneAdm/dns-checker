@@ -162,6 +162,7 @@ root_anchors.py
 route_history.py
 route_inventory.py
 route_probe.py
+route_process.py
 route_view.py
 router-agent.sh
 router-report.jq
@@ -251,6 +252,7 @@ tests/test_v3233.py
 tests/test_v3234.py
 tests/test_v3235.py
 tests/test_v3236.py
+tests/test_v3237.py
 tests/test_v321.py
 tests/test_v4.py
 tests/test_v6.py

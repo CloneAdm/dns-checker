@@ -1,4 +1,6 @@
-# Тестирование 32.0.36: изолированная среда
+# Тестирование 32.0.37: изолированная среда
+
+В 32.0.37 захват вывода маршрутных процессов ограничен 65536 байтами на каждый поток во время выполнения; тайм-аут, отмена и переполнение останавливают непосредственный дочерний процесс. Это не остановка всего дерева процессов. Минимум — 641 тест.
 
 В 32.0.36 Traceroute и tracert разбирают ограниченный stdout отдельно от диагностического stderr; старые маршрутные отчёты остаются читаемыми. Минимум — 635 тестов.
 
@@ -96,7 +98,7 @@ Docker строит отдельный Linux-образ из снимка фай
 ```powershell
 $img = docker inspect dns-checker-ci-runner-1 --format '{{.Image}}'
 $base = docker image inspect $img --format '{{index .RepoDigests 0}}'
-Get-Content -Raw Dockerfile.runner | docker build --build-arg "RUNNER_BASE=$base" -t dns-checker-runner:32.0.36 -
+Get-Content -Raw Dockerfile.runner | docker build --build-arg "RUNNER_BASE=$base" -t dns-checker-runner:32.0.37 -
 ```
 
 Если контейнер уже удалён, возьмите digest сохранённого исходного образа через `docker image ls --digests`. Если digest отсутствует, укажите проверенный version tag вручную. Образ не содержит кода, конфигурации или токенов проектов. После безопасной перерегистрации, из папки существующего Compose с его фактическим именем файла (здесь `compose.yaml` — пример), используйте `compose.runner.override.yaml` из DNS Checker:

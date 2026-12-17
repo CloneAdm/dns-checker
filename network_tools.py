@@ -97,7 +97,8 @@ def asn_lookup(cfg, address):
 def route_check(cfg,address):
     from route_probe import check
     from route_history import hops
-    return check(cfg,address,source_for,shutil.which,subprocess.run,os.name,sys.platform,hops)
+    from route_process import run as run_route
+    return check(cfg,address,source_for,shutil.which,run_route,os.name,sys.platform,hops)
 
 
 def pinned_https(cfg, address, hostname, port=443):
