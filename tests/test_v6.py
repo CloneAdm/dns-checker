@@ -313,3 +313,46 @@ def test_trace_late_response_not_accepted(monkeypatch):
 def test_trace_invalid_budget_before_exchange(kwargs):
     with pytest.raises(ValueError):
         trace.trace('example.com',exchange=lambda *a:pytest.fail('invalid budget accessed network'),**kwargs)
+
+
+@pytest.mark.parametrize('transport,method',[('Auto','udp_with_fallback'),('UDP','udp'),('TCP','tcp'),('DoT','tls'),('DoH','https')])
+def test_dns_exchange_rejects_late_response(monkeypatch,transport,method):
+    c=config();q=dns.message.make_query('example.com.','A');clock=[0.0]
+    monkeypatch.setattr(d.time,'monotonic',lambda:clock[0])
+    monkeypatch.setattr(dns.query,'have_doh',True)
+    def late(*args,**kwargs):
+        clock[0]=2.0
+        response=dns.message.make_response(q)
+        return (response,False) if transport=='Auto' else response
+    monkeypatch.setattr(dns.query,method,late)
+    with pytest.raises(TimeoutError,match='deadline'):
+        d.exchange(d.load_dns(),q,{'DNS':'127.0.0.1','DoT':'dns.example','DoH':'https://dns.example/dns-query'},transport,1,c)
+
+
+@pytest.mark.parametrize('timeout',[True,0,-1,float('nan'),float('inf')])
+def test_dns_exchange_invalid_timeout_before_io(monkeypatch,timeout):
+    c=config();q=dns.message.make_query('example.com.','A')
+    monkeypatch.setattr(dns.resolver,'Resolver',lambda *a,**kw:pytest.fail('invalid budget accessed resolver'))
+    with pytest.raises(ValueError,match='timeout'):
+        d.exchange(d.load_dns(),q,{'DNS':'SYSTEM'},'UDP',timeout,c)
+
+
+def test_dns_exchange_binding_consumes_deadline(monkeypatch):
+    c=config();c['Interface']='vpn';q=dns.message.make_query('example.com.','A');clock=[0.0]
+    monkeypatch.setattr(d.time,'monotonic',lambda:clock[0])
+    def source(*a):
+        clock[0]=2.0
+        return '127.0.0.1'
+    monkeypatch.setattr(d.network_tools,'source_for',source)
+    monkeypatch.setattr(dns.query,'udp',lambda *a,**kw:pytest.fail('expired deadline accessed network'))
+    with pytest.raises(TimeoutError,match='deadline'):
+        d.exchange(d.load_dns(),q,{'DNS':'127.0.0.1'},'UDP',1,c)
+
+
+def test_dns_exchange_cancel_before_system_discovery(monkeypatch):
+    import threading
+    from cancellation import scope,Cancelled
+    c=config();q=dns.message.make_query('example.com.','A');stop=threading.Event();stop.set()
+    monkeypatch.setattr(dns.resolver,'Resolver',lambda *a,**kw:pytest.fail('cancelled discovery'))
+    with scope(stop),pytest.raises(Cancelled):
+        d.exchange(d.load_dns(),q,{'DNS':'SYSTEM'},'UDP',1,c)

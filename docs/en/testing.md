@@ -1,4 +1,6 @@
-# Isolated testing and CI (45.10.0)
+# Isolated testing and CI (45.11.0)
+
+45.11.0: minimum 1192 tests. Shared DNS deadline, cancellation before system discovery, PMTU regression setup fix; CI and manual Windows verification remain mandatory.
 
 45.10.0: TUI task cancellation contract, discard late results and validate integer fields. Minimum 1180 tests; CI and manual Windows verification pending.
 

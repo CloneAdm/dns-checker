@@ -37,6 +37,10 @@ COMMON_REQUIRED = (
     'test_database_readonly_snapshot',
     'test_ddr_http_send_consumes_deadline',
     'test_dns_exchange_cancel_after_response',
+    'test_chain_cancel_context',
+    'test_pmtu_inherited_stop_before_environment',
+    'test_dns_exchange_binding_consumes_deadline',
+    'test_dns_exchange_cancel_before_system_discovery',
     'test_export_failure_leaves_no_partial_report',
     'test_favorites_and_recent_local_only',
     'test_heartbeat_explicit_stop_inside_send',
@@ -100,7 +104,7 @@ def required_names(platform):
     return tuple(sorted(set(COMMON_REQUIRED) | (set(LINUX_REQUIRED) if platform=='linux' else set())))
 
 
-MINIMUM_TESTS=1180
+MINIMUM_TESTS=1192
 
 
 def verify(path, platform=None, minimum=MINIMUM_TESTS, *, require_critical=False):

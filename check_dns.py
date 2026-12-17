@@ -10,6 +10,7 @@ import datetime as dt
 import html
 import ipaddress
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -29,7 +30,7 @@ import suite
 import network_tools
 
 ROOT = Path(sys.executable if getattr(sys, "frozen", False) else __file__).resolve().parent
-VERSION = '45.10.0'
+VERSION = '45.11.0'
 GROUPS = ('All', 'RU', 'Global', 'ISP', 'System', 'Custom')
 TRANSPORTS = ('Auto', 'UDP', 'TCP', 'DoH', 'DoT', 'All')
 TYPES = ('A', 'AAAA', 'Both')
@@ -199,36 +200,46 @@ def extract_response(dns, response, kind, domain):
     return ('OK' if records else 'NO_RECORDS'),records,aliases
 
 def exchange(dns,q,r,transport,timeout,cfg):
+    cancellation.checkpoint()
+    if type(timeout) not in (int,float) or not math.isfinite(timeout) or timeout<=0:
+        raise ValueError('DNS timeout must be finite and positive')
+    deadline=time.monotonic()+timeout
+
+    def remaining():
+        cancellation.checkpoint()
+        left=deadline-time.monotonic()
+        if left<=0:raise TimeoutError('DNS deadline exceeded')
+        return left
+
     addresses=[r['DNS']]
     if r['DNS']=='SYSTEM':
         addresses=[str(x) for x in dns.resolver.Resolver().nameservers]
-        if not addresses: raise ValueError('no configured system DNS servers')
+        remaining()
+        if not addresses:raise ValueError('no configured system DNS servers')
     last=None
-    deadline=time.monotonic()+timeout
     for address in addresses:
-        cancellation.checkpoint()
-        remaining=deadline-time.monotonic()
-        if remaining<=0: break
+        remaining()
         try:
             port=r.get('Port',cfg['Port'])
             binding={'source':network_tools.source_for(cfg['Interface'],ipaddress.ip_address(address).version)} if cfg.get('Interface') else {}
             if transport=='Auto':
-                response,fallback=dns.query.udp_with_fallback(q,address,timeout=remaining,port=port,**binding)
-                cancellation.checkpoint()
+                response,fallback=dns.query.udp_with_fallback(q,address,timeout=remaining(),port=port,**binding)
+                remaining()
                 return response,address,'TCP' if fallback else 'UDP'
-            if transport=='UDP': response=dns.query.udp(q,address,timeout=remaining,port=port,**binding)
-            elif transport=='TCP': response=dns.query.tcp(q,address,timeout=remaining,port=port,**binding)
-            elif transport=='DoT': response=dns.query.tls(q,address,timeout=remaining,port=r.get('DoTPort',853),server_hostname=r['DoT'],verify=cfg.get('TLSCAFile') or True,**binding)
+            if transport=='UDP':response=dns.query.udp(q,address,timeout=remaining(),port=port,**binding)
+            elif transport=='TCP':response=dns.query.tcp(q,address,timeout=remaining(),port=port,**binding)
+            elif transport=='DoT':response=dns.query.tls(q,address,timeout=remaining(),port=r.get('DoTPort',853),server_hostname=r['DoT'],verify=cfg.get('TLSCAFile') or True,**binding)
             elif transport=='DoH':
                 if not dns.query.have_doh:raise ValueError('DoH HTTP/1.1/2 недоступен; автоматический переход на HTTP/3 запрещён')
                 verify=ssl.create_default_context(cafile=cfg['TLSCAFile']) if cfg.get('TLSCAFile') else True
-                response=dns.query.https(q,r['DoH'],timeout=remaining,port=urlsplit(r['DoH']).port or 443,bootstrap_address=address,verify=verify,**binding)
+                response=dns.query.https(q,r['DoH'],timeout=remaining(),port=urlsplit(r['DoH']).port or 443,bootstrap_address=address,verify=verify,**binding)
             else:raise ValueError('Неизвестный DNS-транспорт')
-            cancellation.checkpoint()
+            remaining()
             return response,address,transport
         except cancellation.Cancelled:raise
-        except Exception as e: last=e
-    if last: raise last
+        except Exception as e:last=e
+    remaining()
+    if last:raise last
     raise TimeoutError('DNS deadline exceeded')
 
 def query(cfg,r,kind,transport):

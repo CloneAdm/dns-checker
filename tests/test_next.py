@@ -176,10 +176,10 @@ def test_leak_authority_minimization():
 def test_pmtu_inherited_stop_before_environment(monkeypatch):
     import threading,path_mtu
     from cancellation import scope
-    stop=threading.Event();stop.set()
+    cfg=config();stop=threading.Event();stop.set()
     monkeypatch.setattr(path_mtu.shutil,'which',lambda *a:pytest.fail('cancelled search accessed environment'))
     with scope(stop):
-        r=path_mtu.search(config(),'192.0.2.1')
+        r=path_mtu.search(cfg,'192.0.2.1')
     assert r['Status']=='CANCELLED' and r['Results']==[]
 
 
