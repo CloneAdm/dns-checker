@@ -4,7 +4,8 @@ import json
 import math
 import re
 
-MTR_OUTPUT_LIMIT = 65536
+ROUTE_OUTPUT_LIMIT = 65536
+MTR_OUTPUT_LIMIT = ROUTE_OUTPUT_LIMIT
 
 
 def ip(value):
@@ -31,7 +32,12 @@ def hops(route):
             loss=num('Loss%'); avg=num('Avg')
             rows.append({'Hop':n,'IPs':[a] if a else [],'RTT_ms':[avg] if avg is not None and a else [],'Loss_pct':loss if loss is not None and loss<=100 else None})
     elif tool in ('traceroute','traceroute6','tracert'):
-        for line in output[-20000:].splitlines():
+        if 'StructuredOutput' in route:
+            output=route['StructuredOutput']
+            if not isinstance(output,str) or len(output)>ROUTE_OUTPUT_LIMIT:return []
+        else:
+            output=output[-20000:]
+        for line in output.splitlines():
             m=re.match(r'^\s*(\d{1,2})\s+(.+)$',line)
             if not m or not 1<=int(m[1])<=64:continue
             ips=list(dict.fromkeys(a for token in m[2].split() if (a:=ip(token)) and ('.' in token or ':' in token)))

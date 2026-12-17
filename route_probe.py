@@ -3,7 +3,7 @@ import ipaddress
 import os
 import subprocess
 from cancellation import checkpoint
-from route_history import MTR_OUTPUT_LIMIT
+from route_history import ROUTE_OUTPUT_LIMIT
 
 
 def check(cfg,address,source_for,which,run,os_name,platform,parse_hops):
@@ -47,10 +47,9 @@ def check(cfg,address,source_for,which,run,os_name,platform,parse_hops):
         p=run(args+[str(target)],capture_output=True,text=True,errors='replace',timeout=cfg['RouteBudget'],env={**os.environ,'LC_ALL':'C'})
         checkpoint()
         result.update(Status='OK' if p.returncode==0 else 'ERROR',Tool=tool,ExitCode=p.returncode,Output=(p.stdout+'\n'+p.stderr)[-20000:])
-        if tool=='mtr':
-            result['StructuredOutput']=p.stdout if len(p.stdout)<=MTR_OUTPUT_LIMIT else None
-            if result['StructuredOutput'] is None and p.returncode==0:
-                result.update(Status='PARTIAL',Detail='MTR output exceeds parsing budget')
+        result['StructuredOutput']=p.stdout if len(p.stdout)<=ROUTE_OUTPUT_LIMIT else None
+        if result['StructuredOutput'] is None and p.returncode==0:
+            result.update(Status='PARTIAL',Detail=f'{tool} output exceeds parsing budget')
         result['Hops']=parse_hops(result)
         if tool=='mtr' and result['Status']=='OK' and not result['Hops']:
             result.update(Status='PARTIAL',Detail='MTR returned no parseable hops')

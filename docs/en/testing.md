@@ -1,4 +1,6 @@
-# Isolated testing and CI (32.0.35)
+# Isolated testing and CI (32.0.36)
+
+In 32.0.36 Traceroute and tracert use bounded stdout separately from diagnostic stderr; legacy route reports remain readable. The minimum is 635 tests.
 
 In 32.0.35 a successful MTR process without parseable hops is PARTIAL; scoped source addresses are rejected before invoking commands. The minimum is 629 tests.
 
