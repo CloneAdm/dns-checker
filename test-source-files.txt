@@ -148,6 +148,7 @@ pyproject.toml
 release_collection.py
 release_verify.py
 report_rules.py
+ripe_http.py
 requirements.txt
 root_anchors.py
 route_history.py
@@ -211,6 +212,7 @@ tests/test_v3206.py
 tests/test_v3207.py
 tests/test_v3208.py
 tests/test_v3209.py
+tests/test_v3210.py
 tests/test_v321.py
 tests/test_v4.py
 tests/test_v6.py

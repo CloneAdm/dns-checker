@@ -1,4 +1,6 @@
-# Isolated testing and CI (32.0.9)
+# Isolated testing and CI (32.0.10)
+
+In 32.0.10 RIPEstat is tested with HTTP mocks: strict JSON, response budgets, BGP prefix membership, ASN validation and cancellation. The total minimum is 437 tests.
 
 In 32.0.9 public IP responses are read completely within 256 bytes, validating HTTP 200, length, address family and cancellation. The total minimum is 432 tests.
 

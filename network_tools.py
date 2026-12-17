@@ -100,18 +100,17 @@ def web_check(cfg, url):
 
 def asn_lookup(cfg, address):
     """RIPEstat: ASN происхождения BGP, не обязательно интернет-провайдер клиента."""
-    if not ipaddress.ip_address(address).is_global: return dict(IP=address,Status='SKIP')
+    from cancellation import checkpoint, Cancelled
+    from ripe_http import lookup
+    checkpoint()
+    ip=ipaddress.ip_address(address)
+    if not ip.is_global or ip.is_multicast or getattr(ip,'scope_id',None) is not None:return dict(IP=address,Status='SKIP')
     try:
         source=source_for(cfg['Interface'],cfg['InterfaceFamily']) if cfg.get('Interface') else None
-        with client(cfg['NetworkTimeout'],source, cfg.get('TLSCAFile')) as c:
-            r=c.get('https://stat.ripe.net/data/network-info/data.json',params={'resource':address}); r.raise_for_status(); data=r.json()['data']
-            holders=[]
-            for a in data.get('asns',[])[:5]:
-                try:
-                    r=c.get('https://stat.ripe.net/data/as-overview/data.json',params={'resource':a}); r.raise_for_status(); holders.append(dict(ASN=str(a),Holder=r.json()['data'].get('holder')))
-                except (httpx.HTTPError, ValueError, KeyError): holders.append(dict(ASN=str(a),Holder=None))
-            return dict(IP=address,Status='OK' if holders else 'NO_RECORDS',Prefix=data.get('prefix'),ASNs=holders)
-    except Exception as e: return dict(IP=address,Status='ERROR',Error=str(e)[:400])
+        with client(cfg['NetworkTimeout'],source,cfg.get('TLSCAFile')) as c:
+            return dict(IP=address,**lookup(c,address,cfg['NetworkTimeout']))
+    except Cancelled:raise
+    except Exception as e:return dict(IP=address,Status='ERROR',Error=str(e)[:400])
 
 
 def route_check(cfg,address):
