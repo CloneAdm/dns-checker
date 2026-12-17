@@ -1,4 +1,6 @@
-# Isolated testing and CI (32.0.32)
+# Isolated testing and CI (32.0.33)
+
+In 32.0.33 route probes validate parameters, source IP and cancellation before/after the subprocess. The minimum is 616 tests.
 
 In 32.0.32 network inventory checks cancellation between sources and preserves valid components on partial errors. The minimum is 605 tests.
 

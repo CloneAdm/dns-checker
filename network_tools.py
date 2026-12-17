@@ -95,29 +95,9 @@ def asn_lookup(cfg, address):
 
 
 def route_check(cfg,address):
-    a=ipaddress.ip_address(address); hops=cfg['RouteHops']; timeout=cfg['NetworkTimeout']; source=None
-    try:
-        if cfg.get('Interface'): source=source_for(cfg['Interface'],a.version)
-        if cfg['RouteMode']=='MTR' and not shutil.which('mtr'): return dict(IP=address,Status='UNAVAILABLE',Detail='Установите MTR или выберите Traceroute.')
-        if cfg['RouteMode']=='MTR':
-            args=['mtr','--report','--json','--no-dns','--report-cycles',str(cfg['RouteCycles']),'--max-ttl',str(hops),'-4' if a.version==4 else '-6']
-            if source: args+=['--address',source]
-        elif os.name=='nt' and shutil.which('tracert'):
-            if source and a.version==4: return dict(IP=address,Status='UNSUPPORTED',Detail='tracert Windows не поддерживает привязку IPv4.')
-            args=['tracert','-d','-h',str(hops),'-w',str(timeout*1000),'-4' if a.version==4 else '-6']
-            if source: args+=['-S',source]
-        elif shutil.which('traceroute6' if sys.platform=='darwin' and a.version==6 else 'traceroute'):
-            exe='traceroute6' if sys.platform=='darwin' and a.version==6 else 'traceroute'
-            args=[exe,'-n','-m',str(hops),'-q','1','-w',str(timeout)]
-            if sys.platform!='darwin': args+=['-4' if a.version==4 else '-6']
-            if source: args+=['-s',source]
-        else: return dict(IP=address,Status='UNAVAILABLE',Detail='Установите traceroute или mtr.')
-        p=subprocess.run(args+[address],capture_output=True,text=True,errors='replace',timeout=cfg['RouteBudget'],env={**os.environ,'LC_ALL':'C'})
-        result=dict(IP=address,Status='OK' if p.returncode==0 else 'ERROR',Tool=args[0],ExitCode=p.returncode,Output=(p.stdout+'\n'+p.stderr)[-20000:])
-        from route_history import hops
-        result['Hops']=hops(result)
-        return result
-    except (OSError,subprocess.SubprocessError,ValueError) as e: return dict(IP=address,Status='ERROR',Error=str(e)[:400])
+    from route_probe import check
+    from route_history import hops
+    return check(cfg,address,source_for,shutil.which,subprocess.run,os.name,sys.platform,hops)
 
 
 def pinned_https(cfg, address, hostname, port=443):
