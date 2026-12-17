@@ -1,4 +1,6 @@
-# Isolated testing and CI (32.0.48)
+# Isolated testing and CI (32.0.49)
+
+In 32.0.49 the real UDP-to-TCP fallback test retries ephemeral port pairs when UDP is reserved; exhaustion fails the test rather than skipping it. The minimum is 735 tests.
 
 In 32.0.48 JUnit nested markup is still rejected, with the established structure diagnostic restored. The minimum is 730 tests.
 

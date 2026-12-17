@@ -18,6 +18,7 @@ from unittest.mock import patch
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 import check_dns as d
 import advanced as a
+from loopback_pair import paired_listeners
 import dns.flags, dns.message, dns.rrset, dns.rcode, dns.exception
 
 
@@ -106,10 +107,8 @@ class AdvancedTests(unittest.TestCase):
             c,_,_=config(); port=s.getsockname()[1]; self.assertEqual(d.tcp_check(c,'127.0.0.1',port)['Status'],'OPEN')
             conn,_=s.accept(); conn.close()
     def test_udp_truncation_tcp_fallback_real(self):
-        with socket.socket(socket.AF_INET,socket.SOCK_STREAM) as tcp, socket.socket(socket.AF_INET,socket.SOCK_DGRAM) as udp:
-            try:
-                tcp.bind(('127.0.0.1',0)); port=tcp.getsockname()[1]; tcp.listen(); udp.bind(('127.0.0.1',port)); tcp.settimeout(4); udp.settimeout(4)
-            except OSError as exc: self.skipTest(str(exc))
+        with paired_listeners() as (tcp,udp,port):
+            tcp.settimeout(4); udp.settimeout(4)
             def serve_udp():
                 try:
                     data,peer=udp.recvfrom(4096); q=dns.message.from_wire(data); r=reply(q); r.flags|=dns.flags.TC; udp.sendto(r.to_wire(),peer)
