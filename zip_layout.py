@@ -51,3 +51,50 @@ def complete_payload(raw, item, data_start, limit):
     if end != limit:
         raise ValueError('Посторонние данные между записями ZIP')
     return end
+
+
+def validate_payload(raw, item, data_start):
+    """Read the exact compressed span; bound output and verify length, EOF and CRC."""
+    import zipfile
+    import zlib
+    end=data_start+item.compress_size
+    if not 0<=data_start<=end<=len(raw) or not 0<=item.file_size<=100_000_000:
+        raise ValueError('Некорректные размеры данных ZIP')
+    chunk_size=65536
+    total=crc=0
+
+    def consume(block):
+        nonlocal total,crc
+        total+=len(block)
+        if total>item.file_size:
+            raise ValueError('Размер распакованных данных ZIP превышен')
+        crc=zlib.crc32(block,crc)
+
+    if item.compress_type==zipfile.ZIP_STORED:
+        if item.file_size!=item.compress_size:raise ValueError('Несогласованные размеры ZIP')
+        for offset in range(data_start,end,chunk_size):
+            consume(memoryview(raw)[offset:min(end,offset+chunk_size)])
+    elif item.compress_type==zipfile.ZIP_DEFLATED:
+        decoder=zlib.decompressobj(-15)
+        try:
+            for offset in range(data_start,end,chunk_size):
+                pending=raw[offset:min(end,offset+chunk_size)]
+                while pending:
+                    if decoder.eof:raise ValueError('Лишние сжатые данные ZIP')
+                    block=decoder.decompress(pending,min(chunk_size,item.file_size-total+1))
+                    consume(block)
+                    if decoder.unused_data:raise ValueError('Лишние сжатые данные ZIP')
+                    tail=decoder.unconsumed_tail
+                    if not block and len(tail)==len(pending):raise ValueError('Некорректный поток ZIP')
+                    pending=tail
+            while not decoder.eof:
+                block=decoder.decompress(b'',min(chunk_size,item.file_size-total+1))
+                if not block:break
+                consume(block)
+        except zlib.error as exc:
+            raise ValueError('Некорректный сжатый поток ZIP') from exc
+        if not decoder.eof:raise ValueError('Незавершённый сжатый поток ZIP')
+    else:
+        raise ValueError('Неподдерживаемое сжатие ZIP')
+    if total!=item.file_size:raise ValueError('Несогласованный размер распакованных данных ZIP')
+    if crc!=item.CRC:raise ValueError('Ошибка CRC ZIP')

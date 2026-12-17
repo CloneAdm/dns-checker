@@ -7,7 +7,7 @@ import stat
 import unicodedata
 import zipfile
 from pathlib import Path,PurePosixPath
-from zip_layout import archive_limits, complete_payload, payload_end
+from zip_layout import archive_limits, complete_payload, payload_end, validate_payload
 from snapshot_policy import validate_path_budget
 
 
@@ -42,6 +42,7 @@ def check_headers(raw,item,limit=None):
     check_extra(raw[offset+30+n:end])
     if limit is None:payload_end(raw,item,end,len(raw))
     else:complete_payload(raw,item,end,limit)
+    return end
 
 
 def verify(path,expected=None):
@@ -57,7 +58,7 @@ def verify(path,expected=None):
         limits=archive_limits(raw,infos,z.start_dir,z.comment)
         for item in infos:
             if item.compress_type not in (zipfile.ZIP_STORED,zipfile.ZIP_DEFLATED):raise ValueError('Неподдерживаемое сжатие ZIP')
-            check_headers(raw,item,limits[item.header_offset])
+            data_start=check_headers(raw,item,limits[item.header_offset])
             name=item.filename
             try:validate_path_budget(name.rstrip('/') if item.is_dir() else name)
             except ValueError as exc:raise ValueError('Превышен бюджет пути ZIP') from exc
@@ -88,8 +89,8 @@ def verify(path,expected=None):
             if any(len(x.encode('utf-16-le'))//2>255 or len(x.encode('utf-8'))>255 for x in parts):raise ValueError('Слишком длинный компонент пути ZIP')
             total+=item.file_size
             if total>100_000_000:raise ValueError('Превышен размер распакованных файлов')
+            validate_payload(raw,item,data_start)
         if not {'dns-checker/check_dns.py','dns-checker/pyproject.toml','dns-checker/config.json','dns-checker/README.md'}<={i.filename for i in infos if not i.is_dir()}:raise ValueError('Нет основных файлов')
-        if z.testzip() is not None:raise ValueError('Ошибка CRC ZIP')
         text=z.read('dns-checker/check_dns.py').decode('utf-8');project=z.read('dns-checker/pyproject.toml').decode('utf-8')
         versions=re.findall(r"(?m)^VERSION[ \t]*=[ \t]*'([0-9]+\.[0-9]+\.[0-9]+)'[ \t]*\r?$",text)
         declared=re.findall(r'(?m)^version[ \t]*=[ \t]*"([0-9]+\.[0-9]+\.[0-9]+)"[ \t]*\r?$',project)

@@ -1,4 +1,6 @@
-# Isolated testing and CI (32.0.64)
+# Isolated testing and CI (32.0.65)
+
+32.0.65 validates exact ZIP stored/deflated payload spans with bounded chunks, CRC, decompressor EOF and actual sizes. Minimum 851 tests.
 
 32.0.64 bounds complete manifest and ZIP paths to 4096 UTF-8 bytes and 64 components before expanding ancestor prefixes. Existing component checks remain. Minimum 843 tests.
 
