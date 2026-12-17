@@ -1,4 +1,6 @@
-# Isolated testing and CI (32.0.20)
+# Isolated testing and CI (32.0.21)
+
+In 32.0.21 the snapshot manifest itself is validated before reading, bounded to 256 KiB and 4096 paths; missing source files are rejected before copying. The minimum is 490 tests.
 
 In 32.0.20 collector delivery propagates explicit and inherited cancellation while preserving confirmed deliveries and lease fencing. The minimum is 485 tests.
 

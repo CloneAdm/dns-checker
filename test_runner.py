@@ -7,10 +7,10 @@ import subprocess
 import sys
 import tempfile
 import uuid
-from snapshot_policy import safe_local, source_plan
+from snapshot_policy import safe_local, source_plan, read_manifest
 
 ROOT=Path(__file__).resolve().parent
-IMAGE='dns-checker-test:32.0.20'
+IMAGE='dns-checker-test:32.0.21'
 
 
 def run(args, *, cwd=None, env=None):
@@ -25,7 +25,7 @@ def checked(args, **kwargs):
 
 def snapshot(root, target):
     """Validate all shipped source paths + lock before copying any files."""
-    files=(root/'test-source-files.txt').read_text(encoding='utf-8').splitlines()
+    files=read_manifest(root)
     for name,src in source_plan(root,files):
         dst=target/name;dst.parent.mkdir(parents=True,exist_ok=True);shutil.copy2(src,dst)
 

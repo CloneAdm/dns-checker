@@ -37,8 +37,37 @@ def safe_local(root, relative):
     return path
 
 
+MAX_MANIFEST_BYTES = 262144
+MAX_MANIFEST_ENTRIES = 4096
+
+
+def regular_source(root, name):
+    try:
+        path = safe_local(root, name)
+        info = path.lstat()
+    except (FileNotFoundError, NotADirectoryError) as exc:
+        raise ValueError('Missing source file: ' + name) from exc
+    if not stat.S_ISREG(info.st_mode):
+        raise ValueError('Not a regular source file: ' + name)
+    return path
+
+
+def read_manifest(root):
+    path = regular_source(root, 'test-source-files.txt')
+    with path.open('rb') as handle:
+        raw = handle.read(MAX_MANIFEST_BYTES + 1)
+    if len(raw) > MAX_MANIFEST_BYTES:
+        raise ValueError('Source manifest exceeds byte budget')
+    names = raw.decode('utf-8').replace('\r\n', '\n').split('\n')
+    if names[-1] == '':
+        names.pop()
+    if not names or len(names) > MAX_MANIFEST_ENTRIES:
+        raise ValueError('Invalid source manifest size')
+    return names
+
+
 def source_plan(root, names):
-    if not names:
+    if not names or len(names) > MAX_MANIFEST_ENTRIES:
         raise ValueError('Invalid source manifest')
     plan = []
     spellings = {}
@@ -62,9 +91,6 @@ def source_plan(root, names):
             raise ValueError('Duplicate or conflicting source path')
         files.add(keys[-1])
         directories.update(keys[:-1])
-        src = safe_local(root, name)
-        info = src.lstat()
-        if not stat.S_ISREG(info.st_mode):
-            raise ValueError('Not a regular source file: ' + name)
+        src = regular_source(root, name)
         plan.append((name, src))
     return plan
