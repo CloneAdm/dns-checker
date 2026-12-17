@@ -388,3 +388,43 @@ def test_python_compile_respects_cancellation():
     stop=threading.Event();stop.set()
     with scope(stop),pytest.raises(Cancelled):
         build.check_python_source(b'def broken(:','broken.py')
+
+
+
+def test_release_file_signature_detects_posix_ctime_change():
+    import stat
+    from types import SimpleNamespace
+    from release_verify import file_signature
+    info=SimpleNamespace(st_mode=stat.S_IFREG|0o644,st_dev=1,st_ino=2,st_size=100,st_mtime_ns=123,st_ctime_ns=456)
+    first=file_signature(info,windows=False)
+    info.st_ctime_ns+=1
+    assert file_signature(info,windows=False)!=first
+    assert file_signature(info,windows=False)[:4]==first[:4]
+
+
+def test_release_file_signature_windows_stable_across_ctime_disagreement():
+    import stat
+    from types import SimpleNamespace
+    from release_verify import file_signature
+    info=SimpleNamespace(st_mode=stat.S_IFREG|0o644,st_dev=1,st_ino=2,st_size=100,st_mtime_ns=123,st_ctime_ns=456)
+    first=file_signature(info,windows=True)
+    info.st_ctime_ns+=1
+    assert file_signature(info,windows=True)==first
+    info.st_mtime_ns+=1
+    assert file_signature(info,windows=True)!=first
+
+
+@pytest.mark.parametrize('limit',[True,-1,1.5])
+def test_release_read_rejects_invalid_budget_before_io(tmp_path,limit):
+    from release_verify import read_bounded_file
+    with pytest.raises(ValueError,match='предел'):
+        read_bounded_file(tmp_path/'absent',limit)
+
+
+def test_release_read_zero_budget(tmp_path):
+    from release_verify import read_bounded_file
+    p=tmp_path/'empty';p.write_bytes(b'')
+    assert read_bounded_file(p,0)==b''
+    p.write_bytes(b'x')
+    with pytest.raises(ValueError,match='размер'):
+        read_bounded_file(p,0)

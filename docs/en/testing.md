@@ -1,4 +1,6 @@
-# Isolated testing and CI (44.9.0)
+# Isolated testing and CI (45.0.0)
+
+45.0.0: release file snapshots include POSIX ctime while preserving Windows lstat/fstat compatibility. Invalid byte limits fail before I/O. This is change detection, not file locking. Minimum 1096 tests; CI and manual Windows verification pending.
 
 44.9.0: all evidence archives are preflighted before JUnit extraction; missing, redirected, wrong-size files and duplicate IDs are rejected. Minimum 1090 tests; CI and manual Windows verification pending.
 

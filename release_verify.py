@@ -134,16 +134,20 @@ def check_member(raw,item,start,end):
     return digest.hexdigest()
 
 
-def file_signature(info):
+def file_signature(info,*,windows=None):
     if not stat.S_ISREG(info.st_mode) or getattr(info,'st_file_attributes',0)&0x400:
         raise ValueError('Требуется обычный файл без перенаправления')
-    return (info.st_dev,info.st_ino,info.st_size,info.st_mtime_ns)
+    # Windows lstat/fstat may expose different ctime semantics; POSIX inode
+    # change time detects same-size rewrites even when mtime is restored.
+    windows=os.name=='nt' if windows is None else windows
+    return (info.st_dev,info.st_ino,info.st_size,info.st_mtime_ns,None if windows else info.st_ctime_ns)
 
 
 def read_bounded_file(path,limit,oversize='Превышен размер файла'):
     """Read a stable regular file, with cancellation and bounded allocation."""
     from cancellation import checkpoint
     checkpoint()
+    if type(limit) is not int or limit<0:raise ValueError('Некорректный предел размера файла')
     path=Path(path)
     initial=file_signature(path.lstat())
     if initial[2]>limit:
