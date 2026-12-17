@@ -170,3 +170,41 @@ def test_leak_authority_minimization():
     r=dns.message.from_wire(wire);assert record is None and r.answer[0][0].target.to_text()=='ns.example.com.'
     q=dns.message.make_query(l.challenge(zone,n),'AAAA');wire,record=l.reply(q.to_wire(),zone,n,('127.0.0.1',53),'ns.example.com.')
     assert record['Type']=='AAAA' and dns.message.from_wire(wire).authority[0].rdtype==dns.rdatatype.SOA
+
+
+
+def test_pmtu_inherited_stop_before_environment(monkeypatch):
+    import threading,path_mtu
+    from cancellation import scope
+    stop=threading.Event();stop.set()
+    monkeypatch.setattr(path_mtu.shutil,'which',lambda *a:pytest.fail('cancelled search accessed environment'))
+    with scope(stop):
+        r=path_mtu.search(config(),'192.0.2.1')
+    assert r['Status']=='CANCELLED' and r['Results']==[]
+
+
+def test_pmtu_discards_result_after_cancel(monkeypatch):
+    import threading,path_mtu
+    monkeypatch.setattr(path_mtu.shutil,'which',lambda *a:'/ping')
+    stop=threading.Event()
+    def measure(*args):
+        stop.set();return 'OK'
+    r=path_mtu.search(config(),'192.0.2.1',stop=stop,measure=measure)
+    assert r['Status']=='CANCELLED' and r['LowerBoundBytes'] is None and r['Results']==[]
+
+
+def test_pmtu_cancelled_callback(monkeypatch):
+    import path_mtu
+    from cancellation import Cancelled
+    monkeypatch.setattr(path_mtu.shutil,'which',lambda *a:'/ping')
+    def measure(*args):raise Cancelled('stop')
+    r=path_mtu.search(config(),'192.0.2.1',measure=measure)
+    assert r['Status']=='CANCELLED' and r['Results']==[]
+
+
+@pytest.mark.parametrize('invalid',[None,{},'UNKNOWN',True])
+def test_pmtu_invalid_measurement_not_positive(monkeypatch,invalid):
+    import path_mtu
+    monkeypatch.setattr(path_mtu.shutil,'which',lambda *a:'/ping')
+    r=path_mtu.search(config(),'192.0.2.1',measure=lambda *a:invalid)
+    assert r['Status']=='INCONCLUSIVE' and r['Results'][0]['Status']=='ERROR' and r['LowerBoundBytes'] is None

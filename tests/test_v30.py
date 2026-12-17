@@ -16,16 +16,15 @@ def test_audit_canonical_addresses(tmp_path):
 
 def test_chain_cancel_context():
     import threading,dns.message
-    from cancellation import scope
+    from cancellation import scope,Cancelled
     from trust_chain import chain
     stop=threading.Event();anchors=['123 13 2 '+'ab'*32];calls=[]
     def request(owner,kind):
         calls.append(owner);stop.set();return dns.message.make_response(dns.message.make_query(owner,kind))
     with scope(stop):
-        result=chain(request,'example.com','A',anchors)
-        assert result['Status']=='INCONCLUSIVE' and result['Error']=='Отменено'
-        result=chain(request,'example.com','A',anchors)
-    assert len(calls)==1 and result['Error']=='Отменено'
+        with pytest.raises(Cancelled):chain(request,'example.com','A',anchors)
+        with pytest.raises(Cancelled):chain(request,'example.com','A',anchors)
+    assert len(calls)==1
 
 
 def test_heartbeat_inherited_stop(monkeypatch):

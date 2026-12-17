@@ -1,4 +1,6 @@
-# Isolated testing and CI (45.7.0)
+# Isolated testing and CI (45.8.0)
+
+45.8.0: legacy DNSSEC cancellation regression now checks explicit Cancelled; PMTU rejects post-cancellation and invalid measurements. Minimum 1166 tests; CI and manual Windows verification pending.
 
 45.7.0: cancellation before atomic schedule replacement, bounded web editor reads and measurement preparation. Minimum 1159 tests; CI and manual Windows verification pending.
 
