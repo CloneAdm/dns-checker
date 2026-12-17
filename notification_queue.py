@@ -7,7 +7,7 @@ import time
 from urllib.parse import urlsplit
 import httpx
 from delivery_http import webhook_post
-from queue_selection import candidates
+from queue_selection import candidates, eligible_row
 
 
 def destination():
@@ -51,8 +51,8 @@ def deliver(store, cfg, force=False, client_factory=httpx.Client):
         if stop is not None and stop.is_set():break
         with store.connect() as c:
             c.execute('BEGIN IMMEDIATE')
-            row = c.execute('SELECT * FROM notifications WHERE id=?', (ident,)).fetchone()
-            if not row or row['state'] != 'PENDING' or row['next_try'] > time.time() + (3600 if force else 0) or row['last_error'] == 'IN_FLIGHT' and row['next_try'] > time.time():
+            row = eligible_row(c,'notifications',ident,target,cfg['AgentName'],time.time(),force)
+            if row is None:
                 continue
             c.execute('UPDATE notifications SET attempts=attempts+1,next_try=?,last_error=? WHERE id=?', (time.time()+120, 'IN_FLIGHT', ident))
         try:

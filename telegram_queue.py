@@ -6,7 +6,7 @@ import re
 import time
 import httpx
 from delivery_http import RateLimited, telegram_post
-from queue_selection import candidates
+from queue_selection import candidates, eligible_row
 
 
 def destination():
@@ -48,9 +48,9 @@ def deliver(store,cfg,force=False,client_factory=httpx.Client):
         if stop is not None and stop.is_set():break
         with store.connect() as c:
             c.execute('BEGIN IMMEDIATE')
-            row=c.execute('SELECT * FROM telegram_outbox WHERE id=?',(ident,)).fetchone()
             now=time.time()
-            if not row or row['state']!='PENDING' or row['next_try']>now+(3600 if force else 0) or row['last_error'] in ('IN_FLIGHT','RATE_LIMIT') and row['next_try']>now:continue
+            row=eligible_row(c,'telegram_outbox',ident,target,cfg['AgentName'],now,force)
+            if row is None:continue
             c.execute("UPDATE telegram_outbox SET attempts=attempts+1,next_try=?,last_error='IN_FLIGHT' WHERE id=?",(now+120,ident))
         delay=min(3600,5*2**min(row['attempts'],10));error=''
         try:

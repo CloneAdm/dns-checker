@@ -1,4 +1,6 @@
-# Isolated testing and CI (32.0.23)
+# Isolated testing and CI (32.0.24)
+
+In 32.0.24 Webhook and Telegram recheck delivery eligibility inside the SQLite lease transaction. The minimum is 527 tests.
 
 In 32.0.23 the shared HTTP reader checks its budget before and after each chunk and rejects conflicting framing or declared-length overruns. The cooperative budget does not replace transport timeouts. The minimum is 515 tests.
 

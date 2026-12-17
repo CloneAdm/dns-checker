@@ -232,6 +232,7 @@ tests/test_v3220.py
 tests/test_v3221.py
 tests/test_v3222.py
 tests/test_v3223.py
+tests/test_v3224.py
 tests/test_v321.py
 tests/test_v4.py
 tests/test_v6.py

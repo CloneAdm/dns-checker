@@ -11,7 +11,7 @@ from snapshot_policy import safe_local, source_plan, read_manifest
 from runner_env import sanitized_environment
 
 ROOT=Path(__file__).resolve().parent
-IMAGE='dns-checker-test:32.0.23'
+IMAGE='dns-checker-test:32.0.24'
 
 
 def run(args, *, cwd=None, env=None):
