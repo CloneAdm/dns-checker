@@ -1,4 +1,4 @@
-# DNS Checker 32.0.18
+# DNS Checker 32.0.19
 
 [Изолированное тестирование и CI](docs/ru/testing.md)
 

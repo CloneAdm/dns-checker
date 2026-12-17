@@ -1,4 +1,6 @@
-# Isolated testing and CI (32.0.18)
+# Isolated testing and CI (32.0.19)
+
+In 32.0.19 public ZIP verification requires exact physical entry, central-directory and EOCD boundaries without extraneous bytes. The total minimum is 479 tests.
 
 In 32.0.18 collector acknowledgements validate Content-Length, cancellation and UUID within 16 KiB; direct Telegram uses the shared transport. The minimum is 473 tests. CI 32.0.17: Linux 466, Windows 460/6 skips, macOS 463/3 skips on each Python version, Docker 466 passed.
 

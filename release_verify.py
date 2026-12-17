@@ -7,7 +7,7 @@ import stat
 import unicodedata
 import zipfile
 from pathlib import Path,PurePosixPath
-from zip_layout import entry_limits, payload_end
+from zip_layout import archive_limits, complete_payload, payload_end
 
 
 def check_extra(extra):
@@ -39,7 +39,8 @@ def check_headers(raw,item,limit=None):
     local_name=raw[offset+30:offset+30+n].decode('utf-8' if flags&0x800 else 'cp437')
     if local_name!=item.orig_filename:raise ValueError('Несогласованное имя ZIP')
     check_extra(raw[offset+30+n:end])
-    payload_end(raw,item,end,len(raw) if limit is None else limit)
+    if limit is None:payload_end(raw,item,end,len(raw))
+    else:complete_payload(raw,item,end,limit)
 
 
 def verify(path,expected=None):
@@ -52,7 +53,7 @@ def verify(path,expected=None):
     with zipfile.ZipFile(io.BytesIO(raw)) as z:
         infos=z.infolist()
         if not 1<=len(infos)<=2000:raise ValueError('Некорректное число файлов')
-        limits=entry_limits(infos,z.start_dir,len(raw))
+        limits=archive_limits(raw,infos,z.start_dir,z.comment)
         for item in infos:
             if item.compress_type not in (zipfile.ZIP_STORED,zipfile.ZIP_DEFLATED):raise ValueError('Неподдерживаемое сжатие ZIP')
             check_headers(raw,item,limits[item.header_offset])

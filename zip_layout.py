@@ -29,3 +29,25 @@ def payload_end(raw, item, data_start, limit):
     if len(candidates) != 1:
         raise ValueError('Некорректный или неоднозначный data descriptor ZIP')
     return candidates[0]
+
+
+def archive_limits(raw, infos, central_start, comment):
+    """Require a single ordinary ZIP with an exact EOCD and no preamble."""
+    limits = entry_limits(infos, central_start, len(raw))
+    offset = len(raw) - len(comment) - 22
+    if offset < central_start or min(limits) != 0:
+        raise ValueError('Посторонние данные перед ZIP или некорректный конец')
+    signature, disk, central_disk, disk_count, count, size, start, comment_len = struct.unpack_from('<4s4H2IH', raw, offset)
+    if (signature != b'PK\x05\x06' or disk or central_disk
+            or disk_count != count or count != len(infos)
+            or start != central_start or start + size != offset
+            or comment_len != len(comment) or raw[offset+22:] != comment):
+        raise ValueError('Некорректный конец центрального каталога ZIP')
+    return limits
+
+
+def complete_payload(raw, item, data_start, limit):
+    end = payload_end(raw, item, data_start, limit)
+    if end != limit:
+        raise ValueError('Посторонние данные между записями ZIP')
+    return end
