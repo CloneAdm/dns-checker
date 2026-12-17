@@ -1,4 +1,6 @@
-# Isolated testing and CI (32.0.52)
+# Isolated testing and CI (32.0.53)
+
+In 32.0.53 route history validates IP tokens, bounds per-hop values, sorts observed TTLs and rejects invalid comparisons. The minimum is 759 tests.
 
 In 32.0.52 POSIX route/inventory subprocesses use a dedicated session and terminate its process group on aborted capture. Windows still terminates the direct child only. The minimum is 749 tests.
 

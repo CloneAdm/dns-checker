@@ -6,14 +6,21 @@ import re
 
 ROUTE_OUTPUT_LIMIT = 65536
 MTR_OUTPUT_LIMIT = ROUTE_OUTPUT_LIMIT
+ROUTE_TOOLS = ('mtr','traceroute','traceroute6','tracert')
+MAX_HOP_VALUES = 64
 
 
 def ip(value):
-    try:return str(ipaddress.ip_address(value.strip('()[]')))
-    except (ValueError,AttributeError,TypeError):return None
+    if not isinstance(value,str) or not 1<=len(value)<=128 or not value.isprintable() or any(c.isspace() for c in value):
+        return None
+    if (value[0],value[-1]) in (('(',')'),('[',']')):
+        value=value[1:-1]
+    try:return str(ipaddress.ip_address(value))
+    except ValueError:return None
 
 
 def hops(route):
+    if not isinstance(route,dict):return []
     output=route.get('Output',''); tool=route.get('Tool',''); rows=[]
     if not isinstance(output,str):return []
     if tool=='mtr':
@@ -47,16 +54,18 @@ def hops(route):
             text=re.sub(r'[<+\-]\s*\d+(?:[.,]\d+)?\s*(?:ms|мс)\b',' ',m[2])
             times=[float(x.replace(',','.')) for x in re.findall(r'(?<![\d<.,+\-])\b(\d+(?:[.,]\d+)?)\s*(?:ms|мс)\b',text)]
             times=[x for x in times if math.isfinite(x) and 0<=x<=1e12]
+            if len(ips)>MAX_HOP_VALUES or len(times)>MAX_HOP_VALUES:return []
             if not ips and not times and not re.search(r'(?<!\S)\*(?!\S)',m[2]):continue
             rows.append({'Hop':int(m[1]),'IPs':ips,'RTT_ms':times,'Loss_pct':None})
     from collections import Counter
     counts=Counter(r['Hop'] for r in rows)
-    return [r for r in rows if counts[r['Hop']]==1][:64]
+    return sorted((r for r in rows if counts[r['Hop']]==1),key=lambda r:r['Hop'])[:64]
 
 
 def compare(left,right):
+    if not isinstance(left,dict) or not isinstance(right,dict):return {'Status':'INCOMPARABLE','Changes':[]}
     target=ip(left.get('IP'))
-    if target is None or target!=ip(right.get('IP')) or left.get('Tool')!=right.get('Tool'):
+    if target is None or target!=ip(right.get('IP')) or left.get('Tool') not in ROUTE_TOOLS or left.get('Tool')!=right.get('Tool'):
         return {'Status':'INCOMPARABLE','Changes':[]}
     a={r['Hop']:r['IPs'] for r in hops(left)}; b={r['Hop']:r['IPs'] for r in hops(right)}
     common=[n for n in a.keys()&b.keys() if a[n] and b[n]]
