@@ -1,4 +1,6 @@
-# Isolated testing and CI (32.0.27)
+# Isolated testing and CI (32.0.28)
+
+In 32.0.28 HTTP/TLS uses shared URL validation and a canonical IDNA host. Invalid ports and ambiguous authorities are rejected before networking; IPv6 URL zone identifiers are not supported. The minimum is 565 tests.
 
 In 32.0.27 system route parsers reject malformed and oversized route lists instead of silently truncating. The minimum is 551 tests.
 

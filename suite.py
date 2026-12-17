@@ -5,7 +5,7 @@ import os
 from pathlib import Path
 import uuid
 import time
-from urllib.parse import urlsplit
+from probe_url import parse as parse_probe_url
 import network_tools as net
 import observability as obs
 import dns_trace
@@ -41,9 +41,7 @@ def apply(cfg,a):
     if not all(isinstance(cfg[k],str) and obs.NAME.fullmatch(cfg[k]) for k in ('AgentName','NetworkProfile')): raise ValueError('Некорректное имя агента или профиля')
     if not isinstance(cfg['HTTPURLs'],list) or len(cfg['HTTPURLs'])>8: raise ValueError('Не более восьми URL')
     for url in cfg['HTTPURLs']+[cfg['PublicIPv4URL'],cfg['PublicIPv6URL']]:
-        u=urlsplit(url)
-        if u.scheme not in ('http','https') or not u.hostname or u.username or u.password: raise ValueError('Требуется HTTP(S) URL без учётных данных')
-        if url in (cfg['PublicIPv4URL'],cfg['PublicIPv6URL']) and u.scheme!='https': raise ValueError('Сервисы внешнего IP требуют HTTPS')
+        parse_probe_url(url, https_only=url in (cfg['PublicIPv4URL'],cfg['PublicIPv6URL']))
     return cfg
 
 
