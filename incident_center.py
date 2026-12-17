@@ -15,12 +15,24 @@ def _identity(ident,kind):
         raise ValueError('Некорректный идентификатор события')
 
 
+def _validate_action(row):
+    state,revision,changed,note=row['state'],row['revision'],row['changed'],row['note']
+    if state not in STATES or type(revision) is not int or not 1<=revision<=2**63-1 or not isinstance(note,str) or len(note)>500 or any(not c.isprintable() for c in note):
+        raise ValueError('Повреждённое состояние события; требуется аудит')
+    try:
+        if not isinstance(changed,str) or len(changed)>64:raise ValueError('timestamp')
+        stamp=dt.datetime.fromisoformat(changed)
+        if stamp.utcoffset()!=dt.timedelta(0) or stamp.isoformat()!=changed:raise ValueError('timestamp')
+    except (ValueError,TypeError,OverflowError) as exc:
+        raise ValueError('Повреждённое время события; требуется аудит') from exc
+
+
 def _current(c,ident,kind):
     if not c.execute('SELECT 1 FROM incidents WHERE run_id=? AND kind=?',(ident,kind)).fetchone():raise ValueError('Событие не найдено')
-    row=c.execute('SELECT state,seq FROM incident_actions WHERE run_id=? AND kind=? ORDER BY seq DESC LIMIT 1',(ident,kind)).fetchone()
-    state,revision=(row[0],row[1]) if row else ('OPEN',0)
-    if state not in STATES or type(revision) is not int or revision<0:raise ValueError('Повреждённое состояние события; требуется аудит')
-    return state,revision
+    row=c.execute('SELECT state,seq AS revision,changed,note FROM incident_actions WHERE run_id=? AND kind=? ORDER BY seq DESC LIMIT 1',(ident,kind)).fetchone()
+    if row is None:return 'OPEN',0
+    _validate_action(row)
+    return row['state'],row['revision']
 
 
 def status(store,ident,kind):
@@ -60,6 +72,6 @@ def history(store,ident,kind,limit=100):
     with store.connect() as c:
         rows=[]
         for row in c.execute('SELECT state,changed,note,seq AS revision FROM incident_actions WHERE run_id=? AND kind=? ORDER BY seq DESC LIMIT ?',(ident,kind,limit)):
-            checkpoint();rows.append(dict(row))
+            checkpoint();_validate_action(row);rows.append(dict(row))
     checkpoint()
     return rows

@@ -1,4 +1,6 @@
-# Isolated testing and CI (45.12.0)
+# Isolated testing and CI (45.13.0)
+
+45.13.0: Incident action integrity: validate revision, state, canonical UTC and note before reading or transitioning. Minimum 1206 tests.
 
 45.12.0: queue metadata, attempt ceilings and unsent lease restoration; minimum 1201 tests.
 

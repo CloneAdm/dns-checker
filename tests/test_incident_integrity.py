@@ -101,3 +101,15 @@ def test_incident_history_limit(tmp_path,limit):
     from incident_center import history
     store,ident,kind=incident_store(tmp_path)
     with pytest.raises(ValueError,match='Лимит'):history(store,ident,kind,limit)
+
+
+@pytest.mark.parametrize('field,value',[('changed','2026-01-01'),('changed','2026-01-01T00:00:00+01:00'),('changed','bad'),('note','private\x1b'),('note','x'*501)])
+def test_incident_corrupt_action_not_used_as_revision(tmp_path,field,value):
+    from incident_center import change,status,history
+    store,ident,kind=incident_store(tmp_path)
+    change(store,ident,kind,'ACK')
+    with store.connect() as c:c.execute('UPDATE incident_actions SET '+field+'=? WHERE run_id=?',(value,ident))
+    with pytest.raises(ValueError,match='Повреждённое'):status(store,ident,kind)
+    with pytest.raises(ValueError,match='Повреждённое'):history(store,ident,kind)
+    with pytest.raises(ValueError,match='Повреждённое'):change(store,ident,kind,'CLOSED')
+    with store.connect() as c:assert c.execute('SELECT count(*) FROM incident_actions').fetchone()[0]==1
