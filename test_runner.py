@@ -12,7 +12,7 @@ from runner_env import sanitized_environment
 from runner_lock import exclusive_run
 
 ROOT=Path(__file__).resolve().parent
-IMAGE='dns-checker-test:32.0.34'
+IMAGE='dns-checker-test:32.0.35'
 
 
 def run(args, *, cwd=None, env=None):

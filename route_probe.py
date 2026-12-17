@@ -23,7 +23,7 @@ def check(cfg,address,source_for,which,run,os_name,platform,parse_hops):
             source=source_for(cfg['Interface'],target.version)
             if not isinstance(source,str):raise ValueError('Source address unavailable')
             ip=ipaddress.ip_address(source)
-            if ip.version!=target.version or ip.is_unspecified:raise ValueError('Invalid route source address')
+            if ip.version!=target.version or ip.is_unspecified or getattr(ip,'scope_id',None) is not None:raise ValueError('Invalid route source address')
         checkpoint()
         flag='-4' if target.version==4 else '-6'
         if mode=='MTR':
@@ -52,6 +52,8 @@ def check(cfg,address,source_for,which,run,os_name,platform,parse_hops):
             if result['StructuredOutput'] is None and p.returncode==0:
                 result.update(Status='PARTIAL',Detail='MTR output exceeds parsing budget')
         result['Hops']=parse_hops(result)
+        if tool=='mtr' and result['Status']=='OK' and not result['Hops']:
+            result.update(Status='PARTIAL',Detail='MTR returned no parseable hops')
         checkpoint()
         return result
     except (OSError,subprocess.SubprocessError,ValueError) as exc:

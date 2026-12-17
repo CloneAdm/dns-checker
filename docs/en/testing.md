@@ -1,4 +1,6 @@
-# Isolated testing and CI (32.0.34)
+# Isolated testing and CI (32.0.35)
+
+In 32.0.35 a successful MTR process without parseable hops is PARTIAL; scoped source addresses are rejected before invoking commands. The minimum is 629 tests.
 
 In 32.0.34 MTR separates JSON stdout from stderr and bounds parsing to 65536 characters and 64 hops. The minimum is 621 tests.
 
