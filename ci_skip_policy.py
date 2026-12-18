@@ -27,7 +27,7 @@ RELEASE_REQUIRED_IDENTITIES = (
 RELEASE_REQUIRED = tuple(name for _,name in RELEASE_REQUIRED_IDENTITIES)
 
 
-def verify(path, platform=None, minimum=903, *, required=(), required_cases=()):
+def verify(path, platform=None, minimum=916, *, required=(), required_cases=()):
     platform = sys.platform if platform is None else platform
     if platform not in ALLOWED:
         raise ValueError('Unsupported release test platform: '+platform)

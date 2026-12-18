@@ -1,4 +1,6 @@
-# Isolated testing and CI (32.0.72)
+# Isolated testing and CI (32.0.73)
+
+32.0.73 validates reported macOS default destination, mask and flags when present; rejected routes do not masquerade as direct routes. Minimum 916 tests.
 
 32.0.72 refuses unsupported Linux route types and next-hop representations instead of treating them as directly connected routes. Other inventory components survive a partial result. Minimum 903 tests.
 

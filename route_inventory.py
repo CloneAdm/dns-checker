@@ -80,15 +80,30 @@ def windows(raw):
 
 
 def macos(raw, family):
+    if type(family) is not int or family not in (4,6):
+        raise ValueError('Invalid route family')
     fields = {}
     for line in raw.splitlines():
         if ':' not in line:
             continue
         key, value = (part.strip() for part in line.split(':',1))
-        if key in ('gateway','interface') and key in fields:
+        if key in ('gateway','interface','destination','mask','flags') and key in fields:
             raise ValueError('Ambiguous macOS route')
         fields[key] = value
+    defaults=('default','0.0.0.0','0.0.0.0/0') if family==4 else ('default','::','::/0')
+    for key in ('destination','mask'):
+        if key in fields and fields[key] not in defaults:
+            raise ValueError('Unexpected macOS default route '+key)
     gateway = fields.get('gateway')
+    if 'flags' in fields:
+        flags=fields['flags']
+        if not re.fullmatch(r'<[A-Z0-9_,]+>',flags):
+            raise ValueError('Invalid macOS route flags')
+        flags=set(flags[1:-1].split(','))
+        if flags & {'REJECT','BLACKHOLE','HOST'} or 'UP' not in flags:
+            raise ValueError('Unsupported macOS default route flags')
+        if 'GATEWAY' in flags and not gateway:
+            raise ValueError('Missing macOS route gateway')
     # BSD route(8) reports link#N for a directly connected route.
     if gateway is not None and re.fullmatch(r'link#[0-9]+', gateway):
         gateway = None
