@@ -23,11 +23,21 @@ RELEASE_REQUIRED_IDENTITIES = (
     ('test_v3245','test_junit_accepts_text_logs_and_properties'),
     ('test_v4.AdvancedTests','test_udp_truncation_tcp_fallback_real'),
     ('test_v3249','test_paired_listeners_real_loopback'),
+    ('test_v3267','test_json_depth_rejected_before_parser'),
+    ('test_v3268','test_release_payload_cancel_during_crc'),
+    ('test_v3269','test_collection_passes_exact_expected_size'),
+    ('test_v3270','test_central_directory_rejects_invalid_signature'),
+    ('test_v3271','test_capture_does_not_poll_leader_while_readers_active'),
+    ('test_v3272','test_linux_valid_unicast_direct_route'),
+    ('test_v3273','test_macos_missing_gateway_flag_is_not_direct_route'),
+    ('test_v3274','test_snapshot_aggregate_address_budget'),
+    ('test_v3275','test_snapshot_writer_counts_encoded_bytes'),
+    ('test_v3276','test_canonical_suite_counters'),
 )
 RELEASE_REQUIRED = tuple(name for _,name in RELEASE_REQUIRED_IDENTITIES)
 
 
-def verify(path, platform=None, minimum=925, *, required=(), required_cases=()):
+def verify(path, platform=None, minimum=934, *, required=(), required_cases=()):
     platform = sys.platform if platform is None else platform
     if platform not in ALLOWED:
         raise ValueError('Unsupported release test platform: '+platform)

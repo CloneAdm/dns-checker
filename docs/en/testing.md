@@ -1,4 +1,6 @@
-# Isolated testing and CI (32.0.75)
+# Isolated testing and CI (32.0.76)
+
+32.0.76 requires canonical bounded suite counters and expands exact required regression identities from 10 to 20. Minimum 934 tests.
 
 32.0.75 limits UTF-8 snapshot writes to the same 1000000-byte budget as reads and checks cancellation between encoded chunks. Minimum 925 tests.
 

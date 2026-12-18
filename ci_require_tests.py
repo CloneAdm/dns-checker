@@ -1,5 +1,6 @@
 """CI: обязательные интеграционные проверки не могут быть пропущены."""
 import argparse
+import re
 from collections import defaultdict
 import xml.etree.ElementTree as ET
 from pathlib import Path
@@ -34,6 +35,14 @@ def parse_xml(text):
     parser.close()
     if root is None:raise ValueError('Нет тестов в JUnit')
     return root
+
+
+def suite_count(suite,key,default=0):
+    raw=suite.get(key)
+    if raw is None:return default
+    if not re.fullmatch(r'(?:0|[1-9][0-9]{0,4})',raw) or int(raw)>MAX_XML_CASES:
+        raise ValueError('JUnit: некорректный счётчик '+key)
+    return int(raw)
 
 
 def check(path,required,*,minimum=1,no_skips=False,minimum_passed=0,allowed_skips=None,details=False,required_cases=()):
@@ -78,11 +87,11 @@ def check(path,required,*,minimum=1,no_skips=False,minimum_passed=0,allowed_skip
         if marker.tag in ('failure','error','skipped') and (parents.get(marker) is None or parents[marker].tag not in ('testcase','testsuite','testsuites')):raise ValueError('Некорректная структура JUnit: маркер результата')
     for suite in root.iter():
         if suite.tag in ('testsuites','testsuite'):
-            if any(int(suite.get(k,'0'))!=0 for k in ('errors','failures')):raise ValueError('JUnit содержит ошибки suite')
+            if any(suite_count(suite,k)!=0 for k in ('errors','failures')):raise ValueError('JUnit содержит ошибки suite')
             if any(suite.find(k) is not None for k in ('error','failure','skipped')):raise ValueError('JUnit содержит ошибки или пропуски suite')
             actual,skipped_count=suite_counts[suite]
-            if 'tests' in suite.attrib and int(suite.get('tests'))!=actual:raise ValueError('JUnit: счётчик тестов не совпадает')
-            if 'skipped' in suite.attrib and int(suite.get('skipped'))!=skipped_count:raise ValueError('JUnit: счётчик пропусков не совпадает')
+            if 'tests' in suite.attrib and suite_count(suite,'tests')!=actual:raise ValueError('JUnit: счётчик тестов не совпадает')
+            if 'skipped' in suite.attrib and suite_count(suite,'skipped')!=skipped_count:raise ValueError('JUnit: счётчик пропусков не совпадает')
     if any(c.find(tag) is not None for c in cases for tag in ('failure','error')):raise ValueError('JUnit содержит ошибки тестов')
     if len(cases)<minimum:raise ValueError('Недостаточно тестов в JUnit')
     if no_skips and any(c.find('skipped') is not None for c in cases):raise ValueError('JUnit содержит пропущенные тесты')
