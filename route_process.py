@@ -66,6 +66,7 @@ def run(args, *, capture_output, text, errors, timeout, env, encoding=None):
 
     threads = []
     started = []
+    completed = False
     process = subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env, **({'start_new_session': True} if grouped else {}))
     try:
         threads = [threading.Thread(target=drain, args=(stream, target), daemon=True)
@@ -79,7 +80,9 @@ def run(args, *, capture_output, text, errors, timeout, env, encoding=None):
                 break
             if failed.is_set():
                 raise OSError('Route output read failed')
-            if process.poll() is not None and not any(t.is_alive() for t in started):
+            # Do not reap the process-group leader while inherited pipes remain open.
+            if not any(t.is_alive() for t in started) and process.poll() is not None:
+                completed = True
                 break
             remaining = deadline - time.monotonic()
             if remaining <= 0:
@@ -87,7 +90,7 @@ def run(args, *, capture_output, text, errors, timeout, env, encoding=None):
             overflow.wait(min(0.02, remaining))
     finally:
         try:
-            if process.poll() is None or any(thread.is_alive() for thread in started):
+            if not completed:
                 _stop_process(process, grouped)
         finally:
             try:

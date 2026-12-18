@@ -1,4 +1,6 @@
-# Isolated testing and CI (32.0.70)
+# Isolated testing and CI (32.0.71)
+
+32.0.71 avoids reaping the process-group leader while capture readers are active and stops abnormal groups before polling. Windows still terminates the direct child only. Minimum 891 tests.
 
 32.0.70 validates central-directory entry spans, disk identifiers and local offsets before payload verification. Minimum 888 tests.
 
