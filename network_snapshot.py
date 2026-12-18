@@ -6,6 +6,8 @@ import ipaddress
 from pathlib import Path
 from route_inventory import parse_address
 
+MAX_NETWORK_ADDRESSES = 10_000
+
 
 def capture(path):
     from cancellation import checkpoint
@@ -61,10 +63,14 @@ def validate_network(data):
         if not isinstance(data.get(k),list) or len(data[k])>1000:raise ValueError('Некорректный блок '+k)
     import ipaddress
     names=set()
+    address_count=len(data['SystemDNS'])
+    if address_count>MAX_NETWORK_ADDRESSES:raise ValueError('Превышен общий бюджет IP сети')
     for row in data['Interfaces']:
         checkpoint()
-        if not isinstance(row,dict) or not isinstance(row.get('Name'),str) or not row['Name'].strip() or not row['Name'].isprintable() or len(row['Name'])>256 or row['Name'] in names or type(row.get('Up')) is not bool or not isinstance(row.get('Addresses'),list) or any(not isinstance(x,str) for x in row['Addresses']):raise ValueError('Некорректный интерфейс')
+        if not isinstance(row,dict) or not isinstance(row.get('Name'),str) or not row['Name'].strip() or not row['Name'].isprintable() or len(row['Name'])>256 or row['Name'] in names or type(row.get('Up')) is not bool or not isinstance(row.get('Addresses'),list):raise ValueError('Некорректный интерфейс')
         if len(row['Addresses'])>1000:raise ValueError('Слишком много IP интерфейса')
+        address_count+=len(row['Addresses'])
+        if address_count>MAX_NETWORK_ADDRESSES:raise ValueError('Превышен общий бюджет IP сети')
         for value in row['Addresses']:
             checkpoint()
             parse_address(value)
