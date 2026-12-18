@@ -7,6 +7,22 @@ from pathlib import Path
 from route_inventory import parse_address
 
 MAX_NETWORK_ADDRESSES = 10_000
+MAX_SNAPSHOT_BYTES = 1_000_000
+
+
+def write_snapshot(handle,data):
+    from cancellation import checkpoint
+    total=0
+    encoder=json.JSONEncoder(ensure_ascii=False,indent=2,allow_nan=False)
+    for chunk in encoder.iterencode(data):
+        checkpoint()
+        # Avoid allocating an encoded copy of a string already over budget.
+        if len(chunk)>MAX_SNAPSHOT_BYTES-total:raise ValueError('JSON-файл слишком большой')
+        raw=chunk.encode('utf-8')
+        total+=len(raw)
+        if total>MAX_SNAPSHOT_BYTES:raise ValueError('JSON-файл слишком большой')
+        handle.write(raw)
+    checkpoint()
 
 
 def capture(path):
@@ -21,8 +37,8 @@ def capture(path):
     checkpoint()
     fd,tmp=tempfile.mkstemp(prefix='.network-',suffix='.partial',dir=path.parent)
     try:
-        with os.fdopen(fd,'w',encoding='utf-8') as handle:
-            json.dump(data,handle,ensure_ascii=False,indent=2,allow_nan=False)
+        with os.fdopen(fd,'wb') as handle:
+            write_snapshot(handle,data)
             handle.flush();os.fsync(handle.fileno())
         load(tmp)
         checkpoint()
@@ -34,7 +50,7 @@ def capture(path):
 def load(path):
     path=Path(path)
     from strict_json import read_file
-    data=read_file(path,1_000_000)
+    data=read_file(path,MAX_SNAPSHOT_BYTES)
     validate_saved_snapshot(data)
     from cancellation import checkpoint
     checkpoint()

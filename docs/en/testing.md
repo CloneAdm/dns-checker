@@ -1,4 +1,6 @@
-# Isolated testing and CI (32.0.74)
+# Isolated testing and CI (32.0.75)
+
+32.0.75 limits UTF-8 snapshot writes to the same 1000000-byte budget as reads and checks cancellation between encoded chunks. Minimum 925 tests.
 
 32.0.74 bounds the aggregate interface and DNS address count to 10000 in snapshot validation, capture and comparison. Minimum 921 tests.
 
