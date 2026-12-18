@@ -1,4 +1,6 @@
-# Isolated testing and CI (32.0.68)
+# Isolated testing and CI (32.0.69)
+
+32.0.69 bounds archive reads by the manifest's exact declared size and rejects malformed pins and size arguments before opening files. Minimum 881 tests.
 
 32.0.68 checks cooperative cancellation before archive I/O, between releases and during bounded payload validation. Minimum 871 tests.
 

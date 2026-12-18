@@ -46,10 +46,16 @@ def check_headers(raw,item,limit=None):
     return end
 
 
-def verify(path,expected=None):
+def verify(path,expected=None,expected_size=None):
     checkpoint()
+    if expected_size is not None and (type(expected_size) is not int or not 1<=expected_size<=50_000_000):
+        raise ValueError('Некорректный ожидаемый размер ZIP')
+    if expected is not None and (not isinstance(expected,str) or not re.fullmatch('[0-9a-fA-F]{64}',expected)):
+        raise ValueError('Некорректная SHA256 ZIP')
     path=Path(path)
-    with path.open('rb') as f:raw=f.read(50_000_001)
+    limit=50_000_000 if expected_size is None else expected_size
+    with path.open('rb') as f:raw=f.read(limit+1)
+    if expected_size is not None and len(raw)!=expected_size:raise ValueError('Размер ZIP не соответствует манифесту')
     if len(raw)>50_000_000:raise ValueError('Слишком большой архив')
     checkpoint()
     digest=hashlib.sha256(raw).hexdigest()

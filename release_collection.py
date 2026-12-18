@@ -37,7 +37,7 @@ def check(manifest,expected=None):
     if data.get('latest')!=rows[-1]['version']:raise ValueError('Некорректная последняя версия')
     for v,archive_name,row in pending:
         checkpoint()
-        result=verify(manifest.parent/archive_name,row['sha256'])
+        result=verify(manifest.parent/archive_name,row['sha256'],row['bytes'])
         checkpoint()
         if result['Version']!=v or result['Bytes']!=row['bytes']:raise ValueError('Архив не соответствует манифесту')
         results.append({'Version':v,'SHA256':result['SHA256']})
