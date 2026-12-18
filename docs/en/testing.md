@@ -1,4 +1,6 @@
-# Isolated testing and CI (32.0.69)
+# Isolated testing and CI (32.0.70)
+
+32.0.70 validates central-directory entry spans, disk identifiers and local offsets before payload verification. Minimum 888 tests.
 
 32.0.69 bounds archive reads by the manifest's exact declared size and rejects malformed pins and size arguments before opening files. Minimum 881 tests.
 

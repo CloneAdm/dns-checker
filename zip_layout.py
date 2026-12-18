@@ -43,6 +43,18 @@ def archive_limits(raw, infos, central_start, comment):
             or start != central_start or start + size != offset
             or comment_len != len(comment) or raw[offset+22:] != comment):
         raise ValueError('Некорректный конец центрального каталога ZIP')
+    # Check each central record's physical extent and disk identity, not just EOCD.
+    cursor=central_start
+    for item in infos:
+        if cursor+46>offset or raw[cursor:cursor+4]!=b'PK\x01\x02':
+            raise ValueError('Некорректная запись центрального каталога ZIP')
+        name_len,extra_len,comment_len,disk_start=struct.unpack_from('<4H',raw,cursor+28)
+        local_offset=struct.unpack_from('<I',raw,cursor+42)[0]
+        end=cursor+46+name_len+extra_len+comment_len
+        if end>offset or disk_start!=0 or local_offset!=item.header_offset:
+            raise ValueError('Несогласованная запись центрального каталога ZIP')
+        cursor=end
+    if cursor!=offset:raise ValueError('Посторонние данные центрального каталога ZIP')
     return limits
 
 
