@@ -57,6 +57,8 @@ def validate_payload(raw, item, data_start):
     """Read the exact compressed span; bound output and verify length, EOF and CRC."""
     import zipfile
     import zlib
+    from cancellation import checkpoint
+    checkpoint()
     end=data_start+item.compress_size
     if not 0<=data_start<=end<=len(raw) or not 0<=item.file_size<=100_000_000:
         raise ValueError('Некорректные размеры данных ZIP')
@@ -65,6 +67,7 @@ def validate_payload(raw, item, data_start):
 
     def consume(block):
         nonlocal total,crc
+        checkpoint()
         total+=len(block)
         if total>item.file_size:
             raise ValueError('Размер распакованных данных ZIP превышен')
@@ -96,5 +99,6 @@ def validate_payload(raw, item, data_start):
         if not decoder.eof:raise ValueError('Незавершённый сжатый поток ZIP')
     else:
         raise ValueError('Неподдерживаемое сжатие ZIP')
+    checkpoint()
     if total!=item.file_size:raise ValueError('Несогласованный размер распакованных данных ZIP')
     if crc!=item.CRC:raise ValueError('Ошибка CRC ZIP')

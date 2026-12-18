@@ -283,6 +283,7 @@ tests/test_v3264.py
 tests/test_v3265.py
 tests/test_v3266.py
 tests/test_v3267.py
+tests/test_v3268.py
 tests/loopback_pair.py
 tests/test_v321.py
 tests/test_v4.py

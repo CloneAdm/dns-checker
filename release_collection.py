@@ -8,9 +8,11 @@ import zipfile
 from pathlib import Path
 from strict_json import loads
 from release_verify import verify
+from cancellation import checkpoint
 
 
 def check(manifest,expected=None):
+    checkpoint()
     manifest=Path(manifest)
     with manifest.open('rb') as handle:raw=handle.read(1_000_001)
     if len(raw)>1_000_000:raise ValueError('Манифест слишком большой')
@@ -25,6 +27,7 @@ def check(manifest,expected=None):
     previous=version(data.get('base'));results=[]
     pending=[]
     for row in rows:
+        checkpoint()
         if not isinstance(row,dict):raise ValueError('Некорректная строка манифеста')
         v=row.get('version');current=version(v)
         if current<=previous:raise ValueError('Нарушен порядок релизов')
@@ -33,7 +36,9 @@ def check(manifest,expected=None):
         pending.append((v,archive_name,row));previous=current
     if data.get('latest')!=rows[-1]['version']:raise ValueError('Некорректная последняя версия')
     for v,archive_name,row in pending:
+        checkpoint()
         result=verify(manifest.parent/archive_name,row['sha256'])
+        checkpoint()
         if result['Version']!=v or result['Bytes']!=row['bytes']:raise ValueError('Архив не соответствует манифесту')
         results.append({'Version':v,'SHA256':result['SHA256']})
     return {'Status':'OK','Verified':len(results),'ManifestSHA256':digest,'ManifestHashVerified':expected is not None,'Releases':results,'Note':'Проверка структуры и хешей; подлинность требует независимо доверенного манифеста.'}

@@ -1,4 +1,6 @@
-# Isolated testing and CI (32.0.67)
+# Isolated testing and CI (32.0.68)
+
+32.0.68 checks cooperative cancellation before archive I/O, between releases and during bounded payload validation. Minimum 871 tests.
 
 32.0.67 rejects excessive JSON nesting before decoding and traverses decoded data with depth-bounded auxiliary storage. Invalid file limits are rejected before I/O. Minimum 867 tests.
 

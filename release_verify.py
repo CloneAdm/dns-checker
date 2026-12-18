@@ -9,6 +9,7 @@ import zipfile
 from pathlib import Path,PurePosixPath
 from zip_layout import archive_limits, complete_payload, payload_end, validate_payload
 from snapshot_policy import validate_path_budget
+from cancellation import checkpoint
 
 
 def check_extra(extra):
@@ -46,9 +47,11 @@ def check_headers(raw,item,limit=None):
 
 
 def verify(path,expected=None):
+    checkpoint()
     path=Path(path)
     with path.open('rb') as f:raw=f.read(50_000_001)
     if len(raw)>50_000_000:raise ValueError('Слишком большой архив')
+    checkpoint()
     digest=hashlib.sha256(raw).hexdigest()
     if expected is not None and (not isinstance(expected,str) or not re.fullmatch('[0-9a-fA-F]{64}',expected) or digest!=expected.lower()):raise ValueError('SHA256 не совпадает')
     names=set(); files=set(); directories=set(); spellings={}; total=0
@@ -57,6 +60,7 @@ def verify(path,expected=None):
         if not 1<=len(infos)<=2000:raise ValueError('Некорректное число файлов')
         limits=archive_limits(raw,infos,z.start_dir,z.comment)
         for item in infos:
+            checkpoint()
             if item.compress_type not in (zipfile.ZIP_STORED,zipfile.ZIP_DEFLATED):raise ValueError('Неподдерживаемое сжатие ZIP')
             data_start=check_headers(raw,item,limits[item.header_offset])
             name=item.filename
@@ -91,10 +95,12 @@ def verify(path,expected=None):
             if total>100_000_000:raise ValueError('Превышен размер распакованных файлов')
             validate_payload(raw,item,data_start)
         if not {'dns-checker/check_dns.py','dns-checker/pyproject.toml','dns-checker/config.json','dns-checker/README.md'}<={i.filename for i in infos if not i.is_dir()}:raise ValueError('Нет основных файлов')
+        checkpoint()
         text=z.read('dns-checker/check_dns.py').decode('utf-8');project=z.read('dns-checker/pyproject.toml').decode('utf-8')
         versions=re.findall(r"(?m)^VERSION[ \t]*=[ \t]*'([0-9]+\.[0-9]+\.[0-9]+)'[ \t]*\r?$",text)
         declared=re.findall(r'(?m)^version[ \t]*=[ \t]*"([0-9]+\.[0-9]+\.[0-9]+)"[ \t]*\r?$',project)
         if len(versions)!=1 or len(declared)!=1 or versions!=declared or not re.fullmatch(r'(?:0|[1-9][0-9]{0,4})\.(?:0|[1-9][0-9]{0,4})\.(?:0|[1-9][0-9]{0,4})',versions[0]):raise ValueError('Несовпадение или неоднозначность версий')
+    checkpoint()
     return {'Status':'OK','Version':versions[0],'SHA256':digest,'Entries':len(infos),'Bytes':len(raw),'UncompressedBytes':total,'HashVerified':expected is not None}
 
 
