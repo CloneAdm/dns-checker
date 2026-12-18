@@ -1,4 +1,6 @@
-# Isolated testing and CI (32.0.71)
+# Isolated testing and CI (32.0.72)
+
+32.0.72 refuses unsupported Linux route types and next-hop representations instead of treating them as directly connected routes. Other inventory components survive a partial result. Minimum 903 tests.
 
 32.0.71 avoids reaping the process-group leader while capture readers are active and stops abnormal groups before polling. Windows still terminates the direct child only. Minimum 891 tests.
 

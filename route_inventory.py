@@ -58,6 +58,10 @@ def linux(raw, family):
     for row in rows(raw):
         if row.get('dst') not in ('default', prefix):
             raise ValueError('Unexpected Linux route prefix')
+        if row.get('type','unicast')!='unicast':
+            raise ValueError('Unsupported Linux route type')
+        if 'nexthops' in row or 'via' in row or 'encap' in row or ('nhid' in row and 'gateway' not in row):
+            raise ValueError('Unsupported Linux next-hop representation')
         result.append({**record(family, row.get('gateway'), row.get('dev'), row.get('metric')),
                        'Table':table_id(row.get('table','main'))})
     return result
