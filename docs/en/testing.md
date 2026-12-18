@@ -1,4 +1,6 @@
-# Isolated testing and CI (32.0.66)
+# Isolated testing and CI (32.0.67)
+
+32.0.67 rejects excessive JSON nesting before decoding and traverses decoded data with depth-bounded auxiliary storage. Invalid file limits are rejected before I/O. Minimum 867 tests.
 
 32.0.66 validates the complete DNSSEC anchor ZIP layout and each payload before CMS verification; cancellation remains supported. Minimum 857 tests.
 
