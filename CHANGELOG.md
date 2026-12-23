@@ -1,3 +1,8 @@
+## 32.0.18
+
+- Git source archives created with Windows core.autocrlf=true preserve LF in jq programs, preventing Linux/router import parse failures.
+- Regression reads real git archive output bytes. No network or diagnostic behavior changed.
+
 ## 32.0.17
 
 - По результатам Windows CI 32.0.15: 451 passed, 6 skips, затем `--help` завершался UnicodeEncodeError (CP1252). Перенаправленные стандартные потоки Python CLI на Windows по умолчанию используют UTF-8; интерактивный терминал и явно заданный PYTHONIOENCODING не меняются.

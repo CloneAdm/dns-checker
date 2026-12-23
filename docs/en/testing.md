@@ -1,4 +1,6 @@
-# Isolated testing and CI (32.0.17)
+# Isolated testing and CI (32.0.18)
+
+32.0.18 preserves LF in executable jq programs in a Git source ZIP created on Windows with core.autocrlf=true. The regression checks actual git archive bytes, not normalized text reads. Total minimum: 467 tests. The test requires Git; the test-only Docker image includes it.
 
 In 32.0.17 the Russian `--help` CP1252 crash in Windows CI is addressed. Redirected CLI output defaults to UTF-8 without changing interactive terminal settings or an explicit PYTHONIOENCODING. The total minimum is 466 tests.
 
