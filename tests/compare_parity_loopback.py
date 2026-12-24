@@ -1,5 +1,6 @@
 """Actual CLI and authenticated local HTTP parity, synthetic reports only."""
 import argparse
+from contextlib import closing
 import hashlib
 import html
 import json
@@ -67,7 +68,8 @@ def main():
                 assert h.status_code==200 and h.json()==json.loads(cli("history","--limit","30","--agent","fixture"))
                 assert c.get("/metrics",auth=AUTH).text==cli("metrics")
                 params={"left":a,"right":b}
-                cli_compare=json.loads(cli("compare",a,b))
+                cli_compare_text=cli("compare",a,b)
+                cli_compare=json.loads(cli_compare_text)
                 page=c.get("/compare",params=params,auth=AUTH)
                 assert page.status_code==200
                 body=json.loads(html.unescape(re.search(r"<pre>(.*?)</pre>",page.text,re.S).group(1)))
@@ -83,16 +85,31 @@ def main():
                     assert c.get("/api/v1/compare",params={"left":a,"right":other},auth=AUTH).status_code==400
                     assert c.post("/api/v1/compare",params=params,auth=AUTH).status_code==405
                 assert hashlib.sha256(db.read_bytes()).hexdigest()==before
-                print(json.dumps({"history_cli_api_equal":True,"metrics_cli_api_equal":True,
+                with closing(sqlite3.connect(db.resolve().as_uri()+"?mode=ro",uri=True)) as cx:
+                    input_bytes=[cx.execute("SELECT length(CAST(payload AS BLOB)) FROM runs WHERE id=?",(ident,)).fetchone()[0] for ident in (a,b)]
+                print(json.dumps({"input_bytes":input_bytes,"cli_compare_bytes":len(cli_compare_text.encode()),
+                                  "html_compare_bytes":len(page.content),"json_compare_bytes":len(api.content) if not args.baseline else None,
+                                  "history_cli_api_equal":True,"metrics_cli_api_equal":True,
                                   "compare_cli_html_equal":True,"json_compare_status":api.status_code,
                                   "comparison_no_db_change":True}))
                 if not args.baseline:
-                    with sqlite3.connect(db) as cx:
-                        cx.execute("UPDATE runs SET payload=? WHERE id=?",("not-json",b))
+                    # SQLite connection context commits but does not close.
+                    # Close the synthetic corruption writer before measuring;
+                    # otherwise WAL checkpoint housekeeping can change main-file
+                    # bytes after a read despite no change to logical data.
+                    with closing(sqlite3.connect(db)) as cx:
+                        with cx:
+                            cx.execute("UPDATE runs SET payload=? WHERE id=?",("not-json",b))
+                    def logical_rows():
+                        with closing(sqlite3.connect(db.resolve().as_uri()+"?mode=ro",uri=True)) as cx:
+                            names=[r[0] for r in cx.execute("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name")]
+                            return {name:cx.execute("SELECT * FROM "+'"'+name.replace('"','""')+'"'+" ORDER BY rowid").fetchall() for name in names}
+                    logical_before=logical_rows()
                     corrupted=hashlib.sha256(db.read_bytes()).hexdigest()
                     for route in ("/compare","/api/v1/compare"):
                         bad=c.get(route,params=params,auth=AUTH)
                         assert bad.status_code==409 and "not-json" not in bad.text
+                    assert logical_rows()==logical_before
                     assert hashlib.sha256(db.read_bytes()).hexdigest()==corrupted
                     print("PASS comparison anonymous/agent denial 401, malformed/incompatible400, missing404, corrupt409, mutation405, unchanged fixture")
         finally:
