@@ -102,9 +102,28 @@ done
 awk -F '\t' '!seen[$2]++' "$catalog" > "$tmp/selected"; mv "$tmp/selected" "$catalog"
 [ -s "$catalog" ] || fail 'no resolvers selected'
 if [ "$list" -eq 1 ]; then printf 'Group\tDNS\tProvider\n'; cat "$catalog"; exit 0; fi
-# timeout вызывает исполняемый файл, а не функцию оболочки.
+# BusyBox standalone shell/timeout can resolve bare names to applets before PATH.
+# Explicit PATH opt-in must pass an executable pathname (including a slash).
+path_nslookup() {
+    remaining_path=${PATH-}
+    while :; do
+        component=${remaining_path%%:*}
+        executable=${component:-.}/nslookup
+        if [ -f "$executable" ] && [ -x "$executable" ]; then
+            printf '%s\n' "$executable"
+            return 0
+        fi
+        case "$remaining_path" in
+            *:*) remaining_path=${remaining_path#*:};;
+            *) return 1;;
+        esac
+    done
+}
 lookup() {
-    if [ "${DNS_CHECKER_USE_PATH_NSLOOKUP:-0}" != 1 ] && command -v busybox >/dev/null 2>&1 && busybox nslookup --help 2>&1 | grep -q 'nslookup'; then
+    if [ "${DNS_CHECKER_USE_PATH_NSLOOKUP:-0}" = 1 ]; then
+        nslookup_path=$(path_nslookup) || return 127
+        timeout "$dns_timeout" "$nslookup_path" "$@"
+    elif command -v busybox >/dev/null 2>&1 && busybox nslookup --help 2>&1 | grep -q 'nslookup'; then
         timeout "$dns_timeout" busybox nslookup "$@"
     else timeout "$dns_timeout" nslookup "$@"; fi
 }

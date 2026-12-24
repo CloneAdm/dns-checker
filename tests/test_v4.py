@@ -202,10 +202,11 @@ class LocalTLS(unittest.TestCase):
 class LiteTests(unittest.TestCase):
     def test_busybox_mock_nslookup_and_report(self):
         with tempfile.TemporaryDirectory() as tmp:
-            root=Path(tmp); mock=root/'nslookup'; mock.write_text('#!/bin/sh\nprintf "Server: 192.0.2.53\\nAddress: 192.0.2.53:53\\n\\nName: example.com\\nAddress: 192.0.2.42\\nName: example.com\\nAddress: 2001:db8::42\\n"\n'); mock.chmod(0o755)
+            root=Path(tmp); mock=root/'nslookup'; marker=root/'calls.txt'; mock.write_text('#!/bin/sh\nprintf \"%s\\n\" \"$1\" >> \"$DNS_CHECKER_TEST_MARKER\"\nprintf "Server: 192.0.2.53\\nAddress: 192.0.2.53:53\\n\\nName: example.com\\nAddress: 192.0.2.42\\nName: example.com\\nAddress: 2001:db8::42\\n"\n'); mock.chmod(0o755)
             cfg=root/'cfg.json'; cfg.write_text(json.dumps({'Domain':'example.com','Group':'Custom','Server':['192.0.2.53'],'Type':'Both','NoPing':True,'OpenWrtOutputDir':tmp}))
-            p=subprocess.run(['busybox','ash',str(d.ROOT/'check-dns-openwrt.sh'),'--config',str(cfg)],env={**os.environ,'PATH':tmp+os.pathsep+os.environ['PATH'],'DNS_CHECKER_USE_PATH_NSLOOKUP':'1'},capture_output=True,text=True,timeout=20)
+            p=subprocess.run(['busybox','ash',str(d.ROOT/'check-dns-openwrt.sh'),'--config',str(cfg)],env={**os.environ,'PATH':tmp+os.pathsep+os.environ['PATH'],'DNS_CHECKER_USE_PATH_NSLOOKUP':'1','DNS_CHECKER_TEST_MARKER':str(marker)},capture_output=True,text=True,timeout=20)
             self.assertEqual(p.returncode,0,p.stderr+p.stdout); self.assertIn('2/2 positive DNS answers',p.stdout)
+            self.assertEqual(marker.read_text(encoding='utf-8').splitlines(),['-type=A','-type=AAAA'])
             report=next(root.glob('*.tsv')).read_text(encoding='utf-8'); self.assertIn('A\tOK\t192.0.2.42',report); self.assertIn('AAAA\tOK\t2001:db8::42',report); self.assertNotIn('A\tOK\t192.0.2.53',report)
     def test_busybox_list(self):
         p=subprocess.run(['busybox','ash',str(d.ROOT/'check-dns-openwrt.sh'),'--config',str(d.ROOT/'config.json'),'--list','--group','RU'],capture_output=True,text=True,timeout=20)

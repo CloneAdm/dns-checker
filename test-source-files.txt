@@ -185,6 +185,7 @@ tests/test_checker.py
 tests/test_console.py
 tests/test_dashboard.py
 tests/test_next.py
+tests/test_release_payload.py
 tests/test_v10.py
 tests/test_v11.py
 tests/test_v12.py

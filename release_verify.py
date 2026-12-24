@@ -7,7 +7,7 @@ import stat
 import unicodedata
 import zipfile
 from pathlib import Path,PurePosixPath
-from zip_layout import entry_limits, payload_end
+from zip_layout import entry_limits, payload_end, verify_payload
 
 
 def check_extra(extra):
@@ -40,6 +40,7 @@ def check_headers(raw,item,limit=None):
     if local_name!=item.orig_filename:raise ValueError('Несогласованное имя ZIP')
     check_extra(raw[offset+30+n:end])
     payload_end(raw,item,end,len(raw) if limit is None else limit)
+    return end
 
 
 def verify(path,expected=None):
@@ -55,7 +56,7 @@ def verify(path,expected=None):
         limits=entry_limits(infos,z.start_dir,len(raw))
         for item in infos:
             if item.compress_type not in (zipfile.ZIP_STORED,zipfile.ZIP_DEFLATED):raise ValueError('Неподдерживаемое сжатие ZIP')
-            check_headers(raw,item,limits[item.header_offset])
+            data_start=check_headers(raw,item,limits[item.header_offset])
             name=item.filename;parts=PurePosixPath(name).parts
             if item.orig_filename!=name or item.flag_bits & 1:raise ValueError("Недопустимое имя или шифрование ZIP")
             if not parts or parts[0]!='dns-checker' or any(x in ('..','.') for x in name.split('/')) or '\\' in name or ':' in name or name.startswith('/') or not name.isprintable():raise ValueError('Небезопасный путь ZIP')
@@ -83,6 +84,7 @@ def verify(path,expected=None):
             if any(len(x.encode('utf-16-le'))//2>255 or len(x.encode('utf-8'))>255 for x in parts):raise ValueError('Слишком длинный компонент пути ZIP')
             total+=item.file_size
             if total>100_000_000:raise ValueError('Превышен размер распакованных файлов')
+            verify_payload(raw,item,data_start)
         if not {'dns-checker/check_dns.py','dns-checker/pyproject.toml','dns-checker/config.json','dns-checker/README.md'}<={i.filename for i in infos if not i.is_dir()}:raise ValueError('Нет основных файлов')
         if z.testzip() is not None:raise ValueError('Ошибка CRC ZIP')
         text=z.read('dns-checker/check_dns.py').decode('utf-8');project=z.read('dns-checker/pyproject.toml').decode('utf-8')

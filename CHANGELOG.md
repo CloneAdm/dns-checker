@@ -1,3 +1,9 @@
+## 32.0.19 (source candidate)
+
+- Validate the actual bounded STORED/DEFLATED ZIP payload, including CRC, exact length and complete stream termination; reject hidden expanded bytes and trailing compressed data. Existing path, header and descriptor validation remains unchanged.
+- Explicit OpenWrt PATH opt-in resolves an executable pathname, avoiding BusyBox standalone applet substitution. Default DNS transport and DNSSEC remain unchanged.
+- 11 new deterministic release fixtures; existing BusyBox fixture proves two actual mock calls. Minimum gate 478. No portable release build or new release tag is implied by this source candidate.
+
 ## 32.0.18
 
 - Git source archives created with Windows core.autocrlf=true preserve LF in jq programs, preventing Linux/router import parse failures.
