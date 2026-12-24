@@ -18,9 +18,7 @@ def main(argv):
     a=p.parse_args(argv[1:]); store=obs.Store(a.database)
     if command=='history': result=store.list(a.limit,a.agent,a.profile,a.domain)
     elif command=='compare':
-        l,r=store.get(a.left),store.get(a.right)
-        if not l or not r: raise ValueError('Отчёт не найден')
-        result=obs.compare_reports(l,r)
+        result=store.compare_saved(a.left,a.right)
     elif command=='import-report': result={'id':store.put(json.loads(a.path.read_text(encoding='utf-8-sig')),a.agent,a.profile)}
     else: print(store.metrics(),end=''); return 0
     print(json.dumps(result,ensure_ascii=False,indent=2)); return 0

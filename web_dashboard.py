@@ -4,10 +4,11 @@ import asyncio
 import hmac
 import json
 import os
+import uuid
 from urllib.parse import urlencode
 from fastapi import FastAPI, Request, HTTPException
 from fastapi.responses import HTMLResponse, PlainTextResponse
-from observability import Store, MAX_REPORT, compare_reports
+from observability import Store, MAX_REPORT, ComparisonMissing, ComparisonUnverified
 
 
 def same(a,b):
@@ -66,12 +67,27 @@ def create_app(database, read_token=None, agent_tokens=None, schedule_file=None,
         if r is None: raise HTTPException(404,'Отчёт не найден')
         from route_view import page
         return page(r)
+    def comparison(request:Request):
+        authorize(request)
+        pairs=request.query_params
+        if set(pairs)!= {'left','right'} or len(pairs.multi_items())!=2:
+            raise HTTPException(400,'Требуются два точных UUID: left и right')
+        left,right=pairs['left'],pairs['right']
+        try:
+            if any(len(v)!=36 or str(uuid.UUID(v))!=v for v in (left,right)):
+                raise ValueError()
+        except (ValueError,TypeError,AttributeError):
+            raise HTTPException(400,'Требуются два точных UUID: left и right')
+        try:return store.compare_saved(left,right)
+        except ComparisonMissing as exc:raise HTTPException(404,str(exc))
+        except ComparisonUnverified as exc:raise HTTPException(409,str(exc))
+        except ValueError as exc:raise HTTPException(400,str(exc))
     @app.get('/compare',response_class=HTMLResponse)
-    def compare(request:Request,left:str,right:str):
-        authorize(request); a,b=saved_report(left),saved_report(right)
-        if a is None or b is None: raise HTTPException(404,'Отчёт не найден')
-        try: return display('Сравнение профилей и агентов',compare_reports(a,b))
-        except ValueError as e: raise HTTPException(400,str(e))
+    def compare(request:Request):
+        return display('Сравнение профилей и агентов',comparison(request))
+    @app.get('/api/v1/compare')
+    def compare_api(request:Request):
+        return comparison(request)
     @app.get('/api/v1/matrix')
     def matrix_api(request:Request,domain:str,profile:str='default',max_age:int=3600):
         authorize(request)

@@ -1,6 +1,6 @@
-# Isolated testing and CI (32.0.19)
+# Isolated testing and CI (32.0.20)
 
-32.0.19 additionally verifies exact bounded physical ZIP payload length, CRC and deflate completion; the explicit BusyBox PATH opt-in resolves the test executable pathname. Total minimum: 478 tests. This is a source candidate, not a new portable build.
+32.0.20 adds read-only exact CLI/HTML/JSON comparison parity and shared result bounds. Total minimum: 484 source tests. No new portable artifact is implied.
 
 In 32.0.17 the Russian `--help` CP1252 crash in Windows CI is addressed. Redirected CLI output defaults to UTF-8 without changing interactive terminal settings or an explicit PYTHONIOENCODING. The total minimum is 466 tests.
 

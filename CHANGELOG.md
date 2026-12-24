@@ -1,3 +1,9 @@
+## 32.0.20 (source candidate)
+
+- The authenticated dashboard exposes GET /api/v1/compare for exact stored run UUIDs, using the same bounded comparison as the CLI and HTML. No new scan or write action.
+- Read the two immutable saved report payloads in one SQLite snapshot. Reject ambiguous query parameters, incompatible reports, missing IDs, corrupt/oversized input or oversized comparison; default read role and agent token boundaries are unchanged.
+- Six targeted comparison regressions; minimum source gate 484. No new portable build or release tag.
+
 ## 32.0.19 (source candidate)
 
 - Validate the actual bounded STORED/DEFLATED ZIP payload, including CRC, exact length and complete stream termination; reject hidden expanded bytes and trailing compressed data. Existing path, header and descriptor validation remains unchanged.

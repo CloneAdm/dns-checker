@@ -11,6 +11,7 @@ from urllib.parse import urlsplit
 import httpx
 
 MAX_REPORT=2_000_000
+MAX_COMPARISON=4*MAX_REPORT
 NAME=re.compile(r'[\w.-]{1,64}',re.UNICODE)
 
 
@@ -41,6 +42,14 @@ def validate_report(report):
     from strict_json import loads
     loads(raw)
     return raw
+
+
+class ComparisonMissing(ValueError):
+    pass
+
+
+class ComparisonUnverified(ValueError):
+    pass
 
 
 class Store:
@@ -120,12 +129,49 @@ class Store:
         with self.connect() as c:
             return [{**dict(r),'detail':json.loads(r['detail'])} for r in c.execute(sql,(*vals,max(1,min(1000,int(limit)))))]
 
-    def get(self,id):
-        with self.connect() as c: row=c.execute('SELECT CASE WHEN length(CAST(payload AS BLOB))<=? THEN payload ELSE NULL END FROM runs WHERE id=?',(MAX_REPORT,id)).fetchone()
+    @staticmethod
+    def _saved_row(c,id):
+        return c.execute('SELECT CASE WHEN length(CAST(payload AS BLOB))<=? THEN payload ELSE NULL END FROM runs WHERE id=?',(MAX_REPORT,id)).fetchone()
+
+    @staticmethod
+    def _decode_saved(row):
         if row is None:return None
         from strict_json import loads
         if row[0] is None:raise ValueError('Повреждённый или слишком большой отчёт')
         result=loads(row[0]);validate_report(result);return result
+
+    def get(self,id):
+        with self.connect() as c:row=self._saved_row(c,id)
+        return self._decode_saved(row)
+
+    def compare_saved(self,left,right):
+        """Exact saved reports in a single read snapshot; no new diagnostics."""
+        try:
+            with self.connect() as c:
+                c.execute('BEGIN')
+                left_row=self._saved_row(c,left)
+                right_row=left_row if left==right else self._saved_row(c,right)
+            a=self._decode_saved(left_row)
+            b=a if left==right else self._decode_saved(right_row)
+        except (ValueError,TypeError,KeyError,OverflowError,RecursionError) as exc:
+            raise ComparisonUnverified('Повреждённый отчёт; выполните аудит SQLite') from exc
+        if a is None or b is None:
+            raise ComparisonMissing('Отчёт не найден')
+        try:
+            result=compare_reports(a,b)
+        except ValueError:
+            raise
+        except (TypeError,KeyError,OverflowError,RecursionError) as exc:
+            raise ComparisonUnverified('Повреждённый отчёт; выполните аудит SQLite') from exc
+        # Existing 2 MB per-report limits also apply. The comparison expansion
+        # is bounded independently before exposing the same projection.
+        try:
+            encoded=json.dumps(result,ensure_ascii=False,allow_nan=False,separators=(',',':')).encode('utf-8')
+        except (ValueError,TypeError,OverflowError,RecursionError) as exc:
+            raise ComparisonUnverified('Некорректный результат сравнения') from exc
+        if len(encoded)>MAX_COMPARISON:
+            raise ComparisonUnverified('Результат сравнения превышает допустимый объём')
+        return result
     def latest(self,agent,profile,domain):
         # Один снимок: prune между list и get не может потерять выбранный отчёт.
         with self.connect() as c:
