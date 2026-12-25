@@ -198,24 +198,44 @@ def test_profile_history_isolation(tmp_path):
     assert d.compare_history(tmp_path,'example.com',report()['Queries'])[1]==0
 
 
-def test_textual_pilot():
+def test_textual_pilot(tmp_path,monkeypatch):
     pytest.importorskip('textual')
     from textual_ui import CheckerApp
     from textual.widgets import DataTable,Input,Button,Switch,Select
+    from unittest.mock import Mock
+    cfg=config('--no-save','--database',str(tmp_path/'absent.sqlite3'))
+    forbidden=Mock(side_effect=AssertionError('Full preset must not start a network scan'))
+    monkeypatch.setattr('textual_ui.network_tools.interfaces',lambda: [])
+    monkeypatch.setattr('socket.getaddrinfo',forbidden)
+    monkeypatch.setattr('socket.create_connection',forbidden)
+    monkeypatch.setattr(d,'scan',forbidden)
     async def run():
-        app=CheckerApp(config('--no-save'),d)
+        app=CheckerApp(cfg,d)
         async with app.run_test(size=(130,45)) as pilot:
             await pilot.pause(); assert app.query_one('#Domain',Input).value=='example.com'
             assert app.query_one('#results',DataTable).columns and len(app.query_one('#results',DataTable).columns)==6
             assert d.VERSION in app.title
             button=app.query_one('#full',Button)
-            # Pilot.click по умолчанию попадает в угол рамки; нажимаем внутри кнопки.
-            assert await pilot.click('#full',offset=(button.region.width//2,button.region.height//2))
-            await pilot.pause(0.5)
-            assert app.query_one('#Trace',Switch).value
-            assert app.query_one('#Transport',Select).value=='All'
-            assert not app.running and app.query_one('#NoSave',Switch).value
-            app.query_one('#Trace',Switch).value=False
-            button.focus(); await pilot.press('enter'); await pilot.pause()
-            assert app.query_one('#Trace',Switch).value
+            values=lambda:{key:app.query_one('#'+key,Switch).value for key in app.TOGGLES}
+            # Real mouse and keyboard dispatch must both select the DNS-only Full
+            # preset, preserving explicit Trace (False and True) and every
+            # unrelated toggle. Reset the intended switches before each event
+            # so an inert handler cannot pass the keyboard regression.
+            for mode,trace_value in (('click',False),('enter',False),('enter',True)):
+                app.query_one('#Transport',Select).value='Auto'
+                for key,value in (('Trace',trace_value),('Authoritative',False),('Interception',False),('NoPing',True)):
+                    app.query_one('#'+key,Switch).value=value
+                prior=values()
+                if mode=='click':
+                    # Pilot.click по умолчанию попадает в угол рамки; нажимаем внутри кнопки.
+                    assert await pilot.click('#full',offset=(button.region.width//2,button.region.height//2))
+                else:
+                    button.focus(); await pilot.press('enter')
+                await pilot.pause(0.5)
+                assert app.query_one('#Transport',Select).value=='All', mode
+                assert values()=={**prior,'Authoritative':True,'Interception':True,'NoPing':False}, mode
+                assert app.query_one('#Trace',Switch).value is trace_value
+                assert not app.running and app.query_one('#NoSave',Switch).value
     asyncio.run(run())
+    forbidden.assert_not_called()
+    assert not (tmp_path/'absent.sqlite3').exists()
