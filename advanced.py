@@ -222,11 +222,11 @@ def tui(cfg, servers, run, engine, read=input):
                 else: raise ValueError('unknown preset')
             elif choice=='s':
                 import json
-                path=engine.ROOT/'config.local.json'
+                from runtime_paths import config_path,save_settings
+                path=config_path(cfg,engine.ROOT)
                 if read(f'Write local settings to {path.name}? (y/N): ').strip().lower()=='y':
-                    old=json.loads(path.read_text(encoding='utf-8-sig')) if path.exists() else {}
                     keys=('Domain','Group','Type','Transport','TcpOnly','Workers','Count','TimeoutMs','DnsTimeoutSeconds','DnsTries','ConnectTimeoutMs','NoPing','Ports','Authoritative','Interception','Server','ExpectedIPs','History','Html','NoSave','Color','OutputDir','Dnssec','WatchIntervalSeconds')
-                    old.update({k:cfg[k] for k in keys}); tmp=path.with_suffix('.json.tmp'); tmp.write_text(json.dumps(old,indent=2,ensure_ascii=False)+'\n',encoding='utf-8'); tmp.replace(path)
+                    save_settings(cfg,engine.ROOT,{k:cfg[k] for k in keys})
                     print('Local settings saved (not tracked by Git).')
             elif choice in ('r','w','l'):
                 selected=engine.select_resolvers(cfg)

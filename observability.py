@@ -54,7 +54,7 @@ class ComparisonUnverified(ValueError):
 
 class Store:
     def __init__(self,path):
-        self.path=Path(path); self.path.parent.mkdir(parents=True,exist_ok=True)
+        self.path=Path(path); self.path.parent.mkdir(mode=0o700,parents=True,exist_ok=True)
         with self.connect() as c:
             c.execute('PRAGMA journal_mode=WAL')
             c.execute('CREATE TABLE IF NOT EXISTS runs (id TEXT PRIMARY KEY, received TEXT NOT NULL, agent TEXT NOT NULL, profile TEXT NOT NULL, domain TEXT NOT NULL, queries INTEGER NOT NULL, successful INTEGER NOT NULL, ips INTEGER NOT NULL, payload TEXT NOT NULL)')

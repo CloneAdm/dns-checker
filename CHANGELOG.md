@@ -1,3 +1,8 @@
+## 32.0.21 (source candidate)
+- Python runtime settings, history, reports, scheduler and local artifact defaults move outside the source directory; explicit portable legacy and custom absolute paths retained.
+- Read-only runtime preview and explicit legacy choice: no automatic migration, copy, overwrite or deletion.
+- All Python UI save/revalidation paths share one selected runtime context; bundled config remains read-only. Docker retains explicit portable volume layout.
+
 ## 32.0.20 (source candidate)
 
 - The authenticated dashboard exposes GET /api/v1/compare for exact stored run UUIDs, using the same bounded comparison as the CLI and HTML. No new scan or write action.

@@ -6,9 +6,12 @@ import sqlite3
 from pathlib import Path
 
 
-def config(engine, path=None):
+def config(engine, path=None, options=None):
     args=['--run','--no-save','--no-ping']
     if path: args+=['--config',str(path)]
+    if options is not None:
+        from runtime_paths import args_from_options
+        args+=args_from_options(options)
     return engine.parse_args(args)[0]
 
 
@@ -44,6 +47,8 @@ def batch(cfg, engine, names, stop=None):
 
 def main(argv, engine):
     p=argparse.ArgumentParser(description='Дополнительная лаборатория DNS Checker')
+    from runtime_paths import add_args
+    add_args(p)
     sub=p.add_subparsers(dest='action',required=True)
     b=sub.add_parser('batch',help='Пакетная проверка DNS'); b.add_argument('domains',nargs='+'); b.add_argument('--config',type=Path)
     b.add_argument('--group',choices=engine.GROUPS); b.add_argument('--transport',choices=engine.TRANSPORTS)
@@ -81,7 +86,7 @@ def main(argv, engine):
                 from strict_json import read_file
                 result=leak.assess(a.zone,a.nonce,read_file(a.observations,1_000_000)['Observations'],a.allowed)
             print(json.dumps(result,ensure_ascii=False,indent=2));return 0
-        cfg=config(engine,a.config)
+        cfg=config(engine,a.config,a)
         if a.action=="quic":
             from secure_lab import quic_probe
             result=quic_probe(cfg,engine,a.name,a.type,a.address,a.endpoint,a.transport,a.port)

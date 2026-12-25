@@ -73,7 +73,7 @@ def verify(path,expected=None):
             (directories if item.is_dir() else files).add(norm)
             if norm in names:raise ValueError('Повторяющийся путь ZIP')
             names.add(norm)
-            if any(x.casefold() in ('.git','.venv','.venv-test','.test-results','.tools','data','reports','config.local.json','.env','__pycache__','.pytest_cache','dist','build') or x.casefold().startswith('.env.') for x in parts):raise ValueError('Локальные данные в публичном архиве')
+            if any(x.casefold() in ('.git','.venv','.venv-test','.test-results','.tools', '.cache','data','reports','config.local.json','.env','__pycache__','.pytest_cache','dist','build') or x.casefold().startswith('.env.') for x in parts):raise ValueError('Локальные данные в публичном архиве')
             if stat.S_IFMT(item.external_attr>>16) not in (0,stat.S_IFREG,stat.S_IFDIR):raise ValueError('Специальный файл в ZIP')
             if stat.S_IFMT(item.external_attr>>16)==stat.S_IFDIR and not item.is_dir():raise ValueError('Некорректный каталог ZIP')
             if item.is_dir() and (item.file_size or stat.S_IFMT(item.external_attr>>16)==stat.S_IFREG):raise ValueError('Данные или тип файла в записи каталога ZIP')

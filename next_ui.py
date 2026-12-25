@@ -2,6 +2,7 @@
 import copy
 import json
 import uuid
+from runtime_paths import from_cfg
 from pathlib import Path
 from prompt_toolkit.shortcuts import input_dialog,radiolist_dialog,yes_no_dialog
 
@@ -65,17 +66,18 @@ def action(ui):
             if op=='db':return launch('ЦЕЛОСТНОСТЬ SQLITE',lambda:db.inspect(source))
             if op=='audit':return launch('АУДИТ SQLITE',lambda:db.audit(source))
             if cfg['NoSave']:raise ValueError('Сохранение отключено')
-            raw=ask('Новая резервная копия','Файл не должен существовать. Сохранит историю, очередь и события; не публикуйте его.',str(e.ROOT/'data'/('backup-'+uuid.uuid4().hex+'.sqlite3')))
+            raw=ask('Новая резервная копия','Файл не должен существовать. Сохранит историю, очередь и события; не публикуйте его.',str(from_cfg(cfg,e.ROOT).data/('backup-'+uuid.uuid4().hex+'.sqlite3')))
             if raw is None:return True
+            Path(raw).parent.mkdir(mode=0o700,parents=True,exist_ok=True)
             return launch('РЕЗЕРВНАЯ КОПИЯ SQLITE',lambda:db.backup(source,Path(raw)))
         if op in ('snapshot','diff'):
             import network_snapshot as ns
             if op=='snapshot':
                 if cfg['NoSave']:raise ValueError('Сохранение отключено')
-                raw=ask('Файл снимка','Новый JSON-файл. Содержит локальные IP и DNS.',str(e.ROOT/'data'/('network-'+uuid.uuid4().hex+'.json')))
+                raw=ask('Файл снимка','Новый JSON-файл. Содержит локальные IP и DNS.',str(from_cfg(cfg,e.ROOT).data/('network-'+uuid.uuid4().hex+'.json')))
                 if raw is None:return True
                 def capture():
-                    path=Path(raw);path.parent.mkdir(parents=True,exist_ok=True);return ns.capture(path)
+                    path=Path(raw);path.parent.mkdir(mode=0o700,parents=True,exist_ok=True);return ns.capture(path)
                 return launch('СНИМОК СЕТИ',capture)
             before=ask('Снимок до','Путь к JSON-снимку без VPN.')
             if before is None:return True
@@ -173,5 +175,5 @@ def action(ui):
     if cfg['NoSave']:raise ValueError('Сохранение отчётов отключено')
     if not ui.run_dialog(yes_no_dialog(title='Диагностический пакет',text='Создать ZIP только с агрегатами задержек и статусов? IP, домены и настройки не включаются.',yes_text='Да',no_text='Остаться',style=style),safe_exit=True):return True
     from support_pack import create
-    path=e.ROOT/'reports'/('support-'+uuid.uuid4().hex+'.zip');path.parent.mkdir(parents=True,exist_ok=True)
+    path=from_cfg(cfg,e.ROOT).resolve(cfg['OutputDir'],'output')/('support-'+uuid.uuid4().hex+'.zip');path.parent.mkdir(mode=0o700,parents=True,exist_ok=True)
     result=create(path,ui.report);ui.status='Пакет: '+result['File'];return True

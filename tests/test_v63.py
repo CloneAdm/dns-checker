@@ -19,7 +19,10 @@ def test_profiles_roundtrip_and_validation(tmp_path):
     ui.cfg['Domain']='example.org'
     with patch.object(ui,'run_dialog',return_value='home'):ui.edit('profile_load')
     assert ui.cfg['Domain']=='example.net' and ui.cfg['CollectorURL']=='https://collector.example'
-    with patch.object(d,'ROOT',tmp_path):ui.edit('save')
+    with patch.object(d,'ROOT',tmp_path):
+        from runtime_paths import KEY,select
+        paths=select(tmp_path,portable=True);ui.cfg[KEY]=paths.metadata(paths.overlay)
+        ui.edit('save')
     data=json.loads((tmp_path/'config.local.json').read_text()); assert data['UIProfiles']['home']['Domain']=='example.net'
     assert not (tmp_path/'config.json').exists()
 

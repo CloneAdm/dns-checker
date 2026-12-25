@@ -24,11 +24,12 @@ def validated(cfg, engine):
     import io
     with tempfile.TemporaryDirectory() as tmp:
         p = Path(tmp)/'settings.json'
-        p.write_text(json.dumps(cfg, ensure_ascii=False), encoding='utf-8')
+        from runtime_paths import mutable_config
+        p.write_text(json.dumps(mutable_config(cfg), ensure_ascii=False), encoding='utf-8')
         errors = io.StringIO()
         try:
             with contextlib.redirect_stderr(errors):
-                return engine.parse_args(['--config', str(p), '--run'])[:2]
+                return engine.parse_args(['--config', str(p), '--run'],runtime_context=cfg)[:2]
         except SystemExit as exc:
             raise ValueError(errors.getvalue().strip().splitlines()[-1]) from exc
 
@@ -46,9 +47,9 @@ def copy_text(text):
     return None
 
 
-def export_query(root, row, domain, engine):
+def export_query(root, row, domain, engine, *, directory=None):
     """Экспорт только выбранной строки; новый файл без перезаписи."""
-    folder = Path(root)/'reports'; folder.mkdir(parents=True, exist_ok=True)
+    folder = Path(directory) if directory is not None else Path(root)/'reports'; folder.mkdir(mode=0o700,parents=True, exist_ok=True)
     name = folder/f'dns-row-{uuid.uuid4().hex}.csv'
     data = {'Domain': domain, **row}
     with name.open('x', encoding='utf-8-sig', newline='') as f:

@@ -1,4 +1,4 @@
-# Isolated testing and CI (32.0.20)
+# Isolated testing and CI (32.0.21)
 
 32.0.20 adds read-only exact CLI/HTML/JSON comparison parity and shared result bounds. Total minimum: 484 source tests. No new portable artifact is implied.
 
@@ -39,3 +39,5 @@ Docker copies the explicit `test-source-files.txt` manifest and current lock int
 Hosted Actions run Linux, Windows, macOS on Python 3.10 and 3.13; require current lock, all extras, Chromium, and OpenSSL. Linux requires zero skips; Windows permits only six named POSIX/Linux cases and macOS three Linux cases. Portable builds are triggered after the hosted matrix succeeds on main and are artifacts, not releases. No tag until the checks and real Windows terminal smoke test pass. OS packages and image tags are not fully digest pinned.
 
 **Never register a persistent self-hosted runner on a public repository.** Stop and remove that registration first; workflow conditions are not a trust boundary. Keep ZEON unchanged. Use a trusted private repository and a fresh registration/volume; label `dns-checker`, repository Actions variable `ENABLE_PRIVATE_RUNNER=1`. `Dockerfile.runner` extends the existing Ubuntu 24.04 runner image with uv, BusyBox and browser runtime libraries outside `/home/runner`. Build using the actual base image digest, then use `compose.runner.override.yaml` with the existing Compose file and a separate project name/volume. Do not mount the Docker socket or use privileged mode. The private workflow runs directly inside the runner container as a supplemental strict Linux check; the hosted matrix remains required. See [Russian setup](../ru/testing.md) for detailed commands. Actual container builds and hosted runs must be validated before claiming release readiness.
+
+32.0.21 runtime-path tests add isolated fresh external storage and explicit legacy HOLD/portable, actual CLI/history/report/scheduler and Textual save. No real DNS, automatic data migration or production acceptance implied.

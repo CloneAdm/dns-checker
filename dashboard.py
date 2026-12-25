@@ -523,11 +523,10 @@ class Dashboard:
             dirty=self.catalog_change is not None or self.cfg!=self.saved_cfg or (self.favorite_domains,self.recent_domains)!=self.saved_domains or self.profiles!=self.saved_profiles
             return not self.run_dialog(yes_no_dialog(title='Выход из DNS Checker',text='Выйти?'+(' Несохранённые настройки будут потеряны.' if dirty else ''),yes_text='Выйти',no_text='Остаться',style=self.style),safe_exit=True)
         if key=='save':
-            path=e.ROOT/'config.local.json'; old=json.loads(path.read_text(encoding='utf-8-sig')) if path.exists() else {}
-            keys={k for k,_ in MENU if k in cfg}; keys.update(('TcpOnly','UITheme','ExpectedSystemDNS')); old.update({k:cfg[k] for k in keys}); old.update(FavoriteDomains=self.favorite_domains,RecentDomains=self.recent_domains,UIProfiles=self.profiles)
-            if self.catalog_change=='override':old['Resolvers']=cfg['Resolvers']
-            elif self.catalog_change=='reset':old.pop('Resolvers',None)
-            tmp=path.with_suffix('.json.tmp'); tmp.write_text(json.dumps(old,ensure_ascii=False,indent=2)+'\n',encoding='utf-8'); tmp.replace(path); self.status='Личные настройки сохранены'; self.saved_cfg=dict(cfg); self.saved_domains=(list(self.favorite_domains),list(self.recent_domains)); self.saved_profiles=copy.deepcopy(self.profiles); self.catalog_change=None; return True
+            from runtime_paths import save_settings
+            keys={k for k,_ in MENU if k in cfg}; keys.update(('TcpOnly','UITheme','ExpectedSystemDNS')); values={k:cfg[k] for k in keys}; values.update(FavoriteDomains=self.favorite_domains,RecentDomains=self.recent_domains,UIProfiles=self.profiles)
+            if self.catalog_change=='override':values['Resolvers']=cfg['Resolvers']
+            save_settings(cfg,e.ROOT,values,remove=('Resolvers',) if self.catalog_change=='reset' else ()); self.status='Личные настройки сохранены'; self.saved_cfg=dict(cfg); self.saved_domains=(list(self.favorite_domains),list(self.recent_domains)); self.saved_profiles=copy.deepcopy(self.profiles); self.catalog_change=None; return True
         if key=='incidents':
             path=e.Path(cfg['Database'])
             if not path.is_file():raise ValueError('Нет базы SQLite')
@@ -694,7 +693,8 @@ class Dashboard:
             row=self.selected_query()
             if row:
                 domain=(self.scan_cfg or {}).get('Domain',self.report.get('Summary',{}).get('Domain',cfg['Domain']))
-                path=ui_tools.export_query(e.ROOT,row,domain,e); self.status='CSV: '+str(path)
+                from runtime_paths import from_cfg
+                path=ui_tools.export_query(e.ROOT,row,domain,e,directory=from_cfg(cfg,e.ROOT).resolve(cfg['OutputDir'],'output')); self.status='CSV: '+str(path)
             return True
         if key=='row_actions':
             row=self.selected_query()

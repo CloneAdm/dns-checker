@@ -100,8 +100,9 @@ class CheckerApp(App):
         for key in self.TOGGLES: c[key]=self.query_one('#'+key,Switch).value
         c['TcpOnly']=False; c['TUI']=False; c.pop('PlainTUI',None)
         with tempfile.TemporaryDirectory() as temp:
-            p=Path(temp)/'settings.json'; p.write_text(json.dumps(c,ensure_ascii=False),encoding='utf-8')
-            try: return self.engine.parse_args(['--config',str(p),'--run'])[0]
+            from runtime_paths import mutable_config
+            p=Path(temp)/'settings.json'; p.write_text(json.dumps(mutable_config(c),ensure_ascii=False),encoding='utf-8')
+            try: return self.engine.parse_args(['--config',str(p),'--run'],runtime_context=self.cfg)[0]
             except SystemExit: raise ValueError('Проверьте домен, DNS, порты, профили и числа') from None
     def help_text(self,key=None):
         context='preset' if key=='full' else key
@@ -119,7 +120,8 @@ class CheckerApp(App):
         if self.running:
             self.notify('Сохранение недоступно до завершения диагностики.',severity='warning'); return
         try:
-            c=self.collect(); self.cfg=c; p=self.engine.ROOT/'config.local.json'; tmp=p.with_suffix('.json.tmp'); tmp.write_text(json.dumps({k:v for k,v in c.items() if k not in ('Resolvers','TUI','ListInterfaces')},ensure_ascii=False,indent=2)+'\n',encoding='utf-8'); tmp.replace(p); self.notify('Настройки сохранены')
+            from runtime_paths import save_settings
+            c=self.collect(); save_settings(c,self.engine.ROOT,{k:v for k,v in c.items() if k not in ('Resolvers','TUI','ListInterfaces')}); self.cfg=c; self.notify('Настройки сохранены')
         except (ValueError,OSError) as e: self.notify(str(e),severity='error')
     def action_start(self): self.start_scan(False)
     def action_watch(self): self.start_scan(True)

@@ -62,6 +62,8 @@ def test_catalog_local_save_reset(tmp_path):
     with patch.object(ui,'run_dialog',side_effect=['toggle',0]):ui.edit('catalog_edit')
     assert ui.catalog_change=='override' and not ui.cfg['Resolvers'][0]['Enabled']
     with patch.object(d,'ROOT',tmp_path):
+        from runtime_paths import KEY,select
+        paths=select(tmp_path,portable=True);ui.cfg[KEY]=paths.metadata(paths.overlay)
         ui.edit('save'); saved=json.loads((tmp_path/'config.local.json').read_text());assert not saved['Resolvers'][0]['Enabled']
         assert json.loads(base.read_text())['Resolvers']==c['Resolvers']
         with patch.object(ui,'run_dialog',side_effect=['reset',True]):ui.edit('catalog_edit')

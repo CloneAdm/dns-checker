@@ -1,4 +1,4 @@
-# Тестирование 32.0.20: изолированная среда
+# Тестирование 32.0.21: изолированная среда
 
 32.0.20 добавляет согласованное сравнение CLI/HTML/JSON только на чтение и общие ограничения результата. Общий минимум — 484 исходных теста. Это не новая portable-сборка.
 
@@ -60,7 +60,7 @@ Docker строит отдельный Linux-образ из снимка фай
 ```powershell
 $img = docker inspect dns-checker-ci-runner-1 --format '{{.Image}}'
 $base = docker image inspect $img --format '{{index .RepoDigests 0}}'
-Get-Content -Raw Dockerfile.runner | docker build --build-arg "RUNNER_BASE=$base" -t dns-checker-runner:32.0.20 -
+Get-Content -Raw Dockerfile.runner | docker build --build-arg "RUNNER_BASE=$base" -t dns-checker-runner:32.0.21 -
 ```
 
 Если контейнер уже удалён, возьмите digest сохранённого исходного образа через `docker image ls --digests`. Если digest отсутствует, укажите проверенный version tag вручную. Образ не содержит кода, конфигурации или токенов проектов. После безопасной перерегистрации, из папки существующего Compose с его фактическим именем файла (здесь `compose.yaml` — пример), используйте `compose.runner.override.yaml` из DNS Checker:
@@ -71,3 +71,5 @@ docker compose -p dns-checker-ci-private -f compose.yaml -f C:/__Python/TMOBILE/
 ```
 
 Регистрация `./config.sh` должна проводиться в этом же новом Compose-проекте с теми же `-f` параметрами; сначала `run --rm --no-deps runner ./config.sh`, затем `up -d`. Сохраните исходные ограничения Compose (`cap_drop`, `no-new-privileges`, cpu, memory, pids), не монтируйте host Docker socket. Обновление образа runner само по себе не обновляет бинарники, сохранённые в томе `/home/runner`. Отдельный приватный workflow — дополнительный строгий Linux-прогон, hosted матрица остаётся обязательной; Docker внутри runner не вызывается. Локальные установки, GitHub runners и Docker builds должны быть подтверждены фактическим запуском, не только статической проверкой YAML.
+
+32.0.21: изолированное новое хранение, блокировка старых данных без явного выбора, фактические CLI/история/отчёты/расписание и сохранение Textual; без реального DNS и автоматической миграции.

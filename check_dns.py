@@ -27,9 +27,10 @@ import answer_groups
 import console_ui
 import suite
 import network_tools
+import runtime_paths
 
 ROOT = Path(sys.executable if getattr(sys, "frozen", False) else __file__).resolve().parent
-VERSION = '32.0.20'
+VERSION = '32.0.21'
 GROUPS = ('All', 'RU', 'Global', 'ISP', 'System', 'Custom')
 TRANSPORTS = ('Auto', 'UDP', 'TCP', 'DoH', 'DoT', 'All')
 TYPES = ('A', 'AAAA', 'Both')
@@ -55,8 +56,8 @@ def split(items):
     if isinstance(items,str): items=[items]
     return [part.strip() for entry in items for part in str(entry).split(',') if part.strip()]
 
-def parse_args(argv=None):
-    p=argparse.ArgumentParser(description=__doc__, epilog='Приоритет: CLI, config.local.json, config.json. --config выбирает другой файл переопределений. Отчёты сохраняются относительно проекта.')
+def parse_args(argv=None, *, runtime_context=None):
+    p=argparse.ArgumentParser(description=__doc__, epilog='Приоритет: CLI, config.local.json, config.json. --config выбирает другой файл переопределений. Данные по умолчанию вне исходников. --runtime-info: пути и старые данные; --portable: прежний режим.')
     p.add_argument('hostname',nargs='?'); p.add_argument('--version',action='version',version=VERSION)
     p.add_argument('--config',type=Path); p.add_argument('--domain'); p.add_argument('--group',choices=GROUPS); p.add_argument('--type',choices=TYPES)
     p.add_argument('--transport',choices=TRANSPORTS); p.add_argument('--server',action='append',help='IP DNS через запятую; можно повторять')
@@ -73,17 +74,24 @@ def parse_args(argv=None):
     for flag in ('tcp-only','no-ping','no-save','no-history','no-html','no-color','dnssec','exit-on-mismatch','authoritative','interception','watch','exit-on-change'):
         p.add_argument('--'+flag,action='store_true',default=None,help={'authoritative':'Найти NS зоны и опросить без рекурсии','interception':'Проверить .invalid и сравнить обычный и защищённый DNS','watch':'Повторять проверки в текущем процессе','exit-on-change':'Код 4 при обнаружении изменений'}.get(flag))
     p.add_argument('--plain-tui',action='store_true',help='Построчное меню без полноэкранного режима (Windows / SSH)')
+    runtime_paths.add_args(p,info=True)
     import lab_cli
     lab_cli.add_args(p)
     suite.add_args(p)
     p._positionals.title='Позиционные параметры'; p._optionals.title='Параметры'
     a=p.parse_args(argv)
     try:
+        paths=runtime_paths.from_cfg(runtime_context,ROOT) if runtime_context is not None else runtime_paths.select(ROOT,a.portable,a.runtime_root)
+        if a.runtime_info:
+            info=paths.details();info['selected_config']=str(runtime_paths.read_overlay(paths,a.config))
+            info['custom_config_contents_read']=False
+            print(json.dumps(info,ensure_ascii=False,indent=2));p.exit(0)
+        if runtime_context is None:paths.require_choice()
         from strict_json import read_file
         base=read_file(ROOT/'config.json',2_000_000)
         if not isinstance(base,dict):raise ValueError('config.json должен содержать объект')
         cfg={**DEFAULTS,**suite.DEFAULTS,**base}
-        overlay=a.config or ROOT/'config.local.json'
+        overlay=runtime_paths.read_overlay(paths,a.config)
         if a.config or overlay.exists():
             local=read_file(overlay,2_000_000)
             if not isinstance(local,dict):raise ValueError('Локальный конфиг должен содержать объект')
@@ -133,7 +141,15 @@ def parse_args(argv=None):
         # Явно выбранный CLI-интерфейс имеет приоритет над старым локальным конфигом.
         if a.textual: cfg['LegacyTUI']=False
         if a.legacy_tui: cfg['Textual']=False
-        cfg['Database']=str(ROOT/Path(cfg['Database']))
+        database_spec=cfg['Database']
+        cfg['Database']=str(paths.resolve(database_spec,'database'))
+        paths.resolve(cfg['OutputDir'],'output')
+        save=runtime_paths.config_path(runtime_context,ROOT) if runtime_context is not None else runtime_paths.save_target(paths,a.config)
+        cfg[runtime_paths.KEY]=paths.metadata(save)
+        previous=runtime_context.get(runtime_paths.KEY,{}) if runtime_context is not None else {}
+        if previous.get('database_spec') is not None and cfg['Database']==runtime_context.get('Database'):
+            database_spec=previous['database_spec']
+        cfg[runtime_paths.KEY]['database_spec']=database_spec
         chosen=select_resolvers(cfg)
         if not chosen and not cfg['TUI'] and not cfg['ListInterfaces'] and not (a.dns64 or a.system_dns_audit or cfg.get('LabAction')): raise ValueError('no resolvers selected')
         return cfg,chosen,a.list
@@ -362,7 +378,7 @@ def safe_csv(v):
     return v
 
 def write_reports(directory,report):
-    directory.mkdir(parents=True,exist_ok=True)
+    directory.mkdir(mode=0o700,parents=True,exist_ok=True)
     base=directory/('dns-results-'+dt.datetime.now(dt.timezone.utc).strftime('%Y%m%d-%H%M%S-%f'))
     fields=('Group','Provider','DNS','Endpoint','Type','Transport','ActualTransport','IP','TTL','Status','DNS_ms','Ping','RTT_ms','Loss_pct','AD','Expected','Error')
     sections=[('Результаты DNS',report['Results'],fields),('Уникальные IP',report['UniqueIPs'],('IP','Resolvers','Ping','RTT_ms','Loss_pct')),('Доступность TCP',report['Ports'],('IP','Port','Status','Connect_ms','Error')),('Сравнение транспортов',report['TransportComparison'],('DNS','Type','Pair','Status','Left','Right')),('Изменения истории',report['Changes'],('DNS','Type','Transport','Previous','Current','Report')),('Быстрые ответы',report['Ranking'],('Provider','DNS','Type','Transport','DNS_ms')),('Авторитетные ответы',report.get('Authority',{}).get('Results',[]),('NS','IP','Type','Status','AA','Records','CNAME','DNS_ms','Error')),('Сравнение с NS',report.get('AuthorityComparison',[]),('DNS','Type','Transport','Status','AuthorityAnswers')),('Контрольный домен',report.get('Interception',{}).get('Probes',[]),('DNS','Transport','Status','DNSStatus','Records','Error')),('Сравнение транспортов контрольной проверки',report.get('Interception',{}).get('TargetComparisons',[]),('DNS','Type','Pair','Status','Left','Right')),('Признаки аномалий',report.get('Interception',{}).get('Signals',[]),('DNS','Type','Pair','Status','Reason')),('События мониторинга',report.get('MonitorEvents',[]),('DNS','Type','Transport','Event','Previous','Current')),('Оценка диагностики',report.get('Assessment',[]),('Level','Check','Finding','Action'))]
@@ -394,7 +410,7 @@ def main(argv=None):
         return tools_cli.main(args[1:],sys.modules[__name__])
     if args and args[0] in ('web','history','compare','metrics','import-report'):
         import service_cli
-        try: return service_cli.main(args)
+        try: return service_cli.main(args,sys.modules[__name__])
         except (ValueError,OSError) as e: print(str(e),file=sys.stderr); return 2
     cfg,servers,list_only=parse_args(argv); COLOR=cfg['Color']; section('DNS CHECKER '+VERSION+' | DNS / DDNS / CONNECTIVITY')
     if cfg.get('LabAction'):
@@ -511,7 +527,7 @@ def _scan(cfg,servers,previous,emit,on_query,on_report):
             rows.append(dict(q,IP=a,TTL=ttl,**cache.get(a,dict(Ping='SKIP',RTT_ms=None,Loss_pct=None))))
     unique=[dict(IP=a,Resolvers=len({q['DNS'] for q in queries if a in q['Records']}),**cache.get(a,dict(Ping='SKIP',RTT_ms=None,Loss_pct=None))) for a in addresses]
     ranking=sorted((q for q in queries if q['Status']=='OK'),key=lambda q:q['DNS_ms'])[:10]
-    comparison=compare_transports(queries); directory=ROOT/Path(cfg['OutputDir']); changes,matched=compare_history(directory,cfg['Domain'],queries,cfg['AgentName'],cfg['NetworkProfile'],cfg['Interface']) if cfg['History'] else ([],0)
+    comparison=compare_transports(queries); directory=runtime_paths.from_cfg(cfg,ROOT).resolve(cfg['OutputDir'],'output'); changes,matched=compare_history(directory,cfg['Domain'],queries,cfg['AgentName'],cfg['NetworkProfile'],cfg['Interface']) if cfg['History'] else ([],0)
     auth={}; auth_cmp=[]; intercept={}
     cancellation.checkpoint()
     if cfg['Authoritative']:

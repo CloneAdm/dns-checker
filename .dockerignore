@@ -24,3 +24,5 @@ data
 results.xml
 browser.xml
 *.patch
+
+.cache/

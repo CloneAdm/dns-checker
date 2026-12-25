@@ -11,3 +11,9 @@ def terminal_session():
     # Это не отключает тесты рендеринга: они используют явные pipe input / output.
     with create_app_session(input=DummyInput(),output=DummyOutput()):
         yield
+
+@pytest.fixture(autouse=True)
+def private_runtime(monkeypatch,tmp_path):
+    # Default-config tests must never inspect or write the operator's state.
+    monkeypatch.delenv("DNS_CHECKER_PORTABLE",raising=False)
+    monkeypatch.setenv("DNS_CHECKER_RUNTIME_ROOT",str(tmp_path/"runtime"))

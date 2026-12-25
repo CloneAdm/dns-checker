@@ -35,7 +35,7 @@ def validate(data,engine):
 
 def save(path,jobs,engine):
     import tempfile
-    path=Path(path); jobs=validate(jobs,engine); path.parent.mkdir(parents=True,exist_ok=True)
+    path=Path(path); jobs=validate(jobs,engine); path.parent.mkdir(mode=0o700,parents=True,exist_ok=True)
     import os
     tmp=None
     try:
@@ -106,7 +106,7 @@ from contextlib import contextmanager
 @contextmanager
 def exclusive(path):
     lockpath=Path(path).resolve().with_suffix('.json.schedule.lock')
-    lockpath.parent.mkdir(parents=True,exist_ok=True)
+    lockpath.parent.mkdir(mode=0o700,parents=True,exist_ok=True)
     with lockpath.open('a+b') as handle:
         handle.seek(0,2)
         if not handle.tell():handle.write(b'0');handle.flush()

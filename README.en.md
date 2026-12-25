@@ -1,4 +1,8 @@
-# DNS Checker 32.0.20
+# DNS Checker 32.0.21
+
+Since 32.0.21, Python runtime data defaults outside source. Before the
+first run after upgrading use `python check_dns.py --runtime-info`.
+See [runtime paths and migration preview](docs/en/runtime-paths.md).
 
 [Isolated testing and CI](docs/en/testing.md)
 

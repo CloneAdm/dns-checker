@@ -3,7 +3,7 @@ import re
 import stat
 import unicodedata
 
-PRIVATE_DIRS = {'.git', '.venv', '.venv-test', '.tools', '.test-results', 'data', 'reports', 'config.local.json', '.env', '__pycache__', '.pytest_cache', 'dist', 'build'}
+PRIVATE_DIRS = {'.git', '.venv', '.venv-test', '.tools', '.cache', '.test-results', 'data', 'reports', 'config.local.json', '.env', '__pycache__', '.pytest_cache', 'dist', 'build'}
 PRIVATE_SUFFIXES = ('.key', '.pem', '.sqlite', '.sqlite3', '.db', '.pfx', '.p12', '.sqlite-wal', '.sqlite-shm', '.sqlite3-wal', '.sqlite3-shm', '.db-wal', '.db-shm', '.pyc', '.schedule.lock')
 DEVICE = re.compile(r'(?i)(CON|PRN|AUX|NUL|CONIN\$|CONOUT\$|COM[1-9¹²³]|LPT[1-9¹²³])')
 

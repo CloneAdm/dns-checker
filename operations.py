@@ -89,7 +89,7 @@ def main(a,engine):
     if a.action=='leak-tcp':
         from leak_tcp import observe
         return observe(a.zone,a.nonce,port=a.port,seconds=a.seconds,ready=lambda name:print('Ожидается '+name,file=sys.stderr,flush=True))
-    cfg=config(engine,a.config)
+    cfg=config(engine,a.config,a)
     if a.action=='ddr-verify':
         from ddr import verify_tls
         return verify_tls(cfg,a.resolver,a.target,a.port,a.alpn,query=a.query,path=a.path)

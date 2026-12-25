@@ -1,6 +1,7 @@
 """Локальный эксплуатационный центр: безопасные операции с историей и очередями."""
 import copy
 import json
+from runtime_paths import from_cfg
 from pathlib import Path
 from prompt_toolkit.shortcuts import input_dialog,radiolist_dialog,yes_no_dialog
 
@@ -41,7 +42,7 @@ def action(ui):
         return launch('ПОВТОР TELEGRAM',lambda store:tq.deliver(store,cfg,force=True))
     if mode=='backup':
         if cfg['NoSave']:raise ValueError('Сохранение отключено')
-        directory=ask('Папка резервных копий','Приватная папка; копии содержат всю историю. Ротация удаляет только проверенные копии данного источника.',e.ROOT/'data'/'backups')
+        directory=ask('Папка резервных копий','Приватная папка; копии содержат всю историю. Ротация удаляет только проверенные копии данного источника.',from_cfg(cfg,e.ROOT).data/'backups')
         if directory is None:return True
         keep=ask('Число копий','1–365; после успешной новой копии лишние управляемые копии будут удалены.',7)
         if keep is None or not confirm('Создать копию и выполнить ротацию в указанной папке?'):return True

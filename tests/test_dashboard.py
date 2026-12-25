@@ -55,6 +55,8 @@ def test_live_scan_callbacks(capsys):
 def test_local_save_and_summary():
     ui=b.Dashboard(cfg(),d)
     with tempfile.TemporaryDirectory() as temp, patch.object(d,'ROOT',Path(temp)):
+        from runtime_paths import KEY,select
+        paths=select(Path(temp),portable=True);ui.cfg[KEY]=paths.metadata(paths.overlay)
         assert ui.edit('save')
         assert (Path(temp)/'config.local.json').is_file()
         assert not (Path(temp)/'config.json').exists()

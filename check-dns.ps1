@@ -22,7 +22,8 @@ param(
     [string[]]$ToolArgs, [string]$Left, [string]$Right, [string]$ReportPath, [string]$ListenHost, [int]$ListenPort, [string]$Cert, [string]$Key, [string]$ScheduleFile,
     [switch]$Dns64, [switch]$SystemDnsAudit, [string[]]$ExpectedSystemDNS,
     [string]$Records, [string]$RecordName, [string]$LabResolver, [string]$LabTransport, [string]$MtuIP, [string]$MtuSizes, [string]$LoopbackLAN, [string]$LoopbackWAN, [int]$LoopbackPort, [switch]$OutboxStatus, [switch]$RetryOutbox,
-    [switch]$List, [Alias('h')][switch]$Help, [switch]$Version
+    [switch]$List, [Alias('h')][switch]$Help, [switch]$Version,
+    [switch]$Portable, [string]$RuntimeRoot, [switch]$RuntimeInfo
 )
 $ErrorActionPreference = 'Stop'
 $engine = Join-Path $PSScriptRoot 'check_dns.py'
@@ -59,16 +60,21 @@ $map = @{Domain='domain';Config='config';Group='group';Type='type';Transport='tr
 $map += @{PublicIP='public-ip';Trace='trace';Route='route';Http='http';Asn='asn';SQLite='sqlite';Telegram='telegram';Webhook='webhook';LegacyTui='legacy-tui';Textual='textual';PlainTui='plain-tui';PinnedHttps='pinned-https';WanIP='wan-ip';Interface='interface';InterfaceFamily='interface-family';NetworkTimeout='network-timeout';NetworkProfile='network-profile';AgentName='agent-name';Collector='collector';Database='database';RouteMode='route-mode';HttpUrl='http-url';NetworkFull='network-full';Interfaces='interfaces'}
 $map += @{Dns64='dns64';SystemDnsAudit='system-dns-audit';ExpectedSystemDNS='expected-system-dns'}
 $map += @{Records="records";RecordName="record-name";LabResolver="lab-resolver";LabTransport="lab-transport";MtuIP="mtu-ip";MtuSizes="mtu-sizes";LoopbackLAN="loopback-lan";LoopbackWAN="loopback-wan";LoopbackPort="loopback-port";OutboxStatus="outbox-status";RetryOutbox="retry-outbox"}
+$map += @{Portable='portable';RuntimeRoot='runtime-root';RuntimeInfo='runtime-info'}
+$runtimeArgs = @()
+if ($Portable) { $runtimeArgs += '--portable' }
+if ($RuntimeRoot) { $runtimeArgs += @('--runtime-root',$RuntimeRoot) }
 $cli = @()
 if ($Action) {
     $cli += $Action
+    $cli += $runtimeArgs
     if ($Action -eq 'tools') {
-        & $python @prefix $engine tools @ToolArgs
+        & $python @prefix $engine tools @runtimeArgs @ToolArgs
         exit $LASTEXITCODE
     }
     if ($Action -eq 'compare') { $cli += @($Left,$Right) }
     if ($Action -eq 'import-report') { $cli += $ReportPath }
-    $serviceMap = @{Database='database';AgentName='agent';NetworkProfile='profile';Domain='domain';ListenHost='host';ListenPort='port';Cert='cert';Key='key';ScheduleFile='schedule-file'}
+    $serviceMap = @{Config='config';Database='database';AgentName='agent';NetworkProfile='profile';Domain='domain';ListenHost='host';ListenPort='port';Cert='cert';Key='key';ScheduleFile='schedule-file'}
     foreach ($k in $serviceMap.Keys) {
         if ($PSBoundParameters.ContainsKey($k)) { $cli += @("--$($serviceMap[$k])",[string]$PSBoundParameters[$k]) }
     }

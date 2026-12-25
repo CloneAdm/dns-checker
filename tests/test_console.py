@@ -32,6 +32,8 @@ class ConsoleTests(unittest.TestCase):
     def test_menu_saves_only_local_config(self):
         cfg,rs,_=config(); inputs=iter(['1','private.example','s','y','q'])
         with tempfile.TemporaryDirectory() as tmp, patch.object(d,'ROOT',Path(tmp)),contextlib.redirect_stdout(io.StringIO()):
+            from runtime_paths import KEY,select
+            paths=select(Path(tmp),portable=True);cfg[KEY]=paths.metadata(paths.overlay)
             p=Path(tmp)/'config.local.json'; p.write_text('{"Other":true}')
             self.assertEqual(a.tui(cfg,rs,lambda *_:0,d,read=lambda _:next(inputs)),0)
             saved=json.loads(p.read_text()); self.assertEqual(saved['Domain'],'private.example'); self.assertTrue(saved['Other']); self.assertFalse((Path(tmp)/'config.json').exists())

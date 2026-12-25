@@ -6,14 +6,15 @@ import scheduler
 
 
 def action(ui):
-    e=ui.engine; cfg=copy.deepcopy(ui.cfg); path=e.ROOT/'data'/'schedule.json'
+    from runtime_paths import from_cfg
+    e=ui.engine; cfg=copy.deepcopy(ui.cfg); path=from_cfg(cfg,e.ROOT).schedule
     def choose(title,text,options):
         return ui.run_dialog(radiolist_dialog(title=title,text=text,values=options,ok_text='Выбрать',cancel_text='Отмена',style=ui.style))
     def ask(title,text,default=''):
         return ui.run_dialog(input_dialog(title=title,text=text,default=str(default),ok_text='Применить',cancel_text='Отмена',style=ui.style))
     from web_schedule import read as read_schedule
     original=read_schedule(path,e);jobs=original['Jobs']
-    mode=choose('Расписание мониторинга',f'Локальный файл: data/schedule.json. Задач: {len(jobs)}. DNS и явно настроенные ICMP/TCP/HTTPS, SQLite; отдельная фоновая задача.', [('list','Просмотр задач'),('edit','Добавить / изменить задачу'),('remove','Удалить задачу'),('run','Запустить расписание')])
+    mode=choose('Расписание мониторинга',f'Локальный файл: {path}. Задач: {len(jobs)}. DNS и явно настроенные ICMP/TCP/HTTPS, SQLite; отдельная фоновая задача.', [('list','Просмотр задач'),('edit','Добавить / изменить задачу'),('remove','Удалить задачу'),('run','Запустить расписание')])
     if mode is None:return True
     if mode=='list':
         ui.view='lab';ui.view_lines=['РАСПИСАНИЕ',*json.dumps(jobs,ensure_ascii=False,indent=2).splitlines()];ui.lab_results['lab']=ui.view_lines;ui.focus_name='work';return True

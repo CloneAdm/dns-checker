@@ -39,3 +39,5 @@ openwrt-*.tsv
 .test-results/
 results.xml
 browser.xml
+
+.cache/

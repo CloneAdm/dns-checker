@@ -124,6 +124,8 @@ def test_favorites_and_recent_local_only(tmp_path):
     ui.cfg['Domain']='example.org'; ui.toggle_favorite(); ui.remember_domain(); ui.remember_domain()
     assert ui.favorite_domains==['example.org','example.net'] and ui.recent_domains==['example.org']
     with patch.object(d,'ROOT',tmp_path):
+        from runtime_paths import KEY,select
+        paths=select(tmp_path,portable=True);ui.cfg[KEY]=paths.metadata(paths.overlay)
         ui.edit('save'); data=json.loads((tmp_path/'config.local.json').read_text())
     assert data['FavoriteDomains']==ui.favorite_domains and data['RecentDomains']==ui.recent_domains
     with patch.object(ui,'run_dialog',return_value='example.net'): ui.edit('favorites')
