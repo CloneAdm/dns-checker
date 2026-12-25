@@ -53,12 +53,7 @@ The default full-screen prompt_toolkit UI includes colored values, highlighted f
 
 ## Version 6.3
 
-- **F12** expands the workspace; press again to restore the menu and statistics. Tab/Shift+Tab restore the normal layout and continue the shared focus cycle. The compact dark theme and Ctrl+Left/Right resizing remain unchanged.
-- Separate ICMP, TCP, HTTP, TLS, Network and Retry tabs. Unperformed checks are not treated as failures; the Network tab shows the complete additional measurements as JSON.
-- **F11** or right-click (if forwarded by the terminal) opens row actions. Ctrl+R repeats the original transport; Ctrl+T checks every available transport for the selected resolver. The original scan settings, hostname, source interface and DNS port are retained; retry output is separate and does not modify the report or history. Retrying is disabled during a main scan.
-- Ctrl+Y copies addresses with the system clipboard (`clip.exe`, `pbcopy`, `wl-copy`, `xclip`, `xsel`); if unavailable, use F11 to view the internal buffer. Ctrl+E exports the selected row to a new CSV under `reports/` with formula-injection protection.
-- Save/load up to 50 named diagnostic profiles from the menu. F2 persists them in ignored `config.local.json`. Profiles do not store secrets, collector/Telegram settings or the database path. Loading validates settings but does not start a scan or change network routing.
-- SQLite history and report comparison from the menu: select from the latest 100 reports for the current domain, across agents and network profiles. View the full report or comparison without replacing the current scan result.
+[All interface changes and keyboard shortcuts in 6.3](docs/en/interface.md#version-63).
 
 ## Version 6.2
 
