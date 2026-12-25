@@ -41,8 +41,8 @@ database_tools.py
 ddr.py
 ddr_http.py
 ddr_quic.py
-diagnostics_lab.py
 delivery_http.py
+diagnostics_lab.py
 dns_response.py
 dns_trace.py
 dnssec_delegation.py
@@ -151,8 +151,8 @@ queue_selection.py
 release_collection.py
 release_verify.py
 report_rules.py
-ripe_http.py
 requirements.txt
+ripe_http.py
 root_anchors.py
 route_history.py
 route_view.py
@@ -181,13 +181,14 @@ test.ps1
 test.sh
 test_runner.py
 tests/compare_parity_loopback.py
-tests/test_compare_parity.py
 tests/conftest.py
 tests/test_checker.py
+tests/test_compare_parity.py
 tests/test_console.py
 tests/test_dashboard.py
 tests/test_next.py
 tests/test_release_payload.py
+tests/test_textual_help.py
 tests/test_v10.py
 tests/test_v11.py
 tests/test_v12.py
@@ -218,6 +219,7 @@ tests/test_v3206.py
 tests/test_v3207.py
 tests/test_v3208.py
 tests/test_v3209.py
+tests/test_v321.py
 tests/test_v3210.py
 tests/test_v3211.py
 tests/test_v3212.py
@@ -227,7 +229,6 @@ tests/test_v3215.py
 tests/test_v3216.py
 tests/test_v3217.py
 tests/test_v3218.py
-tests/test_v321.py
 tests/test_v4.py
 tests/test_v6.py
 tests/test_v61.py

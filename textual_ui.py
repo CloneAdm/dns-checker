@@ -9,6 +9,7 @@ from textual.widgets import Header, Footer, Label, Input, Select, Switch, Button
 from textual import work
 import network_tools
 import observability
+import ui_help
 
 
 class CheckerApp(App):
@@ -32,8 +33,9 @@ class CheckerApp(App):
     #actions Button { width: 1fr; min-width: 8; margin-right: 0; }
     DataTable { height: 1fr; }
     TabbedContent { height: 1fr; }
+    #help_text { height: auto; padding: 1; }
     '''
-    BINDINGS=[('f5','start','Проверка'),('f6','watch','Мониторинг'),('f2','save','Сохранить'),('f8','stop','Остановить'),('ctrl+q','quit_safe','Выход'),('ctrl+c','quit_safe','Выход')]
+    BINDINGS=[('f1','help','Справка'),('f5','start','Проверка'),('f6','watch','Мониторинг'),('f2','save','Сохранить'),('f8','stop','Остановить'),('ctrl+q','quit_safe','Выход'),('ctrl+c','quit_safe','Выход')]
     TOGGLES={'NoPing':'Без ICMP','Authoritative':'Авторитетные NS','Interception':'Аномалии DNS','PublicIP':'Внешний IP','Trace':'DNS Trace','Route':'Маршруты','HTTP':'HTTP и TLS','PinnedHTTPS':'HTTPS к каждому IP','ASN':'ASN и оператор','SQLite':'SQLite','Telegram':'Telegram','Dnssec':'DNSSEC (флаг AD)','History':'История JSON','Html':'HTML-отчёт','NoSave':'Без сохранения'}
     INPUTS=[('Domain','Домен'),('NetworkProfile','Сетевой профиль'),('WANIPv4','WAN IPv4 роутера'),('AgentName','Агент'),('Server','Свои DNS через запятую'),('Ports','TCP-порты'),('ExpectedIPs','Ожидаемые IP'),('Workers','Потоки'),('Count','Количество ICMP'),('TimeoutMs','ICMP, мс'),('DnsTimeoutSeconds','DNS, сек.'),('DnsTries','Попытки DNS'),('ConnectTimeoutMs','TCP, мс'),('NetworkTimeout','Сеть, сек.'),('WatchIntervalSeconds','Интервал, сек.'),('WatchRounds','Циклы (0 — бесконечно)'),('OutputDir','Папка отчётов'),('HTTPURLs','HTTP URL через запятую'),('CollectorURL','Адрес коллектора')]
     NUMBERS={'Workers','Count','TimeoutMs','DnsTimeoutSeconds','DnsTries','ConnectTimeoutMs','NetworkTimeout','WatchIntervalSeconds','WatchRounds'}
@@ -72,6 +74,9 @@ class CheckerApp(App):
                         yield DataTable(id='history',cursor_type='row',zebra_stripes=True)
                         with Horizontal(id='history_actions'):
                             yield Button('Обновить',id='refresh'); yield Button('Базовый',id='baseline'); yield Button('Сравнить',id='compare_history'); yield Button('Открыть',id='open_history')
+                    with TabPane('Справка',id='help_tab'):
+                        with VerticalScroll():
+                            yield Static(self.help_text(),id='help_text',markup=False)
         yield Footer()
     def on_mount(self):
         self.query_one('#results',DataTable).add_columns('Резолвер','Тип','Транспорт','Статус','мс','IP')
@@ -98,29 +103,48 @@ class CheckerApp(App):
             p=Path(temp)/'settings.json'; p.write_text(json.dumps(c,ensure_ascii=False),encoding='utf-8')
             try: return self.engine.parse_args(['--config',str(p),'--run'])[0]
             except SystemExit: raise ValueError('Проверьте домен, DNS, порты, профили и числа') from None
+    def help_text(self,key=None):
+        context='preset' if key=='full' else key
+        explanation=ui_help.hint(context) if context in ui_help.HELP else 'Выберите поле параметров или кнопку, затем нажмите F1.'
+        state=('Выполняется диагностика: повторный запуск, полная настройка и сохранение недоступны до завершения. F8 — запросить остановку после текущего цикла.'
+               if self.running else 'Диагностика не выполняется: F5/F6 — запуск; F8 сейчас не требуется.')
+        return '\n\n'.join((f'Контекст: {explanation}', state,
+            ui_help.hint('preset'),ui_help.hint('run'),ui_help.hint('watch'),ui_help.hint('save'),ui_help.hint('stop'),
+            'Ctrl+Q — выход; во время работы сначала запрос остановки. Справка не запускает проверку и не меняет настройки.'))
+    def action_help(self):
+        key=getattr(self.focused,'id',None)
+        self.query_one('#help_text',Static).update(self.help_text(key))
+        self.query_one(TabbedContent).active='help_tab'
     def action_save(self):
-        if self.running: return
+        if self.running:
+            self.notify('Сохранение недоступно до завершения диагностики.',severity='warning'); return
         try:
             c=self.collect(); self.cfg=c; p=self.engine.ROOT/'config.local.json'; tmp=p.with_suffix('.json.tmp'); tmp.write_text(json.dumps({k:v for k,v in c.items() if k not in ('Resolvers','TUI','ListInterfaces')},ensure_ascii=False,indent=2)+'\n',encoding='utf-8'); tmp.replace(p); self.notify('Настройки сохранены')
         except (ValueError,OSError) as e: self.notify(str(e),severity='error')
     def action_start(self): self.start_scan(False)
     def action_watch(self): self.start_scan(True)
-    def action_stop(self): self.stop_event.set(); self.notify('Остановка после текущего цикла')
+    def action_stop(self):
+        if not self.running:
+            self.notify('Нет активной диагностики.'); return
+        self.stop_event.set(); self.notify('Остановка после текущего цикла')
     def action_quit_safe(self):
         if self.running: self.action_stop()
         else: self.exit()
     def start_scan(self,watch):
-        if self.running: return
+        if self.running:
+            self.notify('Диагностика уже выполняется. F8 — остановка после текущего цикла.',severity='warning'); return
         try:
             c=self.collect(); servers=self.engine.select_resolvers(c)
             if not servers: raise ValueError('Не выбраны DNS')
         except ValueError as e: self.notify(str(e),severity='error'); return
         c.update(Watch=watch,Color=False); self.cfg=c; self.stop_event.clear(); self.running=True; self.run_scan(c,servers)
     def action_full(self):
+        if self.running:
+            self.notify('Полный сценарий недоступен до завершения диагностики.',severity='warning'); return
         self.query_one('#Transport',Select).value='All'
-        for k in self.TOGGLES:
-            if k not in ('NoPing','Telegram','NoSave','Dnssec'): self.query_one('#'+k,Switch).value=True
-        self.notify('Полный сценарий выбран. Нажмите Проверка.')
+        for k,value in (('Authoritative',True),('Interception',True),('NoPing',False)):
+            self.query_one('#'+k,Switch).value=value
+        self.notify('Полная DNS-проверка выбрана. Дополнительные сетевые проверки и сохранение не изменены. F5 — запуск.')
     def on_button_pressed(self,event:Button.Pressed):
         key=event.button.id
         if key=='full': self.action_full()
