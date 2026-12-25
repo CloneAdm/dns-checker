@@ -47,3 +47,12 @@ scripts retain their independent legacy contracts, unchanged; not the
 Python runtime mode. Bootstrap uv developer dependency environment is
 separate from app data; a preprepared DNS_CHECKER_PYTHON may run on
 read-only source. No native rollout or actual old-data migration is claimed.
+
+In `--runtime-info`, `paths` are selected-mode defaults
+(`paths_scope=mode_defaults_not_effective_config`), not the effective
+overlay settings. `selected_config_save_target` is the planned settings
+write target; `effective_database` and `effective_reports` remain null
+because the overlay contents are not read. F1 in Textual and primary
+TUI shows the applied mode and settings/SQLite/report targets without
+diagnostics or migration. Plain-menu save confirmation shows the full
+path. A target is not evidence of file existence or actual writing.

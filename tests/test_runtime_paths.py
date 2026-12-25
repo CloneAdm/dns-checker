@@ -48,6 +48,9 @@ def test_runtime_legacy_preview_hold_and_explicit_portable(tmp_path,monkeypatch,
     assert ex.value.code==0
     rendered=capsys.readouterr().out;info=json.loads(rendered)
     assert info["requires_choice"] and info["legacy_present"] and "DO_NOT_EXPORT" not in rendered
+    assert info["paths_scope"]=="mode_defaults_not_effective_config"
+    assert info["effective_database"] is None and info["effective_reports"] is None
+    assert info["selected_config_save_target"]==info["paths"]["config"]
     with pytest.raises(SystemExit) as ex:d.parse_args(["--list"])
     assert ex.value.code==2 and "Legacy local data" in capsys.readouterr().err
     cfg,_,_=d.parse_args(["--portable","--list"])
@@ -121,8 +124,11 @@ def test_runtime_actual_textual_save(tmp_path,monkeypatch):
         async with app.run_test(size=(130,45)) as pilot:
             await pilot.pause()
             app.query_one("#Domain",Input).value="fixture.example"
-            app.query_one("#save",Button).focus();await pilot.press("enter");await pilot.pause()
+            from unittest.mock import patch
+            with patch.object(app,"notify",wraps=app.notify) as notices:
+                app.query_one("#save",Button).focus();await pilot.press("enter");await pilot.pause()
             saved=root/"config/config.local.json"
+            assert any("Настройки сохранены: "+str(saved) in str(call) for call in notices.call_args_list)
             assert saved.is_file()
             obj=json.loads(saved.read_text())
             assert obj["Domain"]=="fixture.example" and rp.KEY not in obj
@@ -163,4 +169,76 @@ def test_runtime_scheduler_edit_is_local_only(tmp_path,monkeypatch):
     assert json.loads(schedule.read_text())[0]["name"]=="fixture"
     assert not ui.schedule_tasks.active()
     assert not (root/"state/history.sqlite3").exists()
+    forbidden.assert_not_called()
+
+
+def test_runtime_help_actual_textual_targets_and_cli_preview(tmp_path,monkeypatch,capsys):
+    pytest.importorskip("textual")
+    from textual_ui import CheckerApp
+    from textual.widgets import Button,Static,TabbedContent
+    import ui_help
+    from dashboard import Dashboard
+    source=tmp_path/"source";source.mkdir()
+    shutil.copyfile(d.ROOT/"config.json",source/"config.json")
+    legacy=source/"config.local.json";legacy.write_text('{"Domain":"legacy.example"}')
+    outside=tmp_path/"custom";override=tmp_path/"overrides"/"config.local.json";override.parent.mkdir()
+    override.write_text(json.dumps({"Domain":"fixture.example","Database":str(tmp_path/"actual.sqlite3"),
+                                    "OutputDir":str(tmp_path/"actual-reports")}))
+    monkeypatch.setattr(d,"ROOT",source)
+    forbidden=Mock(side_effect=AssertionError("no diagnostic or network"))
+    monkeypatch.setattr("textual_ui.network_tools.interfaces",lambda:[])
+    monkeypatch.setattr("socket.getaddrinfo",forbidden)
+    monkeypatch.setattr("socket.create_connection",forbidden)
+    monkeypatch.setattr(d,"scan",forbidden)
+    # Preview intentionally does not parse even malformed overlay.
+    bad=tmp_path/"bad.json";bad.write_text("PRIVATE_INVALID_CONTENT")
+    with pytest.raises(SystemExit) as ex:d.parse_args(["--runtime-root",str(outside),"--config",str(bad),"--runtime-info"])
+    assert ex.value.code==0
+    output=capsys.readouterr().out;info=json.loads(output)
+    assert "PRIVATE_INVALID_CONTENT" not in output and info["custom_config_contents_read"] is False
+    assert info["paths_scope"]=="mode_defaults_not_effective_config"
+    assert info["selected_config_save_target"]==str(bad) and info["effective_database"] is None
+    assert info["effective_reports"] is None
+    configs=[]
+    for args,mode,save,db,reports in (
+        (["--portable"],"portable",legacy,source/"data/history.sqlite3",source/"reports"),
+        (["--runtime-root",str(outside),"--config",str(override)],"custom",override,tmp_path/"actual.sqlite3",tmp_path/"actual-reports"),
+        (["--runtime-root",str(outside),"--config",str(source/"config.json")],"custom",outside/"config/config.local.json",outside/"state/history.sqlite3",outside/"data/reports"),
+    ):
+        cfg,_,_=d.parse_args([*args,"--run"]);configs.append((cfg,mode,save,db,reports))
+    before={p:p.read_bytes() for p in (legacy,override,source/"config.json",bad)}
+    async def run():
+        for cfg,mode,save,db,reports in configs:
+            app=CheckerApp(cfg,d)
+            async with app.run_test(size=(100,36)) as pilot:
+                app.query_one("#save",Button).focus();await pilot.press("f1");await pilot.pause()
+                assert app.query_one(TabbedContent).active=="help_tab"
+                rendered=str(app.query_one("#help_text",Static).render())
+                assert mode in app.title and mode in rendered
+                assert "F2 — запись настроек: "+str(save) in rendered
+                assert "SQLite: "+str(db) in rendered and "Отчёты: "+str(reports) in rendered
+                assert "Автоматического переноса" in rendered
+                for key in ("refresh","baseline","compare_history","open_history"):
+                    app.query_one(TabbedContent).active="history_tab";await pilot.pause()
+                    app.query_one("#"+key,Button).focus();await pilot.pause()
+                    assert app.focused is app.query_one("#"+key,Button),key
+                    await pilot.press("f1");await pilot.pause()
+                    assert app.query_one(TabbedContent).active=="help_tab"
+                    assert app.focused is app.query_one("#help_scroll")
+                    assert ui_help.hint(key) in str(app.query_one("#help_text",Static).render())
+            ui=Dashboard(cfg,d);assert ui.edit("help")
+            assert "F2 — запись настроек: "+str(save) in ui.view_lines
+    asyncio.run(run())
+    # Plain menu asks about full exact path, not two overlapping basenames.
+    import advanced
+    cfg,_,_,_,_=configs[1]
+    prompts=[];answers=iter(["s","n","q"])
+    def read(prompt):prompts.append(prompt);return next(answers)
+    cfg,servers,_=d.parse_args(["--runtime-root",str(outside),"--config",str(override),"--run"])
+    assert advanced.tui(cfg,servers,forbidden,d,read=read)==0
+    assert any(str(override) in q and "(y/N)" in q for q in prompts)
+    assert not outside.exists() and not (tmp_path/"actual.sqlite3").exists()
+    assert not (tmp_path/"actual-reports").exists() and not (source/"data").exists()
+    assert all(p.read_bytes()==b for p,b in before.items())
+    assert "не подтверждён" in " ".join(ui_help.runtime_summary({},source))
     forbidden.assert_not_called()

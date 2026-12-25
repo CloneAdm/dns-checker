@@ -85,6 +85,9 @@ def parse_args(argv=None, *, runtime_context=None):
         if a.runtime_info:
             info=paths.details();info['selected_config']=str(runtime_paths.read_overlay(paths,a.config))
             info['custom_config_contents_read']=False
+            info['paths_scope']='mode_defaults_not_effective_config'
+            info['selected_config_save_target']=str(runtime_paths.save_target(paths,a.config))
+            info['effective_database']=None;info['effective_reports']=None
             print(json.dumps(info,ensure_ascii=False,indent=2));p.exit(0)
         if runtime_context is None:paths.require_choice()
         from strict_json import read_file

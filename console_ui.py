@@ -27,6 +27,8 @@ def menu(cfg, version):
     t=Table(show_header=False, box=None, expand=True)
     t.add_column('Setting',style='cyan',width=26); t.add_column('Value',overflow='fold')
     for k,v in [('Domain',cfg['Domain']),('Resolver group / custom',f"{cfg['Group']} / {', '.join(cfg['Server']) or '-'}"),('Records / transport',f"{cfg['Type']} / {cfg['Transport']}"),('Workers / DNS timeout',f"{cfg['Workers']} / {cfg['DnsTimeoutSeconds']} s × {cfg['DnsTries']}"),('ICMP / count / timeout',f"{'OFF' if cfg['NoPing'] else 'ON'} / {cfg['Count']} / {cfg['TimeoutMs']} ms"),('Ports / connect timeout',f"{cfg['Ports']} / {cfg['ConnectTimeoutMs']} ms"),('Authority / interception',f"{cfg['Authoritative']} / {cfg['Interception']}"),('Expected IPs',', '.join(cfg['ExpectedIPs']) or '-'),('History / HTML / save',f"{cfg['History']} / {cfg['Html']} / {not cfg['NoSave']}"),('Watch interval',f"{cfg['WatchIntervalSeconds']} s"),('DNSSEC / colors',f"{cfg['Dnssec']} / {cfg['Color']}")]: t.add_row(k,str(v))
+    from ui_help import runtime_mode
+    t.add_row('Data mode',runtime_mode(cfg))
     c.print(Panel(t,title=f'DNS CHECKER {version}',subtitle='Interactive network diagnostics',border_style='cyan'))
     m=Table.grid(padding=(0,2),expand=True); m.add_column(ratio=1); m.add_column(ratio=1)
     for l,r in [('[1] Domain','[2] Resolver group'),('[3] Record type','[4] DNS transport'),('[5] Workers','[6] Toggle ICMP'),('[7] TCP ports','[8] Toggle authority'),('[9] Toggle interception','[C] Custom DNS'),('[T] Timeouts / counts','[E] Expected IPs'),('[O] Report options','[D] Toggle DNSSEC'),('[P] Preset: quick / full / DDNS','[S] Save local config'),('[R] Run diagnostics','[W] Monitor DDNS'),('[L] List resolvers','[Q] Quit')]:

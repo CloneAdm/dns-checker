@@ -224,10 +224,10 @@ def tui(cfg, servers, run, engine, read=input):
                 import json
                 from runtime_paths import config_path,save_settings
                 path=config_path(cfg,engine.ROOT)
-                if read(f'Write local settings to {path.name}? (y/N): ').strip().lower()=='y':
+                if read(f'Write local settings to {path}? (y/N): ').strip().lower()=='y':
                     keys=('Domain','Group','Type','Transport','TcpOnly','Workers','Count','TimeoutMs','DnsTimeoutSeconds','DnsTries','ConnectTimeoutMs','NoPing','Ports','Authoritative','Interception','Server','ExpectedIPs','History','Html','NoSave','Color','OutputDir','Dnssec','WatchIntervalSeconds')
-                    save_settings(cfg,engine.ROOT,{k:cfg[k] for k in keys})
-                    print('Local settings saved (not tracked by Git).')
+                    target=save_settings(cfg,engine.ROOT,{k:cfg[k] for k in keys})
+                    print('Local settings saved: '+str(target))
             elif choice in ('r','w','l'):
                 selected=engine.select_resolvers(cfg)
                 if not selected: raise ValueError('no resolvers selected; set Server in config for Custom')

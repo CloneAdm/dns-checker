@@ -43,16 +43,21 @@ HELP = {
  'CollectorURL':'HTTPS-адрес коллектора, например https://collector.example:8765. Пусто — не отправлять отчёты.',
  'preset':'Быстрая — только DNS; Полная — все DNS-транспорты, NS, аномалии и ICMP в интерактивном режиме; дополнительные сетевые проверки и сохранение не меняются. DDNS — авторитетные ответы и история.',
  'run':'F5 — разовая диагностика с текущими параметрами.', 'watch':'F6 — повторная диагностика с указанным интервалом.',
- 'stop':'F8 — остановить мониторинг после текущего цикла.', 'save':'F2 — сохранить личные настройки, не изменяя config.json.',
+ 'stop':'F8 — остановить мониторинг после текущего цикла.', 'save':'F2 — сохранить личные настройки в выбранный локальный файл. Точную цель записи показывает F1; исходный config.json не меняется.',
  'results':'F3 — сводка, уникальные IP, задержки и оценка результатов.', 'groups':'F7 — группы определённых ответов и их участники.',
  'dns_rows':'F9 — DNS-таблица; Ctrl+F фильтрует, Ctrl+S меняет сортировку.',
  'favorites':'Выбор сохранённого домена без автоматического запуска проверки.',
  'favorite_add':'Ctrl+D — добавить или убрать текущий домен. F2 сохраняет список локально.',
  'recent':'Последние 20 доменов, для которых запускалась проверка. F2 сохраняет список локально.',
  'find_setting':'Ctrl+P — поиск по имени параметра или ключу конфигурации, например DNS или тайм-аут.',
- 'profile_save':'Сохранить текущие диагностические настройки под именем home, vpn или router. F2 записывает в config.local.json.',
+ 'profile_save':'Сохранить текущие диагностические настройки под именем home, vpn или router. F2 записывает в выбранный локальный файл.',
  'profile_load':'Выбрать сохранённый набор настроек. Не меняет маршруты и не запускает диагностику.',
  'history_db':'Просмотр последних 100 записей SQLite текущего домена по всем агентам и сетевым профилям.',
+ 'history':'Таблица последних 100 записей выбранной SQLite по всем доменам, агентам и профилям. Enter — выбрать отчёт.',
+ 'refresh':'Обновить последние 100 записей выбранной SQLite. Отсутствующая база не означает, что проверок не было в другом режиме данных.',
+ 'baseline':'Назначить выбранную строку базовым отчётом для сравнения в этом сеансе. Сначала выберите строку Enter или мышью.',
+ 'compare_history':'Сравнить выбранный отчёт с назначенным базовым из этой SQLite. Не запускает диагностику.',
+ 'open_history':'Показать выбранный сохранённый отчёт из этой SQLite. Enter на строке выбирает отчёт; проверка не запускается.',
  'compare_db':'Выберите два отчёта одного домена. Сравнение IP, задержек и сетевых измерений.',
  'catalog_edit':'Добавить, редактировать, отключить или удалить DNS. F2 сохраняет каталог локально.',
  'wizard':'Мастер готовит параметры роутера, VPN или сайта. F5 запускает проверку отдельно.',
@@ -73,3 +78,38 @@ HELP = {
 
 def hint(key):
     return HELP.get(key, 'Измените значение и подтвердите применение. Esc — отмена.')
+
+
+# A mode is not evidence that old data was migrated, that a file exists
+# or that a report was written. This helper uses only applied settings and
+# their existing path validator; never parses an overlay or writes data.
+def runtime_mode(cfg):
+    from runtime_paths import KEY
+    row=cfg.get(KEY)
+    mode=row.get("mode") if isinstance(row,dict) else None
+    return {"default":"системный (default)","custom":"отдельный (custom)",
+            "portable":"рядом с программой (portable)"}.get(mode,"не подтверждён") if isinstance(mode,str) else "не подтверждён"
+
+
+def runtime_summary(cfg,source):
+    from pathlib import Path
+    from runtime_paths import KEY,from_cfg,config_path
+    mode=runtime_mode(cfg)
+    lines=["Режим данных: "+mode+".",
+           "Пути последних применённых настроек; черновики полей могут отличаться."]
+    if mode=="не подтверждён":return lines+["Цели записи неизвестны. --runtime-info показывает пути режима без чтения настроек."]
+    try:paths=from_cfg(cfg,source)
+    except (KeyError,TypeError,ValueError,OSError):paths=None
+    def shown(fn):
+        try:return str(fn()) if paths is not None else "не подтверждён"
+        except (KeyError,TypeError,ValueError,OSError,RuntimeError):return "не подтверждён"
+    def database():
+        value=cfg["Database"]
+        if not isinstance(value,str) or not Path(value).is_absolute():raise ValueError("unknown effective path")
+        return value
+    lines.extend(["F2 — запись настроек: "+shown(lambda:config_path(cfg,source)),
+                  "SQLite: "+shown(database),
+                  "Отчёты: "+shown(lambda:paths.resolve(cfg["OutputDir"],"output")),
+                  "Пути не подтверждают наличие файлов или запись результатов. Автоматического переноса, объединения или удаления старых данных нет.",
+                  "--runtime-info показывает пути выбранного режима и цель настройки без чтения содержимого; --portable / --runtime-root выбираются при запуске."])
+    return lines

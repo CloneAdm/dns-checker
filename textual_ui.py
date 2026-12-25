@@ -41,7 +41,7 @@ class CheckerApp(App):
     NUMBERS={'Workers','Count','TimeoutMs','DnsTimeoutSeconds','DnsTries','ConnectTimeoutMs','NetworkTimeout','WatchIntervalSeconds','WatchRounds'}
     LISTS={'Server','Ports','ExpectedIPs','HTTPURLs'}
     def __init__(self,cfg,engine):
-        super().__init__(); self.title=f'DNS Checker {engine.VERSION} · Центр диагностики (Textual)'; self.cfg=dict(cfg); self.engine=engine; self.stop_event=threading.Event(); self.running=False; self.report={}; self.positive=0; self.selected_history=None; self.baseline=None
+        super().__init__(); self.title=f'DNS Checker {engine.VERSION} · Данные: {ui_help.runtime_mode(cfg)}'; self.cfg=dict(cfg); self.engine=engine; self.stop_event=threading.Event(); self.running=False; self.report={}; self.positive=0; self.selected_history=None; self.baseline=None
     def compose(self)->ComposeResult:
         yield Header()
         with Horizontal():
@@ -75,7 +75,7 @@ class CheckerApp(App):
                         with Horizontal(id='history_actions'):
                             yield Button('Обновить',id='refresh'); yield Button('Базовый',id='baseline'); yield Button('Сравнить',id='compare_history'); yield Button('Открыть',id='open_history')
                     with TabPane('Справка',id='help_tab'):
-                        with VerticalScroll():
+                        with VerticalScroll(id='help_scroll'):
                             yield Static(self.help_text(),id='help_text',markup=False)
         yield Footer()
     def on_mount(self):
@@ -111,17 +111,22 @@ class CheckerApp(App):
                if self.running else 'Диагностика не выполняется: F5/F6 — запуск; F8 сейчас не требуется.')
         return '\n\n'.join((f'Контекст: {explanation}', state,
             ui_help.hint('preset'),ui_help.hint('run'),ui_help.hint('watch'),ui_help.hint('save'),ui_help.hint('stop'),
+            *ui_help.runtime_summary(self.cfg,self.engine.ROOT),
             'Ctrl+Q — выход; во время работы сначала запрос остановки. Справка не запускает проверку и не меняет настройки.'))
     def action_help(self):
         key=getattr(self.focused,'id',None)
         self.query_one('#help_text',Static).update(self.help_text(key))
         self.query_one(TabbedContent).active='help_tab'
+        # A focused control in another tab can reactivate its own pane.
+        # Give the help scroll area keyboard focus, so history actions
+        # show context and the long help can be read with the keyboard.
+        self.query_one('#help_scroll',VerticalScroll).focus()
     def action_save(self):
         if self.running:
             self.notify('Сохранение недоступно до завершения диагностики.',severity='warning'); return
         try:
             from runtime_paths import save_settings
-            c=self.collect(); save_settings(c,self.engine.ROOT,{k:v for k,v in c.items() if k not in ('Resolvers','TUI','ListInterfaces')}); self.cfg=c; self.notify('Настройки сохранены')
+            c=self.collect(); target=save_settings(c,self.engine.ROOT,{k:v for k,v in c.items() if k not in ('Resolvers','TUI','ListInterfaces')}); self.cfg=c; self.notify('Настройки сохранены: '+str(target))
         except (ValueError,OSError) as e: self.notify(str(e),severity='error')
     def action_start(self): self.start_scan(False)
     def action_watch(self): self.start_scan(True)
